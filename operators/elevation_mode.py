@@ -3246,9 +3246,18 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
         add_h(pts, floor_y - first - t * tier, lambda x: floor_y, -1, lower,
               item_of=item_between(lower))
         t += 1
+    # The overall of the products themselves, then the wall's length
+    # under it (the two differ by the gaps at the wall's ends).
+    products = [it for it in items if it.kind != 'OPENING']
+    if products:
+        add_h([min(it.x0 for it in products), max(it.x1 for it in products)],
+              floor_y - first - t * tier, lambda x: floor_y, -1, [],
+              read_only=True)
+        dims[-1]['tag'] = "OA"
+        t += 1
     add_h([0.0, length], floor_y - first - t * tier, lambda x: floor_y, -1,
           [], read_only=True)
-    dims[-1]['tag'] = "OA"
+    dims[-1]['tag'] = "WALL"
 
     # Above the wall: uppers and talls, then windows and doors.
     top_z = max([height] + [it.z1 for it in items])
@@ -4312,7 +4321,7 @@ def _layout_side_views(scene, wall, region, dims, extra, s):
                              (px(xw), pos + over)))
     new.append({'axis': 'H', 'a': px(0.0), 'b': px(length), 'pos': pos,
                 'side': 1, 'value': length, 'target': None, 'item': None,
-                'w0': 0.0, 'tag': "OA", 'key': ('PLAN_D', 'OA')})
+                'w0': 0.0, 'tag': "WALL", 'key': ('PLAN_D', 'OA')})
     walls = room_walls(scene)
     if wall in walls:
         extra['plan_notes'] = [((px(length / 2.0), py(thick / 2.0)),
