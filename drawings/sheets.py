@@ -22,7 +22,7 @@ import json
 
 from .. import hb_pdf
 from ..operators import elevation_mode as em
-from . import draft, island, section, views
+from . import draft, island, views
 from .drawing import Drawing, crop as crop_drawing
 
 PAPER = (17 * 72.0, 11 * 72.0)
@@ -92,8 +92,8 @@ def unregister_set_extension(fn):
 
 def default_set(scene, room_index=0):
     """The set made by rule: for each wall with products, its plan strip
-    over its elevation, then the sections of every wall on the sheets
-    after.
+    over its elevation, then the sections the user has cut (+ Section)
+    on the sheets after.
     `room_index` is the room's place among the project's rooms, for an
     extension that adds something once for the whole project."""
     sheets = []
@@ -190,10 +190,11 @@ def view_key(view):
 
 
 def _wall_cuts(scene, wall, data):
+    # Sections are the user's to add (+ Section); none are cut by rule.
     kept = data['cuts'].get(wall.name)
     if isinstance(kept, list):
         return [float(x) for x in kept]
-    return section.wall_cuts(scene, wall)
+    return []
 
 
 def move_view(scene, key, dx, dy):
@@ -684,24 +685,28 @@ def compose(context, sheets, index, count=None):
     column_x = x1 - SECTION_COLUMN * len(sections)
     if not elevations:
         column_x = x0
-    # The wall seen in 3D over its detail cards, in a column between the
-    # elevation and its sections, centred up the sheet as the elevation
-    # is (clear of a logo in the sheet's corner).
+    # The wall seen in 3D stands in a column of its own at the left,
+    # centred up the sheet as the elevation is; the elevation and its
+    # plan strip start to the right of it.
     room = (y1 - y0) - 2 * DETAILS_TOP
+    left_x = x0
+    for view in by_kind.get('ISO', [])[:1]:
+        if not elevations or min(ISO_HEIGHT, room) < ISO_MIN_HEIGHT:
+            break
+        d = views.resolve(context, view, ISO_WIDTH, min(ISO_HEIGHT, room))
+        if d is None:
+            continue
+        dx = x0 + DETAILS_GAP + view['_move'][0]
+        dy = (y0 + DETAILS_TOP + max(0.0, (room - d.height) / 2.0)
+              + view['_move'][1])
+        _put(page, view, d, dx, dy)
+        left_x = x0 + d.width + 3 * DETAILS_GAP
+    # The detail cards in a column between the elevation and its
+    # sections, centred up the sheet (clear of a logo in the corner).
     cards = by_kind.get('DETAILS', [])[:1]
     card_d = (views.resolve(context, cards[0], 0.0, room)
               if cards else None)
-    col_w = max(card_d.width if card_d else 0.0, ISO_WIDTH)
-    # The cards come first; the 3D view takes the height they leave.
-    iso_h = min(ISO_HEIGHT, room - (card_d.height + 2 * DETAILS_GAP
-                                    if card_d else 0.0))
     column = []
-    for view in by_kind.get('ISO', [])[:1]:
-        if iso_h < ISO_MIN_HEIGHT:
-            break
-        d = views.resolve(context, view, col_w, iso_h)
-        if d is not None:
-            column.append((view, d))
     if card_d is not None:
         column.append((cards[0], card_d))
     if column:
@@ -736,10 +741,10 @@ def compose(context, sheets, index, count=None):
         if plan is not None:
             depth = plan.get('depth') or 44.0 * draft.INCH
             plan_room = depth * views.HALF_INCH_SCALE + 70.0
-        e = views.resolve(context, elev, column_x - x0,
+        e = views.resolve(context, elev, column_x - left_x,
                           (y1 - y0) - plan_room)
         if e is not None:
-            ex, ey = x0 + elev['_move'][0], y0 + elev['_move'][1]
+            ex, ey = left_x + elev['_move'][0], y0 + elev['_move'][1]
             ax, ay = e.anchors['wall_start']
             k = e.info['k']
             _put(page, elev, e, ex, ey, zero=(ax, ay))
@@ -747,7 +752,7 @@ def compose(context, sheets, index, count=None):
                 page, ex + 40.0, ey + 30.0, elev['_mark'], elev['_sheet'],
                 f"ELEVATION: {_wall_title(scene, elev.get('wall'))}",
                 _scale_text(e.info.get('scale')),
-                width=min(250.0, column_x - x0 - 80.0))
+                width=min(250.0, column_x - left_x - 80.0))
             mark_y = ey + e.anchors['wall_top'][1] + 30.0
             if page.info['placed'][-1].get('cropped'):
                 # Over the top of the crop, when it cuts the wall's top off.
