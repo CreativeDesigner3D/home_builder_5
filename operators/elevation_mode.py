@@ -1968,9 +1968,25 @@ def unregister_annotation_source(fn):
     _bump_gen()
 
 
+# Options another add-on has to offer before the bar shows them: on
+# their own the elevation gives product sizes only.
+ADDON_OPTIONS = ('FACE_FRAME',)
+_enabled_options = set()
+
+
+def enable_options(keys):
+    """Offer these ADDON_OPTIONS on the bar. An empty list withdraws
+    them."""
+    _enabled_options.clear()
+    _enabled_options.update(k for k in (keys or ()) if k in ADDON_OPTIONS)
+    _bump_gen()
+
+
 def _option_available(key):
     if key == 'DETAILS':
         return bool(_card_sources)
+    if key in ADDON_OPTIONS:
+        return key in _enabled_options
     return True
 
 
@@ -2531,12 +2547,15 @@ class show_overrides:
 def show_option(scene, key):
     if key in _show_overrides:
         return _show_overrides[key]
+    if not _option_available(key):
+        return False
     default = next((d for k, _l, d in SHOW_OPTIONS if k == key), False)
     default = _show_defaults.get(key, default)
     if key in MODE_OPTIONS:
-        # The plan and iso ride with the wall in a Compact room and
-        # have pages of their own in a Full one.
-        default = room_mode(scene) == 'COMPACT'
+        # The plan and iso ride with the wall in a room the user set to
+        # Compact. Otherwise the elevation opens on its own, and they
+        # are switched on from the bar.
+        default = scene.get(MODE_PROP) == 'COMPACT'
     try:
         group = scene.get(SHOW_PROP)
         if group is not None and key in group:
@@ -6905,11 +6924,11 @@ def _room_scene(context):
 
 
 class home_builder_OT_show_elevation(bpy.types.Operator):
-    """Show the project's drawings: a tab for every page that prints,
-    starting on a wall seen face-on and dimensioned. Products you place
+    """Show the elevation: the wall seen face-on and dimensioned, with a
+    tab for every page that prints. Products you place
     land on the wall shown, until you exit (Esc)"""
     bl_idname = "home_builder.show_elevation"
-    bl_label = "Show Drawings"
+    bl_label = "Show Elevation"
     bl_options = {'REGISTER'}
 
     wall_name: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
@@ -6938,7 +6957,7 @@ class home_builder_OT_show_elevation(bpy.types.Operator):
 class home_builder_OT_exit_elevation(bpy.types.Operator):
     """Leave the drawings and go back to the room view"""
     bl_idname = "home_builder.exit_elevation"
-    bl_label = "Exit Drawings"
+    bl_label = "Exit Elevation"
     bl_options = {'REGISTER'}
 
     @classmethod
@@ -7997,8 +8016,8 @@ def _register_hud():
     try:
         from . import viewport_hud
         viewport_hud.register_mode_glyph_toggle(
-            'hb_elevation', 'hb_elevation_mode', "Show Drawings",
-            "Exit Drawings", glyph=icon_glyph('elevation', _glyph_elevation),
+            'hb_elevation', 'hb_elevation_mode', "Show Elevation",
+            "Exit Elevation", glyph=icon_glyph('elevation', _glyph_elevation),
             ui_visible=_hud_visible, order=40)
     except Exception as exc:
         print("Elevation HUD toggle skipped:", exc)
