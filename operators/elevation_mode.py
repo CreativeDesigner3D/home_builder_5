@@ -277,19 +277,11 @@ def _set_heights(wall, data):
 #
 # With no page source the pages are every wall, of every room, that has
 # something on it. An add-on that keeps a sheet set registers a source
-# and returns its own list.
-#
-# A room is drawn Full (its walls each on their own page; the plan and
-# the iso are pages of their own, where a source supplies them) or
-# Compact (each wall with its plan over it and its iso beside it).
+# and returns its own list. The plan and iso beside a wall are the bar's
+# own toggles.
 
-MODE_PROP = 'HB_DRAWINGS_MODE'
-MODES = ('FULL', 'COMPACT')
-MODE_LABELS = {'FULL': "Full", 'COMPACT': "Compact"}
-MODE_OPTIONS = ('PLAN', 'ISO')
 PICTURE_IMAGE = "HB Drawings Page"
 _page_sources = []
-_mode_default = [None]
 _page_cache = {}
 
 
@@ -306,38 +298,14 @@ def unregister_page_source(fn):
 
 
 def set_mode_default(fn):
-    """fn(scene) -> 'FULL' | 'COMPACT' | None: how a room is drawn until
-    the user chooses. None clears it."""
-    _mode_default[0] = fn
-    _page_cache.clear()
+    """Kept for add-ons written against the old Full / Compact room
+    mode, which is gone: every page is listed, and the plan and iso are
+    toggles. Does nothing."""
 
 
 def room_mode(scene):
-    value = scene.get(MODE_PROP)
-    if value in MODES:
-        return value
-    fn = _mode_default[0]
-    if fn is not None:
-        try:
-            got = fn(scene)
-            if got in MODES:
-                return got
-        except Exception as exc:
-            print(f"Drawings mode: {exc}")
+    """The old room mode, for add-ons that still ask: always 'FULL'."""
     return 'FULL'
-
-
-def set_room_mode(scene, mode):
-    """Draw a room Full or Compact. The plan and iso follow the mode
-    again (a wall's own switches for them are dropped)."""
-    scene[MODE_PROP] = mode
-    group = scene.get(SHOW_PROP)
-    if group is not None:
-        for key in MODE_OPTIONS:
-            if key in group:
-                del group[key]
-    _page_cache.clear()
-    _bump_gen()
 
 
 def wall_has_products(wall):
@@ -2551,11 +2519,6 @@ def show_option(scene, key):
         return False
     default = next((d for k, _l, d in SHOW_OPTIONS if k == key), False)
     default = _show_defaults.get(key, default)
-    if key in MODE_OPTIONS:
-        # The plan and iso ride with the wall in a room the user set to
-        # Compact. Otherwise the elevation opens on its own, and they
-        # are switched on from the bar.
-        default = scene.get(MODE_PROP) == 'COMPACT'
     try:
         group = scene.get(SHOW_PROP)
         if group is not None and key in group:
@@ -4025,8 +3988,6 @@ def _bar_layout(context, area):
         store = _heights(wall)
         if store['moved'] or store['hidden']:
             row.append(('RESET_V', "Reset Heights", wide("Reset Heights")))
-        mode = MODE_LABELS[room_mode(context.scene)]
-        row.append(('MODE', mode, wide(mode)))
     shown = current_page(context)
     if shown is not None and shown.get('swap') is not None:
         label = shown.get('swap_label') or "Other View"
@@ -4095,10 +4056,6 @@ def _draw_bar(context, area):
                                 (cx + d * a * 0.6, cy), (cx - d * a * 0.6, cy - a)],
                        Theme.GLYPH_HOVER if hovered else Theme.GLYPH)
         else:
-            if part == 'MODE' and hovered:
-                _draw_chip_hint(shader, rect, "Full: each wall on its own "
-                                "page.  Compact: plan and iso with the wall")
-                shader.bind()
             blf.size(0, 12 * s)
             tw, th = blf.dimensions(0, label)
             blf.color(0, *(Theme.TEXT_PRIMARY if part == 'TITLE' or hovered
@@ -7204,16 +7161,6 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
                 if got[1][5:] in ('PLAN', 'ISO', 'DETAILS') \
                         and _state is not None:
                     _state['fit'] = 3       # make room for it, or close up
-            elif got[1] == 'MODE':
-                scene = context.scene
-                set_room_mode(scene, 'FULL' if room_mode(scene) == 'COMPACT'
-                              else 'COMPACT')
-                if _state is not None:
-                    _state['fit'] = 3
-                try:
-                    bpy.ops.ed.undo_push(message="Drawings Mode")
-                except Exception:
-                    pass
             elif got[1] == 'SWAP':
                 if not swap_page(context):
                     self.report({'WARNING'}, "That page could not be shown")
