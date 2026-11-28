@@ -22,6 +22,7 @@ viewport shading re-applies the mode when the user flips between Solid
 and Material Preview, so the cages come and go with the shading.
 """
 import bpy
+from mathutils import Vector
 
 from ... import hb_utils
 
@@ -169,6 +170,69 @@ def resolve_target(obj, mode):
         if _matches(o, mode):
             return o
         o = o.parent
+    return _containing_cage(obj, mode)
+
+
+# Slack on the containment test, so a part flush with a cage edge counts.
+_CONTAIN_TOL = 0.0254 / 32.0
+
+
+def _front_span(obj, inv):
+    """(x0, x1, z0, z1) of obj's bounding box in the space ``inv`` maps
+    world coordinates into."""
+    xs, zs = [], []
+    mw = obj.matrix_world
+    for corner in obj.bound_box:
+        p = inv @ (mw @ Vector(corner))
+        xs.append(p.x)
+        zs.append(p.z)
+    return min(xs), max(xs), min(zs), max(zs)
+
+
+def _containing_cage(obj, mode):
+    """For a carcass part parented straight to the cabinet (sides, backs,
+    rails, finish liners), the bay or opening cage whose front footprint
+    holds it: across the width for Bays, across the width and height for
+    Openings. A part spanning several cages (a full-width back) has no
+    single owner and stays a part."""
+    from . import types_face_frame
+    if mode not in ('Bays', 'Openings') or not obj.get('CABINET_PART'):
+        return None
+    cab = obj.parent
+    while cab is not None and not cab.get(types_face_frame.TAG_CABINET_CAGE):
+        cab = cab.parent
+    if cab is None:
+        return None
+    tag = (types_face_frame.TAG_BAY_CAGE if mode == 'Bays'
+           else types_face_frame.TAG_OPENING_CAGE)
+    inv = cab.matrix_world.inverted()
+    px0, px1, pz0, pz1 = _front_span(obj, inv)
+    tol = _CONTAIN_TOL
+    if obj.get('hb_part_role') == types_face_frame.PART_ROLE_BAY_FINISH:
+        # Finish liners line a known region and run into the frame
+        # around it. A whole-bay liner belongs to no single opening; an
+        # opening liner belongs to the opening holding its centre.
+        if (mode == 'Openings'
+                and obj.get(types_face_frame.TAG_BAY_FINISH_OPENING, -1) < 0):
+            return None
+        mx, mz = (px0 + px1) / 2.0, (pz0 + pz1) / 2.0
+        px0 = px1 = mx
+        pz0 = pz1 = mz
+    with hb_utils.children_index():
+        stack = list(cab.children)
+        while stack:
+            o = stack.pop()
+            if o.get(types_face_frame.TAG_CABINET_CAGE):
+                continue            # a nested cabinet (applied panel)
+            stack.extend(o.children)
+            if not o.get(tag) or not _matches(o, mode):
+                continue
+            cx0, cx1, cz0, cz1 = _front_span(o, inv)
+            if px0 < cx0 - tol or px1 > cx1 + tol:
+                continue
+            if mode == 'Openings' and (pz0 < cz0 - tol or pz1 > cz1 + tol):
+                continue
+            return o
     return None
 
 
