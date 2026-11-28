@@ -3248,16 +3248,19 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
         t += 1
     # The overall of the products themselves, then the wall's length
     # under it (the two differ by the gaps at the wall's ends).
+    # A run filling the wall says it once, as OA.
     products = [it for it in items if it.kind != 'OPENING']
-    if products:
-        add_h([min(it.x0 for it in products), max(it.x1 for it in products)],
-              floor_y - first - t * tier, lambda x: floor_y, -1, [],
-              read_only=True)
+    oa = ((min(it.x0 for it in products), max(it.x1 for it in products))
+          if products else None)
+    if oa is not None:
+        add_h(list(oa), floor_y - first - t * tier, lambda x: floor_y, -1,
+              [], read_only=True)
         dims[-1]['tag'] = "OA"
         t += 1
-    add_h([0.0, length], floor_y - first - t * tier, lambda x: floor_y, -1,
-          [], read_only=True)
-    dims[-1]['tag'] = "WALL"
+    if oa is None or abs(oa[0]) > MERGE or abs(oa[1] - length) > MERGE:
+        add_h([0.0, length], floor_y - first - t * tier, lambda x: floor_y,
+              -1, [], read_only=True)
+        dims[-1]['tag'] = "WALL"
 
     # Above the wall: uppers and talls, then windows and doors.
     top_z = max([height] + [it.z1 for it in items])
