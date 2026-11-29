@@ -475,6 +475,8 @@ def sheet_name(scene, sheet):
     """A short name for a sheet, from what is on it: 'Plan', 'Wall 2',
     'Sections S1-S3'."""
     kinds = [v.get('kind') for v in sheet.get('views', ())]
+    if sheet.get('name'):
+        return str(sheet['name'])
     if sheet.get('island'):
         return str(sheet['island'])
     for view in sheet.get('views', ()):
@@ -519,7 +521,7 @@ def drawing_set(scene, counters=None, source=None):
     kept = edits(scene)
     sheets = [{'views': [dict(v) for v in s.get('views', [])
                          if isinstance(v, dict)],
-               'island': s.get('island')}
+               'island': s.get('island'), 'name': s.get('name')}
               for s in data['sheets']]
     for sheet in sheets:
         for view in sheet['views']:
@@ -561,6 +563,13 @@ def drawing_set(scene, counters=None, source=None):
     if not own:
         counters['rooms'] = counters.get('rooms', 0) + 1
     return sheets
+
+
+def _room_title(scene):
+    """What the room on the sheet is called: the source's title (a house
+    room), else its scene's name."""
+    source = scope.current()
+    return source.title if source is not None else scene.name
 
 
 def _letter(i):
@@ -749,7 +758,7 @@ def compose(context, sheets, index, count=None):
               + view['_move'][1])
         _put(page, view, d, dx, dy)
         draft.view_title(page, x0 + 40.0, y0 + 30.0, '3D', view['_sheet'],
-                         f"3D: {scene.name.upper()}", "")
+                         f"3D: {_room_title(scene).upper()}", "")
     if elevations:
         elev = elevations[0]
         plan = next((p for p in plans if p.get('wall') == elev.get('wall')),
@@ -798,7 +807,7 @@ def compose(context, sheets, index, count=None):
         _put(page, view, room, rx, ry,
              zero=room.anchors.get('origin', (0.0, 0.0)))
         draft.view_title(page, x0 + 40.0, y0 + 30.0, 'P', view['_sheet'],
-                         f"PLAN: {scene.name.upper()}",
+                         f"PLAN: {_room_title(scene).upper()}",
                          _scale_text(room.info.get('scale')))
         for wall_name, (mark, number) in view.get('_marks', {}).items():
             at = room.anchors.get('marker:' + wall_name)
@@ -808,7 +817,8 @@ def compose(context, sheets, index, count=None):
                     page, rx + at[0], ry + at[1], (at[2], at[3]),
                     mark, number)
     # Any other kind of view is sized by its own drawing: they stand in
-    # a row from the top left of what the others left free.
+    # a row from the top left of what the others left free. One whose
+    # drawing has a 'title' in its info is titled under it.
     cursor = x0 + 22.0
     for view in sheet['views']:
         if view.get('kind') in ('ELEVATION', 'PLAN', 'SECTION',
@@ -821,6 +831,12 @@ def compose(context, sheets, index, count=None):
         ox, oy = cursor + view['_move'][0], (y1 - 22.0 - d.height
                                              + view['_move'][1])
         _put(page, view, d, ox, oy)
+        if d.info.get('title'):
+            draft.view_title(page, ox + 18.0, max(oy - 26.0, y0 + 30.0),
+                             d.info.get('mark') or '', view['_sheet'],
+                             str(d.info['title']).upper(),
+                             _scale_text(d.info.get('scale')),
+                             width=min(250.0, max(d.width, 150.0)))
         cursor += d.width + 22.0
     for i, view in enumerate(sections):
         s, scale = _fit_section(context, view, (y1 - y0) - 110.0)

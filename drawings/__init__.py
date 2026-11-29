@@ -20,6 +20,9 @@ Another add-on can build on the set through these, and only these:
     scope.room_walls
     sheets.project_sources, sheets.compose_project, sheets.write_pdf
 
+A sheet may carry a 'name' for the page list, and a view drawing whose
+info has a 'title' (and 'scale', 'mark') is titled on its sheet.
+
 API_VERSION says which of them are here: the first number changes when
 one of them changes in a way that breaks a caller, the second when one
 is added.
@@ -27,7 +30,7 @@ is added.
 
 from . import preview, views
 
-API_VERSION = (1, 1)
+API_VERSION = (1, 2)
 
 
 def register():
