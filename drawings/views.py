@@ -164,8 +164,9 @@ def resolve(context, view, width, height):
     if resolver is None:
         return None
     settings = {k: v for k, v in view.items() if not k.startswith('_')}
+    from . import scope
     key = (context.scene.name, _project_generation(context.scene),
-           json.dumps(settings, sort_keys=True, default=str),
+           scope.key(), json.dumps(settings, sort_keys=True, default=str),
            round(width), round(height))
     hit = _cache.get(key)
     if hit is not None:

@@ -22,7 +22,7 @@ import json
 
 from .. import hb_pdf
 from ..operators import elevation_mode as em
-from . import draft, island, views
+from . import draft, island, scope, views
 from .drawing import Drawing, crop as crop_drawing
 
 PAPER = (17 * 72.0, 11 * 72.0)
@@ -98,7 +98,7 @@ def default_set(scene, room_index=0):
     extension that adds something once for the whole project."""
     sheets = []
     kept = edits(scene)
-    walls = [wall for wall in em.room_walls(scene)
+    walls = [wall for wall in scope.room_walls(scene)
              if any(it.kind != 'OPENING'
                     for it in views.wall_items(scene, wall))]
     # A room with products on more than one wall gets a plan and a 3D
@@ -108,8 +108,12 @@ def default_set(scene, room_index=0):
                if island.sides(scene, g)]
     whole_room = len(walls) > 1 or (walls and islands)
     if whole_room:
-        sheets.append({'views': [{'kind': 'ROOM_PLAN'}]})
-        sheets.append({'views': [{'kind': 'ROOM_ISO'}]})
+        # A house room says which room it is: one scene holds them all.
+        source = scope.current()
+        here = ({'room': source.room}
+                if source is not None and source.room else {})
+        sheets.append({'views': [{'kind': 'ROOM_PLAN', **here}]})
+        sheets.append({'views': [{'kind': 'ROOM_ISO', **here}]})
     cuts = []
     for wall in walls:
         on_sheet = [{'kind': 'ELEVATION', 'wall': wall.name},
@@ -184,6 +188,8 @@ def view_key(view):
     """What an edit to a view is kept under: its kind and its wall, and
     for a section where along the wall it is cut."""
     parts = [str(view.get('kind')), str(view.get('wall') or '')]
+    if view.get('room'):
+        parts.append(str(view['room']))
     if view.get('kind') == 'SECTION':
         parts.append(str(int(round((view.get('x') or 0.0) * 1000))))
     return ':'.join(parts)
@@ -488,7 +494,7 @@ def sheet_name(scene, sheet):
     return "Sheet"
 
 
-def drawing_set(scene, counters=None):
+def drawing_set(scene, counters=None, source=None):
     """The room's set with every view marked: '_mark' (A, S1), '_sheet'
     (the sheet it is on), and on an elevation '_cuts', the sections cut
     from its wall, wherever they ended up.
@@ -496,12 +502,20 @@ def drawing_set(scene, counters=None):
     `counters` carries the numbering on from the room before, so a
     project's sheets, elevation letters and section numbers run
     through every room: {'sheets', 'letters', 'sections', 'rooms'}.
-    It is moved on to where this room ends."""
+    It is moved on to where this room ends.
+
+    `source` (scope.Source) is the part of the project being drawn; one
+    with a make_set of its own fills its sheets in place of the rule."""
     if counters is None:
         counters = {}
     first_sheet = counters.get('sheets', 0)
     first_letter = counters.get('letters', 0)
-    data = default_set(scene, counters.get('rooms', 0))
+    own = source is not None and source.make_set is not None
+    if own:
+        data = {'sheets': [], 'room_index': counters.get('rooms', 0)}
+        source.make_set(scene, data)
+    else:
+        data = default_set(scene, counters.get('rooms', 0))
     kept = edits(scene)
     sheets = [{'views': [dict(v) for v in s.get('views', [])
                          if isinstance(v, dict)],
@@ -544,7 +558,8 @@ def drawing_set(scene, counters=None):
     counters['sheets'] = first_sheet + len(sheets)
     counters['letters'] = first_letter + len(letters)
     counters['sections'] = n_sections
-    counters['rooms'] = counters.get('rooms', 0) + 1
+    if not own:
+        counters['rooms'] = counters.get('rooms', 0) + 1
     return sheets
 
 
@@ -555,7 +570,7 @@ def _letter(i):
 # ---- Composing a sheet ---------------------------------------------------------
 
 def _wall_title(scene, wall_name):
-    names = [w.name for w in em.room_walls(scene)]
+    names = [w.name for w in scope.room_walls(scene)]
     if wall_name in names:
         return f"WALL {names.index(wall_name) + 1}"
     return str(wall_name).upper()
@@ -661,7 +676,9 @@ def compose(context, sheets, index, count=None):
     width, height = PAPER
     sheet = sheets[index]
     page = Drawing(width, height)
-    page.info['room'] = scene.name
+    source = scope.current()
+    page.info['room'] = source.title if source is not None else scene.name
+    page.info['scene'] = scene.name
     page.info['name'] = sheet_name(scene, sheet)
     info = {'number': sheet.get('_number', index + 1),
             'count': count or len(sheets), 'sheet': sheet}
@@ -950,38 +967,49 @@ def compose_all(context):
 
 
 def project_rooms():
-    """The project's rooms, in the order the project lists them."""
-    return list(em._room_scenes())
+    """The project's room scenes, in the order the project lists them.
+    A house is one scene: its rooms are sources within it
+    (project_sources)."""
+    return list(dict.fromkeys(s.scene for s in scope.room_sources()))
+
+
+def project_sources(context=None):
+    """What the project's set is drawn from, in print order: each room,
+    and whatever another add-on adds (scope.register_source_provider)."""
+    return scope.sources(context)
 
 
 _page_cache = {}
 
 
 def compose_project(context):
-    """Every room's sheets as one set: numbered straight through, the
+    """Every source's sheets as one set: numbered straight through, the
     marks of one room carrying on from the room before. A sheet whose
     room has not changed since it was last composed is reused."""
-    rooms = project_rooms()
+    sources = project_sources(context)
+    scenes = list(dict.fromkeys(s.scene for s in sources))
     pages = []
-    with views.showing_cages(rooms):
+    with views.showing_cages(scenes):
         counters = {}
         made = []
-        for room in rooms:
-            with views.in_room(context, room) as ctx:
+        for source in sources:
+            with views.in_room(context, source.scene) as ctx,                     scope.active(source):
                 try:
-                    made.append((room, drawing_set(ctx.scene, counters)))
+                    made.append((source, drawing_set(ctx.scene, counters,
+                                                     source)))
                 except Exception as exc:
-                    print(f"Drawings: {room.name}: {exc}")
+                    print(f"Drawings: {source.title}: {exc}")
         count = counters.get('sheets', 0)
         live = set()
-        for room, sheets in made:
+        for source, sheets in made:
             if not sheets:
                 continue
+            room = source.scene
             stamp = (views._project_generation(room),
                      room.get(SET_PROP) or '', count)
-            with views.in_room(context, room) as ctx:
+            with views.in_room(context, room) as ctx, scope.active(source):
                 for i, sheet in enumerate(sheets):
-                    key = (room.name, i, sheet.get('_number'),
+                    key = (source.key, i, sheet.get('_number'),
                            json.dumps(sheet, sort_keys=True, default=str))
                     live.add(key)
                     hit = _page_cache.get(key)

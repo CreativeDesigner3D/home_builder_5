@@ -18,7 +18,7 @@ from .. import hb_pdf, hb_types
 from ..operators import elevation_mode as em
 from . import draft
 from .drawing import Drawing
-from . import views
+from . import scope, views
 
 DEFAULT_DEPTH = 44.0 * draft.INCH       # how far into the room the strip shows
 
@@ -77,7 +77,7 @@ def resolve(context, view, _width, _height):
         return [Fi @ (ev.matrix_world @ Vector(c)) for c in ev.bound_box]
 
     # This wall, and whatever of the others shows in the strip.
-    for other in em.room_walls(scene):
+    for other in scope.room_walls(scene):
         poly = draft.clip_below(
             draft.hull([(p.x, p.y) for p in box(other)]), floor)
         if len(poly) >= 3:
@@ -164,7 +164,7 @@ def _room_parts(context):
         return draft.hull([(p.x, p.y) for p in pts])
 
     on_walls = set()
-    for wall in em.room_walls(scene):
+    for wall in scope.room_walls(scene):
         F, Fi, length, _Hw = em._frame(wall)
         thickness = em._wall_dims(wall)[2]
         out['walls'].append(world_hull(wall))
@@ -219,7 +219,7 @@ def _room_parts(context):
             toward = W(length / 2.0, deepest)
             out['markers'][wall.name] = (
                 stand, (toward[0] - stand[0], toward[1] - stand[1]))
-    for obj in scene.objects:
+    for obj in scope.objects(scene):
         if obj.get('IS_COUNTERTOP') and obj.type == 'MESH':
             out['tops'].append(world_hull(obj))
         elif (em._is_product(obj) and obj.name not in on_walls

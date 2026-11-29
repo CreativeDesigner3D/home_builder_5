@@ -80,6 +80,7 @@ def _read(context, st):
         st['error'] = str(exc)
     st['names'] = names
     st['rooms'] = [(p.info or {}).get('room') or '' for p in pages]
+    st['scenes'] = [(p.info or {}).get('scene') or '' for p in pages]
     # A sheet that came back unchanged (its room did not change) keeps
     # its batches and its texture.
     before = {id(p): (c, st.get('tex', {}).get(i))
@@ -275,7 +276,7 @@ def _pdf_path(context):
 def page_scene(st, context=None):
     """The room the sheet on show belongs to: what its edits are kept
     with, whichever room the model is showing."""
-    rooms = st.get('rooms') or []
+    rooms = st.get('scenes') or []
     name = rooms[st['page']] if st.get('page', 0) < len(rooms) else None
     scene = bpy.data.scenes.get(name) if name else None
     return scene or (context or bpy.context).scene

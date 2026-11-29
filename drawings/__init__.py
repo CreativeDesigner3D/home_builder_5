@@ -6,11 +6,28 @@ of drawing calls. One record serves the PDF (hb_pdf) and the viewport
 (gpu_painter.py, preview.py), so no scene, instance, dimension or text
 object is made for a sheet, and what is previewed is what prints.
 
-Another add-on can add view kinds (views.register_view_kind) and draw
-the sheets' border and title block (sheets.register_sheet_furniture).
+What one part of the set is drawn from is a source (scope.py): a room
+scene, or a room on one level of a house.
+
+Another add-on can build on the set through these, and only these:
+
+    views.register_view_kind(kind, resolver)      a kind of view
+    sheets.register_sheet_furniture(fn)           border and title block
+    sheets.register_set_extension(fn)             sheets added to a room's set
+    scope.register_source_provider(fn)            sources of its own: sheets
+                                                  for a level, or the house
+    scope.Source, scope.active, scope.objects,    reading one source alone
+    scope.room_walls
+    sheets.project_sources, sheets.compose_project, sheets.write_pdf
+
+API_VERSION says which of them are here: the first number changes when
+one of them changes in a way that breaks a caller, the second when one
+is added.
 """
 
 from . import preview, views
+
+API_VERSION = (1, 1)
 
 
 def register():

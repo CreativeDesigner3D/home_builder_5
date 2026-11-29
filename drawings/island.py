@@ -14,6 +14,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from ..operators import elevation_mode as em
+from . import scope
 
 SIDES = ('FRONT', 'BACK', 'LEFT', 'RIGHT')
 SIDE_NAMES = {'FRONT': "Front", 'BACK': "Back", 'LEFT': "Left End",
@@ -119,7 +120,7 @@ def islands(scene):
     """The room's islands: groups of products standing free of the
     walls, biggest first."""
     out = []
-    for obj in scene.objects:
+    for obj in scope.objects(scene):
         # Cages never render: a group is an island by what it holds.
         if obj.parent is not None or not obj.get('IS_CAGE_GROUP') \
                 or obj.get('IS_WALL_BP'):
@@ -163,7 +164,7 @@ def _tops(scene, group, G, box):
     x0, x1, y0, y1 = box
     Gi = G.inverted_safe()
     out = []
-    for obj in scene.objects:
+    for obj in scope.objects(scene):
         if obj.parent is not None or not obj.get('IS_COUNTERTOP'):
             continue
         c = Gi @ obj.matrix_world.translation

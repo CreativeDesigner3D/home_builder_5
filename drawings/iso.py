@@ -16,7 +16,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from ..operators import elevation_mode as em
-from . import draft, views
+from . import draft, scope, views
 from .drawing import Drawing
 
 PITCH = em.ISO_PITCH
@@ -211,7 +211,7 @@ def _neighbours(scene, wall):
     F, _Fi, length, _h = em._frame(wall)
     ends = [F @ Vector((0.0, 0.0, 0.0)), F @ Vector((length, 0.0, 0.0))]
     out = set()
-    for other in em.room_walls(scene):
+    for other in scope.room_walls(scene):
         if other == wall:
             continue
         Fo, _Fio, lo, _ho = em._frame(other)
@@ -226,13 +226,13 @@ def _neighbours(scene, wall):
 
 def _room_products(scene):
     names, objs = set(), []
-    for wall in em.room_walls(scene):
+    for wall in scope.room_walls(scene):
         items = [it for it in views.wall_items(scene, wall)
                  if it.kind != 'OPENING']
         names |= em._print_owners(items, scene, molding=True)
         objs += [it.obj for it in items]
     on_walls = {o.name for o in objs}
-    for obj in scene.objects:
+    for obj in scope.objects(scene):
         if (em._is_product(obj) and obj.name not in on_walls
                 and em._wall_of(obj) is None and not obj.hide_render
                 and obj.parent is None):
@@ -246,7 +246,7 @@ def resolve_room(context, view, width, height):
     names, objs = _room_products(scene)
     if not objs:
         return None
-    walls = em.room_walls(scene)
+    walls = scope.room_walls(scene)
     pts = []
     for obj in objs + walls:
         pts += [obj.matrix_world @ Vector(c) for c in obj.bound_box]
