@@ -100,8 +100,13 @@ def _draw_placement_dimensions(op):
     # Z position for dim drawing: centered on the placed object
     dim_z_world = wm[2][3] + z_offset + obj_height / 2
 
-    # Front face of the wall (so dims sit just outside the wall body)
-    front_offset = wall_thickness
+    # The face of the wall the dims sit just outside of: the thickness
+    # face, or for a tool that stands things against either face (Furnish)
+    # the one the object is on
+    on_far_face = bool(getattr(op, '_far_side', True))
+    front_offset = wall_thickness if on_far_face else 0.0
+    # Measured to the object's centerline, not its two ends (a toilet, a sink)
+    to_centre = bool(getattr(op, '_dims_to_centre', False)) and not hide_total and obj_width > 0
 
     def world_pt(local_x):
         base_2d = wall_origin_2d + wall_dir * local_x + wall_perp * front_offset
@@ -160,12 +165,22 @@ def _draw_placement_dimensions(op):
     right_dist = gap_right - placed_right_x
     width_dist = obj_width
 
-    if left_dist > units.inch(0.5):
-        segments.append((left_dist, s_gap_left, s_placed_left))
-    if not hide_total and width_dist > units.inch(0.5):
-        segments.append((width_dist, s_placed_left, s_placed_right))
-    if right_dist > units.inch(0.5):
-        segments.append((right_dist, s_placed_right, s_gap_right))
+    s_centre = None
+    if to_centre:
+        centre_x = placement_x + obj_width / 2.0
+        s_centre = proj(world_pt(centre_x))
+    if s_centre is not None:
+        if centre_x - gap_left > units.inch(0.5):
+            segments.append((centre_x - gap_left, s_gap_left, s_centre))
+        if gap_right - centre_x > units.inch(0.5):
+            segments.append((gap_right - centre_x, s_centre, s_gap_right))
+    else:
+        if left_dist > units.inch(0.5):
+            segments.append((left_dist, s_gap_left, s_placed_left))
+        if not hide_total and width_dist > units.inch(0.5):
+            segments.append((width_dist, s_placed_left, s_placed_right))
+        if right_dist > units.inch(0.5):
+            segments.append((right_dist, s_placed_right, s_gap_right))
 
     gpu.state.blend_set('ALPHA')
 
@@ -199,6 +214,37 @@ def _draw_placement_dimensions(op):
         mid = (a + b) / 2 + offset_dir * 12
         text = units.unit_to_string(unit_settings, dist)
         _draw_placement_dim_text(mid.x, mid.y, text, dim_color)
+
+    if s_centre is not None:
+        # The centerline itself: on the floor, from the wall's face out
+        # past the front of the object
+        try:
+            depth = hb_types.GeoNodeCage(placed).get_input('Dim Y')
+        except Exception:
+            depth = 0.0
+        out = wall_perp if on_far_face else -wall_perp
+        base = wall_origin_2d + wall_dir * centre_x + wall_perp * front_offset
+        tip = base + out * (depth + units.inch(8))
+        floor_z = wm[2][3] + z_offset
+        s_a = proj(Vector((base.x, base.y, floor_z)))
+        s_b = proj(Vector((tip.x, tip.y, floor_z)))
+        run = (s_b - s_a) if (s_a is not None and s_b is not None) else None
+        if run is not None and run.length > 1.0:
+            centre_color = (1.0, 0.62, 0.1, 0.95)
+            length = run.length
+            along = run / length
+            # Long dash, short dash
+            pts, pos, n = [], 0.0, 0
+            while pos < length:
+                end = min(pos + (14.0 if n % 2 == 0 else 4.0), length)
+                pts += [tuple(s_a + along * pos), tuple(s_a + along * end)]
+                pos, n = end + 4.0, n + 1
+            shader.bind()
+            gpu.state.line_width_set(1.5)
+            shader.uniform_float("color", centre_color)
+            batch_for_shader(shader, 'LINES', {"pos": pts}).draw(shader)
+            label = s_b + along * 12
+            _draw_placement_dim_text(label.x, label.y, "CL", centre_color)
 
     gpu.state.line_width_set(1.0)
     gpu.state.blend_set('NONE')

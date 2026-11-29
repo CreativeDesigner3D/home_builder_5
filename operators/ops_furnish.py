@@ -89,10 +89,20 @@ def finish(context, cage_obj):
             _to_collection(cage_obj, hb_house.level_subcollection(level, 'Products'))
             cage_obj[hb_house.LEVEL_KEY] = level.uid
         return
+    _model_fixture(cage_obj)
+
+
+def _model_fixture(cage_obj):
+    """A bath fixture's model, built (or rebuilt) on its cage."""
     opts = appliance_geo.defaults_for(cage_obj)
     opts['model_style'] = 'MODELED'
     appliance_geo.set_opts(cage_obj, opts)
     appliance_geo.build_geometry(cage_obj)
+
+
+def _is_fixture(obj):
+    """A bath fixture: neither a light nor furniture."""
+    return not _is_light(obj) and not _is_furnishing(obj)
 
 
 def _model(cage_obj):
@@ -222,12 +232,18 @@ class HOME_BUILDER_OT_furnish(doors_windows._PlaceWallObjectBase):
         if not hasattr(self, 'turn'):
             self.turn = 0.0
         self._preview_size = None
+        # Fixtures and wall lights are set out by their centerline (a
+        # toilet's rough-in), furniture by its two ends
+        self._dims_to_centre = not _is_furnishing(item.obj)
+        self._far_side = True
         _preview(item.obj)
+        c = hb_types.GeoNodeCage(item.obj)
+        self._preview_size = tuple(round(c.get_input(n), 5) for n in ('Dim X', 'Dim Y', 'Dim Z'))
 
     def _preview_follows(self):
-        """Furniture's preview model, rebuilt when its size is typed."""
+        """The preview model, rebuilt when its size is typed."""
         obj = self.placed_obj.obj if self.placed_obj else None
-        if obj is None or not _is_furnishing(obj):
+        if obj is None or _is_light(obj):
             return
         c = hb_types.GeoNodeCage(obj)
         size = tuple(round(c.get_input(n), 5) for n in ('Dim X', 'Dim Y', 'Dim Z'))
@@ -311,7 +327,51 @@ class HOME_BUILDER_OT_furnish(doors_windows._PlaceWallObjectBase):
         wall = self.selected_wall
         t = hb_types.GeoNodeWall(wall).get_input('Thickness')
         local = wall.matrix_world.inverted() @ Vector(self.hit_location)
-        face_wall(self.placed_obj.obj, wall, self.placement_x, local.y > t / 2.0)
+        self._far_side = local.y > t / 2.0
+        face_wall(self.placed_obj.obj, wall, self.placement_x, self._far_side)
+
+    # ---- Typed offsets and widths ----
+
+    def _settle_typed(self, target, parsed):
+        """After a typed value: a centerline item's offset is to its
+        middle, and the item goes back against the face it was on (the
+        base moves its origin, which on the far face is its other end)."""
+        from .. import hb_placement
+        obj = self.get_placed_object()
+        if obj is None or parsed is None or not self.selected_wall or obj.parent is None:
+            return
+        offsets = (hb_placement.TypingTarget.OFFSET_X, hb_placement.TypingTarget.OFFSET_RIGHT)
+        if target not in offsets + (hb_placement.TypingTarget.WIDTH,):
+            return
+        width = self.get_placed_object_width()
+        if target in offsets and getattr(self, '_dims_to_centre', False):
+            if target == hb_placement.TypingTarget.OFFSET_X:
+                self.placement_x = parsed - width / 2.0
+            else:
+                self.placement_x = self.wall_length - parsed - width / 2.0
+        face_wall(obj, self.selected_wall, self.placement_x, getattr(self, '_far_side', True))
+
+    def on_typed_value_changed(self):
+        target = self.typing_target
+        parsed = self.parse_typed_distance() if self.typed_value else None
+        super().on_typed_value_changed()
+        self._settle_typed(target, parsed)
+
+    def apply_typed_value(self):
+        target, parsed = self.typing_target, self.parse_typed_distance()
+        super().apply_typed_value()
+        self._settle_typed(target, parsed)
+
+    def get_offset_display(self, context):
+        if not getattr(self, '_dims_to_centre', False):
+            return super().get_offset_display(context)
+        from .. import units
+        half = self.get_placed_object_width() / 2.0
+        if self.offset_from_right:
+            return "Center (\u2192): " + units.unit_to_string(
+                context.scene.unit_settings, self.wall_length - self.placement_x - half)
+        return "Center (\u2190): " + units.unit_to_string(
+            context.scene.unit_settings, self.placement_x + half)
 
     def cut_wall(self, wall_obj, cutting_obj):
         # It stands in front of the wall: nothing is cut
@@ -421,11 +481,14 @@ class HOME_BUILDER_OT_furnish(doors_windows._PlaceWallObjectBase):
 
 
 def _preview(cage_obj):
-    """Build a piece of furniture's model on it while it is being placed,
-    so which way it faces shows before the click."""
+    """Build an item's model on it while it is being placed, so where it
+    stands and which way it faces show before the click. Lights wait for
+    the click: theirs brings real lights with it."""
     if _is_furnishing(cage_obj):
         from ..product_libraries.interiors import furniture_geo
         furniture_geo.build(cage_obj)
+    elif _is_fixture(cage_obj):
+        _model_fixture(cage_obj)
 
 
 def _furnish_changed(self, context):
