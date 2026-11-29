@@ -19,6 +19,8 @@ Another add-on can build on the set through these, and only these:
     scope.Source, scope.active, scope.objects,    reading one source alone
     scope.room_walls
     sheets.project_sources, sheets.compose_project, sheets.write_pdf
+    iso.draw_view(context, C, span, names, ...)    any objects seen square
+                                                  on, hidden lines hidden
 
 A sheet may carry a 'name' for the page list, and a view drawing whose
 info has a 'title' (and 'scale', 'mark') is titled on its sheet.
@@ -30,7 +32,7 @@ is added.
 
 from . import preview, views
 
-API_VERSION = (1, 2)
+API_VERSION = (1, 3)
 
 
 def register():
