@@ -64,18 +64,21 @@ def _faces(context, owners, Fi, view, deep):
 
 
 def draw_view(context, C, span, names, width=0.0, height=0.0, ghosts=(),
-              k=None):
+              k=None, picture=True):
     """The Drawing of the objects called `names` seen square on by an
     orthographic camera C (a world matrix: it looks down its -Z, +Y up)
     over `span` (l, r, b, t: metres across its view), hidden faces
     hidden, edges inked. `ghosts` (names) are drawn as light outlines
     behind. Fitted to width x height points, or drawn at `k` points to
-    the metre when given. With a GPU it is a picture; in background mode
-    line work painted far to near."""
-    return _draw(context, C, span, names, ghosts, width, height, k)
+    the metre when given. With a GPU it is a picture, unless `picture`
+    is False; in background mode, or then, line work painted far to
+    near."""
+    return _draw(context, C, span, names, ghosts, width, height, k,
+                 picture)
 
 
-def _draw(context, C, span, products, walls, width, height, k=None):
+def _draw(context, C, span, products, walls, width, height, k=None,
+          picture=True):
     """The Drawing of `products` (object names) and the ghosts of
     `walls` seen by camera C, fitted to width x height points."""
     l, r, b, t = span
@@ -85,7 +88,7 @@ def _draw(context, C, span, products, walls, width, height, k=None):
     view = _View(k, -l * k, -b * k)
     Fi = em._CAMERA_TO_PRINT @ C.inverted_safe()
     out = Drawing(w, h)
-    deep = not bpy.app.background
+    deep = picture and not bpy.app.background
     front = _faces(context, products, Fi, view, deep)
     back = _faces(context, walls, Fi, view, deep)
     picture = _raster(front, back, w, h) if deep else None

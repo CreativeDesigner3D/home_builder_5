@@ -32,7 +32,7 @@ is added.
 
 from . import preview, views
 
-API_VERSION = (1, 3)
+API_VERSION = (1, 4)
 
 
 def register():
