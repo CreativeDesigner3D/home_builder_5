@@ -154,6 +154,10 @@ def _draw_placement_dimensions(op):
     tick_half = 5
     dim_color = (0.0, 0.85, 1.0, 0.85)
     leader_color = (0.0, 0.85, 1.0, 0.3)
+    if getattr(op, '_gap_snap', None) == 'CENTER':
+        # Snapped to the middle of the space: green, as the cabinets' dims go
+        dim_color = (0.30, 0.95, 0.40, 1.0)
+        leader_color = (0.30, 0.95, 0.40, 0.4)
 
     shader = gpu.shader.from_builtin('UNIFORM_COLOR')
     tick_dir = Vector((-offset_dir.y, offset_dir.x))
@@ -277,6 +281,25 @@ class WallObjectPlacementMixin(hb_placement.PlacementMixin):
     _dims_visible = False
     _hide_total_width_dim = False
 
+    # None | 'CENTER': the object is held on the middle of its gap
+    _gap_snap = None
+    CENTER_SNAP_ENGAGE = units.inch(4.0)
+    CENTER_SNAP_RELEASE = units.inch(5.0)
+
+    def snap_to_gap_center(self, cursor_x, gap_start, gap_end, obj_width, snap_x):
+        """Hold the object on the middle of the free stretch of wall it
+        is over - between the wall's ends, the walls meeting it and what
+        is already on it - while the cursor is near that middle, as
+        cabinets are. A little further is needed to let go than to catch,
+        so it does not flicker at the edge. Returns the left end to use."""
+        center = (gap_start + gap_end) / 2.0
+        reach = self.CENTER_SNAP_RELEASE if self._gap_snap == 'CENTER' else self.CENTER_SNAP_ENGAGE
+        if obj_width < (gap_end - gap_start) and abs(cursor_x - center) < reach:
+            self._gap_snap = 'CENTER'
+            return center - obj_width / 2.0
+        self._gap_snap = None
+        return snap_x
+
     
     def get_view_distance(self, context):
         """Get the current view distance for scaling UI elements."""
@@ -393,7 +416,10 @@ class WallObjectPlacementMixin(hb_placement.PlacementMixin):
         if not obj:
             self.stop_typing()
             return
-            
+
+        # A typed value puts it where it was typed, not on the middle
+        self._gap_snap = None
+
         if self.typing_target == hb_placement.TypingTarget.OFFSET_X:
             # Offset from left
             self.placement_x = parsed
@@ -455,7 +481,9 @@ class WallObjectPlacementMixin(hb_placement.PlacementMixin):
         obj = self.get_placed_object()
         if not obj:
             return
-        
+
+        self._gap_snap = None
+
         if self.typing_target == hb_placement.TypingTarget.OFFSET_X:
             self.placement_x = parsed
             obj.location.x = parsed
@@ -1088,7 +1116,10 @@ class _PlaceWallObjectBase(bpy.types.Operator, WallObjectPlacementMixin):
         self.gap_left_boundary = gap_start
         self.gap_right_boundary = gap_end
 
-        snap_x = hb_snap.snap_value_to_grid(snap_x)
+        snap_x = self.snap_to_gap_center(cursor_x, gap_start, gap_end, obj_width, snap_x)
+        if self._gap_snap is None:
+            # The middle is kept exact; anywhere else goes to the grid
+            snap_x = hb_snap.snap_value_to_grid(snap_x)
         snap_x = max(0, min(snap_x, self.wall_length - obj_width))
         self.placement_x = snap_x
 
@@ -1108,6 +1139,7 @@ class _PlaceWallObjectBase(bpy.types.Operator, WallObjectPlacementMixin):
             self.placed_obj.obj.location = hb_snap.snap_vector_to_grid(Vector(self.hit_location))
             if self.RESET_Z_WHEN_FREE:
                 self.placed_obj.obj.location.z = 0
+        self._gap_snap = None
         self.hide_placement_dimensions()
 
     def refresh_placement_dimensions(self):
