@@ -148,6 +148,12 @@ def hull(points):
     return lower[:-1] + upper[:-1]
 
 
+def sheet_ref(sheet):
+    """How a bubble names the sheet a view is on: its own label (A3.1)
+    when it has one, else PG and its number."""
+    return sheet if isinstance(sheet, str) else f"PG{sheet}"
+
+
 def _bubble(page, cx, cy, r, top, bottom):
     page.fill_color(WHITE)
     page.stroke_color(INK)
@@ -165,7 +171,7 @@ def view_title(page, x, y, mark, sheet, title, scale, width=250.0):
     page.stroke_color(INK)
     page.line_width(0.6)
     page.lines([((x + r, y), (x + r + width, y))])
-    _bubble(page, x + r, y, r, mark, f"PG{sheet}")
+    _bubble(page, x + r, y, r, mark, sheet_ref(sheet))
     page.fill_color(INK)
     page.text(x + 2 * r + 14.0, y + 3.0, title, 8.0)
     w = hb_pdf.text_width(scale, 10.0)
@@ -176,7 +182,7 @@ def elevation_marker(page, cx, cy, mark, sheet):
     """On a plan: which elevation looks at the wall above this point."""
     page.fill_color(MARK)
     page.polygon([(cx - 17, cy), (cx + 17, cy), (cx, cy + 17)], fill=True)
-    _bubble(page, cx, cy, 11.0, mark, f"PG{sheet}")
+    _bubble(page, cx, cy, 11.0, mark, sheet_ref(sheet))
 
 
 def section_marker(page, x, y, mark, sheet):
@@ -189,7 +195,7 @@ def section_marker(page, x, y, mark, sheet):
     page.fill_color(MARK)
     page.polygon([(x, y + 4.0), (x, y + 30.0), (x + 15.0, y + 17.0)],
                  fill=True)
-    _bubble(page, x, y + 17.0, 10.0, mark, f"PG{sheet}")
+    _bubble(page, x, y + 17.0, 10.0, mark, sheet_ref(sheet))
 
 
 def rotated_label(page, x, y, text, size):
@@ -239,7 +245,7 @@ def elevation_marker_toward(page, cx, cy, direction, mark, sheet):
     page.fill_color(MARK)
     page.polygon([(cx + px * 17, cy + py * 17), (cx - px * 17, cy - py * 17),
                   (cx + dx * 17, cy + dy * 17)], fill=True)
-    _bubble(page, cx, cy, 11.0, mark, f"PG{sheet}")
+    _bubble(page, cx, cy, 11.0, mark, sheet_ref(sheet))
 
 
 NOTE_SIZE = 6.5

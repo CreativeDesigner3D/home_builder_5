@@ -18,12 +18,17 @@ Another add-on can build on the set through these, and only these:
                                                   for a level, or the house
     scope.Source, scope.active, scope.objects,    reading one source alone
     scope.room_walls
-    sheets.project_sources, sheets.compose_project, sheets.write_pdf
+    sheets.project_sources, sheets.compose_project, sheets.write_pdf,
+    sheets.set_index
     iso.draw_view(context, C, span, names, ...)    any objects seen square
                                                   on, hidden lines hidden
 
-A sheet may carry a 'name' for the page list, and a view drawing whose
-info has a 'title' (and 'scale', 'mark') is titled on its sheet.
+A sheet may carry a 'name' for the page list, a 'paper' size (width,
+height in points) and a 'label' (A1.1) its views' bubbles show in place
+of its page number; sheets.set_index() lists the whole set while it is
+composed, for a cover sheet. A view drawing whose info has a 'title' (and
+'scale', 'mark') is titled on its sheet. Sheet furniture may return None
+to leave a sheet to the furniture registered before it.
 
 API_VERSION says which of them are here: the first number changes when
 one of them changes in a way that breaks a caller, the second when one
@@ -32,7 +37,7 @@ is added.
 
 from . import preview, views
 
-API_VERSION = (1, 4)
+API_VERSION = (1, 5)
 
 
 def register():

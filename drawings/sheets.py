@@ -43,8 +43,9 @@ SECTION_SCALES = ((12, '1"'),(16, '3/4"'), (24, '1/2"'), (32, '3/8"'))
 #
 # What is on every sheet whatever it shows. Another add-on may draw its
 # own (a title block): fn(page, context, sheet, width, height) returning
-# the rectangle (x0, y0, x1, y1) left for the views. `sheet` carries
-# 'number', 'count' and the sheet's own data.
+# the rectangle (x0, y0, x1, y1) left for the views, or None to leave the
+# sheet to the one registered before it. `sheet` carries 'number',
+# 'count' and the sheet's own data.
 
 _furniture = []
 
@@ -521,7 +522,8 @@ def drawing_set(scene, counters=None, source=None):
     kept = edits(scene)
     sheets = [{'views': [dict(v) for v in s.get('views', [])
                          if isinstance(v, dict)],
-               'island': s.get('island'), 'name': s.get('name')}
+               'island': s.get('island'), 'name': s.get('name'),
+               'paper': s.get('paper'), 'label': s.get('label')}
               for s in data['sheets']]
     for sheet in sheets:
         for view in sheet['views']:
@@ -537,7 +539,7 @@ def drawing_set(scene, counters=None, source=None):
     for number, sheet in enumerate(sheets, first_sheet + 1):
         sheet['_number'] = number
         for view in sheet['views']:
-            view['_sheet'] = number
+            view['_sheet'] = sheet.get('label') or number
             wall = view.get('wall')
             if view.get('kind') == 'ELEVATION':
                 letters.setdefault(
@@ -682,8 +684,8 @@ def compose(context, sheets, index, count=None):
     `count` is how many sheets the whole set has when these are only
     one room's part of it."""
     scene = context.scene
-    width, height = PAPER
     sheet = sheets[index]
+    width, height = sheet.get('paper') or PAPER
     page = Drawing(width, height)
     source = scope.current()
     page.info['room'] = source.title if source is not None else scene.name
@@ -691,8 +693,14 @@ def compose(context, sheets, index, count=None):
     page.info['name'] = sheet_name(scene, sheet)
     info = {'number': sheet.get('_number', index + 1),
             'count': count or len(sheets), 'sheet': sheet}
-    furniture = _furniture[-1] if _furniture else _plain_furniture
-    x0, y0, x1, y1 = furniture(page, context, info, width, height)
+    area = None
+    for furniture in reversed(_furniture):
+        area = furniture(page, context, info, width, height)
+        if area is not None:
+            break
+    if area is None:
+        area = _plain_furniture(page, context, info, width, height)
+    x0, y0, x1, y1 = area
 
     if sheet.get('island'):
         _compose_island(context, page, sheet, (x0, y0, x1, y1))
@@ -996,6 +1004,13 @@ def project_sources(context=None):
 
 
 _page_cache = {}
+_index = []
+
+
+def set_index():
+    """While the project's set is composed: every sheet in it, in order,
+    as {'number', 'label', 'room', 'name'} -- for a cover sheet's index."""
+    return [dict(entry) for entry in _index]
 
 
 def compose_project(context):
@@ -1011,13 +1026,21 @@ def compose_project(context):
         for source in sources:
             with views.in_room(context, source.scene) as ctx,                     scope.active(source):
                 try:
-                    made.append((source, drawing_set(ctx.scene, counters,
-                                                     source)))
+                    sheets = drawing_set(ctx.scene, counters, source)
+                    # Named here, with the source active: a wall is
+                    # numbered within its room.
+                    names = [sheet_name(ctx.scene, sh) for sh in sheets]
+                    made.append((source, sheets, names))
                 except Exception as exc:
                     print(f"Drawings: {source.title}: {exc}")
         count = counters.get('sheets', 0)
+        _index[:] = [{'number': sheet.get('_number'),
+                      'label': sheet.get('label') or '',
+                      'room': source.title, 'name': name}
+                     for source, sheets, names in made
+                     for sheet, name in zip(sheets, names)]
         live = set()
-        for source, sheets in made:
+        for source, sheets, _names in made:
             if not sheets:
                 continue
             room = source.scene
