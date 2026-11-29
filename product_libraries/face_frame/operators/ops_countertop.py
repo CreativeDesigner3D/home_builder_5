@@ -49,6 +49,13 @@ def get_cabinet_depth(cab_obj):
     return cage.get_input('Dim Y')
 
 
+def _is_back_side(obj):
+    """True for a cabinet or appliance on the back side of its wall
+    (turned 180 degrees)."""
+    return (abs(obj.rotation_euler.z - math.pi) < 0.1
+            or abs(obj.rotation_euler.z + math.pi) < 0.1)
+
+
 def get_cabinet_x_range(cab_obj):
     """Wall-local (x_start, x_end) for the cabinet, accounting for the
     180-degree rotation back-side cabinets get (their X origin is at the
@@ -56,8 +63,7 @@ def get_cabinet_x_range(cab_obj):
     """
     cage = hb_types.GeoNodeCage(cab_obj)
     dim_x = cage.get_input('Dim X')
-    is_back = (abs(cab_obj.rotation_euler.z - math.pi) < 0.1
-               or abs(cab_obj.rotation_euler.z + math.pi) < 0.1)
+    is_back = _is_back_side(cab_obj)
     if is_back:
         return (cab_obj.location.x - dim_x, cab_obj.location.x)
     return (cab_obj.location.x, cab_obj.location.x + dim_x)
@@ -73,13 +79,16 @@ def split_cabinets_at_ranges(wall_obj, cabinets):
     if not cabinets:
         return []
 
+    # Only ranges on the cabinets' own side of the wall split them. A
+    # back-side range is turned 180 degrees like a back-side cabinet, its
+    # origin at its right edge, so its span is read the same way.
+    cabs_on_back = _is_back_side(cabinets[0])
     ranges = []
     for obj in wall_obj.children:
         if obj.get('IS_APPLIANCE') and obj.get('APPLIANCE_TYPE') == 'RANGE':
-            cage = hb_types.GeoNodeCage(obj)
-            r_start = obj.location.x
-            r_end = r_start + cage.get_input('Dim X')
-            ranges.append((r_start, r_end))
+            if _is_back_side(obj) != cabs_on_back:
+                continue
+            ranges.append(get_cabinet_x_range(obj))
 
     if not ranges:
         return [cabinets]
