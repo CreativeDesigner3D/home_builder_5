@@ -11332,6 +11332,32 @@ class FaceFrameCabinet(GeoNodeCage):
     # =====================================================================
     # Applied flush-X strips (single 1/4 part on the front of a side)
     # =====================================================================
+    def _fo_stile_front_overlays(self, layout, bay_index, cab):
+        """(top, bottom) overlay of the fronts the applied full-overlay
+        stile runs beside: the top-most and bottom-most fronts of the end
+        bay, with their own unlocked overlays (a door raised off an open
+        bottom, say). An edge whose end opening has no front keeps the
+        cabinet default."""
+        top_ovl = layout.default_top_overlay
+        bottom_ovl = layout.default_bottom_overlay
+        leaves = solver.bay_openings(layout, bay_index).get('leaves', [])
+        if not leaves:
+            return top_ovl, bottom_ovl
+        ends = (
+            ('top', max(leaves, key=lambda lf: lf['cage_z']
+                        + lf['cage_dim_z'])),
+            ('bottom', min(leaves, key=lambda lf: lf['cage_z'])),
+        )
+        result = {'top': top_ovl, 'bottom': bottom_ovl}
+        for side, leaf in ends:
+            op_obj = bpy.data.objects.get(leaf.get('obj_name') or '')
+            op = getattr(op_obj, 'face_frame_opening', None)
+            if op is None or getattr(op, 'front_type', 'NONE') in (
+                    solver._FRONTLESS_FRONT_TYPES):
+                continue
+            result[side] = solver.front_overlay(leaf, cab, op, side)
+        return result['top'], result['bottom']
+
     def _reconcile_full_overlay_stiles(self, layout):
         """Full-overlay cabinets with a WALL end stile get an extra
         1.25\"-wide face-frame part doubled in FRONT of that stile, the
@@ -11377,13 +11403,14 @@ class FaceFrameCabinet(GeoNodeCage):
                 continue
             bay = layout.bays[bi]
             bottom_rail = solver.effective_bottom_rail_width(layout, bi)
+            top_ovl, bottom_ovl = self._fo_stile_front_overlays(
+                layout, bi, cab)
             # Door front = clear opening + the top/bottom overlay it laps.
             opening_h = (bay['height'] - bay['top_rail_width']
                          - bottom_rail - bay['kick_height'])
-            door_h = (opening_h + layout.default_top_overlay
-                      + layout.default_bottom_overlay)
+            door_h = opening_h + top_ovl + bottom_ovl
             door_bottom_z = (solver.bay_bottom_z(layout, bi) + bottom_rail
-                             - layout.default_bottom_overlay)
+                             - bottom_ovl)
             if corner_geo is not None:
                 x_anchor, width, seam = corner_geo
                 pos = (x_anchor, -layout.dim_y - thickness, door_bottom_z)
