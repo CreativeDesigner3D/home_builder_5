@@ -177,12 +177,30 @@ def resolve_target(obj, mode):
 _CONTAIN_TOL = 0.0254 / 32.0
 
 
+def _cage_corners(obj):
+    """Local box corners of a geometry-node cage from its Dim / Mirror
+    inputs. A hidden cage is not evaluated, so its bound_box can be a
+    stale point; the inputs always hold its size. None when unreadable."""
+    from ... import hb_types
+    try:
+        cage = hb_types.GeoNodeObject(obj)
+        spans = []
+        for axis in 'XYZ':
+            d = cage.get_input(f'Dim {axis}')
+            mirror = cage.get_input(f'Mirror {axis}')
+            spans.append((-d, 0.0) if mirror else (0.0, d))
+    except Exception:
+        return None
+    return [(x, y, z) for x in spans[0] for y in spans[1] for z in spans[2]]
+
+
 def _front_span(obj, inv):
     """(x0, x1, z0, z1) of obj's bounding box in the space ``inv`` maps
     world coordinates into."""
     xs, zs = [], []
     mw = obj.matrix_world
-    for corner in obj.bound_box:
+    corners = (_cage_corners(obj) if obj.get('IS_GEONODE_CAGE') else None)
+    for corner in corners or obj.bound_box:
         p = inv @ (mw @ Vector(corner))
         xs.append(p.x)
         zs.append(p.z)
@@ -193,8 +211,10 @@ def _containing_cage(obj, mode):
     """For a carcass part parented straight to the cabinet (sides, backs,
     rails, finish liners), the bay or opening cage whose front footprint
     holds it: across the width for Bays, across the width and height for
-    Openings. A part spanning several cages (a full-width back) has no
-    single owner and stays a part."""
+    Openings. A part no single cage holds (an end side, a full-width back
+    or bottom) goes to the cage nearest its centre, so a click anywhere
+    on the cabinet picks a bay / opening in these modes - an end side
+    lands on the outermost one on its side."""
     from . import types_face_frame
     if mode not in ('Bays', 'Openings') or not obj.get('CABINET_PART'):
         return None
@@ -210,14 +230,12 @@ def _containing_cage(obj, mode):
     tol = _CONTAIN_TOL
     if obj.get('hb_part_role') == types_face_frame.PART_ROLE_BAY_FINISH:
         # Finish liners line a known region and run into the frame
-        # around it. A whole-bay liner belongs to no single opening; an
-        # opening liner belongs to the opening holding its centre.
-        if (mode == 'Openings'
-                and obj.get(types_face_frame.TAG_BAY_FINISH_OPENING, -1) < 0):
-            return None
+        # around it: they belong to the cage holding their centre.
         mx, mz = (px0 + px1) / 2.0, (pz0 + pz1) / 2.0
         px0 = px1 = mx
         pz0 = pz1 = mz
+    mx, mz = (px0 + px1) / 2.0, (pz0 + pz1) / 2.0
+    nearest, nearest_key = None, None
     with hb_utils.children_index():
         stack = list(cab.children)
         while stack:
@@ -228,12 +246,18 @@ def _containing_cage(obj, mode):
             if not o.get(tag) or not _matches(o, mode):
                 continue
             cx0, cx1, cz0, cz1 = _front_span(o, inv)
+            dx = max(cx0 - mx, 0.0, mx - cx1)
+            dz = (max(cz0 - mz, 0.0, mz - cz1) if mode == 'Openings'
+                  else 0.0)
+            key = (round(dx + dz, 6), o.name)
+            if nearest_key is None or key < nearest_key:
+                nearest, nearest_key = o, key
             if px0 < cx0 - tol or px1 > cx1 + tol:
                 continue
             if mode == 'Openings' and (pz0 < cz0 - tol or pz1 > cz1 + tol):
                 continue
             return o
-    return None
+    return nearest
 
 
 def _reveal(obj, mode):
