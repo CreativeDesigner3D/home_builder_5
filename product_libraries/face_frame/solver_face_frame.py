@@ -1389,9 +1389,13 @@ def has_rear_finish_kick(layout, bay_index):
 
 
 def kick_rear_beam_clearance(layout):
-    """Gap between the cabinet back and the rear beam's back face."""
+    """How far forward of the cabinet back the rear beam's origin sits.
+    Its Thickness runs +Y (toward the back) from the origin. On a
+    shallow cabinet the beam sits tight in front of the back panel, so
+    the origin is one back thickness plus one beam thickness in; using
+    the back thickness alone put the whole beam behind the box."""
     if layout.dim_y < KICK_REAR_BEAM_SHALLOW_DEPTH - inch(0.01):
-        return back_thickness(layout)
+        return back_thickness(layout) + layout.tkt
     return KICK_REAR_BEAM_CLEARANCE
 
 
