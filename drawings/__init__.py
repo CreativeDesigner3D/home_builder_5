@@ -21,7 +21,8 @@ Another add-on can build on the set through these, and only these:
     sheets.project_sources, sheets.compose_project, sheets.write_pdf,
     sheets.set_index
     iso.draw_view(context, C, span, names, ...)    any objects seen square
-                                                  on, hidden lines hidden
+                                                  on, hidden lines hidden;
+                                                  near= cuts it as a section
 
 A sheet may carry a 'name' for the page list, a 'paper' size (width,
 height in points) and a 'label' (A1.1) its views' bubbles show in place
@@ -37,7 +38,7 @@ is added.
 
 from . import preview, views
 
-API_VERSION = (1, 5)
+API_VERSION = (1, 6)
 
 
 def register():

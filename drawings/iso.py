@@ -64,7 +64,7 @@ def _faces(context, owners, Fi, view, deep):
 
 
 def draw_view(context, C, span, names, width=0.0, height=0.0, ghosts=(),
-              k=None, picture=True):
+              k=None, picture=True, near=None):
     """The Drawing of the objects called `names` seen square on by an
     orthographic camera C (a world matrix: it looks down its -Z, +Y up)
     over `span` (l, r, b, t: metres across its view), hidden faces
@@ -72,13 +72,14 @@ def draw_view(context, C, span, names, width=0.0, height=0.0, ghosts=(),
     behind. Fitted to width x height points, or drawn at `k` points to
     the metre when given. With a GPU it is a picture, unless `picture`
     is False; in background mode, or then, line work painted far to
-    near."""
+    near. `near` (metres from the camera) cuts the view as a section
+    does: whatever is nearer than it is cut away."""
     return _draw(context, C, span, names, ghosts, width, height, k,
-                 picture)
+                 picture, near)
 
 
 def _draw(context, C, span, products, walls, width, height, k=None,
-          picture=True):
+          picture=True, near=None):
     """The Drawing of `products` (object names) and the ghosts of
     `walls` seen by camera C, fitted to width x height points."""
     l, r, b, t = span
@@ -88,10 +89,13 @@ def _draw(context, C, span, products, walls, width, height, k=None,
     view = _View(k, -l * k, -b * k)
     Fi = em._CAMERA_TO_PRINT @ C.inverted_safe()
     out = Drawing(w, h)
-    deep = picture and not bpy.app.background
+    raster = picture and not bpy.app.background
+    deep = raster or near is not None      # each corner's depth kept
     front = _faces(context, products, Fi, view, deep)
     back = _faces(context, walls, Fi, view, deep)
-    picture = _raster(front, back, w, h) if deep else None
+    if near is not None:
+        front, back = _cut(front, near), _cut(back, near)
+    picture = _raster(front, back, w, h) if raster else None
     if picture is not None:
         rgb, pw, ph = picture
         out.image(rgb, pw, ph, 0.0, 0.0, w, h)
@@ -110,6 +114,54 @@ def _draw(context, C, span, products, walls, width, height, k=None,
         front.sort(key=lambda f: -f[0])            # far first
         em._fill_faces(out, front, em.PAPER)
     out.info = {'k': None, 'scale': None}
+    return out
+
+
+def _clip_poly(poly, near):
+    """The part of a polygon (x, y, depth corners) at or beyond near."""
+    out = []
+    for i, a in enumerate(poly):
+        b = poly[(i + 1) % len(poly)]
+        if a[2] >= near:
+            out.append(a)
+        if (a[2] >= near) != (b[2] >= near):
+            t = (near - a[2]) / (b[2] - a[2])
+            out.append((a[0] + (b[0] - a[0]) * t,
+                        a[1] + (b[1] - a[1]) * t, near))
+    return out
+
+
+def _clip_segment(a, b, near):
+    if a[2] >= near and b[2] >= near:
+        return a, b
+    if a[2] < near and b[2] < near:
+        return None
+    t = (near - a[2]) / (b[2] - a[2])
+    c = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near)
+    return (c, b) if a[2] < near else (a, c)
+
+
+def _cut(faces, near):
+    """Faces with what lies nearer than `near` cut away."""
+    out = []
+    for face in faces:
+        poly = face[1]
+        if all(q[2] >= near for q in poly):
+            out.append(face)
+            continue
+        kept = _clip_poly(poly, near)
+        if len(kept) < 3:
+            continue
+        edges = face[2]
+        n = getattr(edges, 'heavy', len(edges))
+        heavy = [s for s in (_clip_segment(a, b, near)
+                             for a, b in edges[:n]) if s]
+        light = [s for s in (_clip_segment(a, b, near)
+                             for a, b in edges[n:]) if s]
+        cut = em._Edges(heavy)
+        cut.heavy = len(heavy)
+        cut += light
+        out.append((face[0], kept, cut) + tuple(face[3:]))
     return out
 
 
