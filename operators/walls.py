@@ -487,6 +487,37 @@ def rejoin_loose_wall_ends(scene, tolerance=REJOIN_TOLERANCE):
                     walls[first].obj)
     return joined
 
+
+# Larger gaps between a wall and the wall it is meant to meet are a room
+# drawn open on purpose, not a corner to point out
+OPEN_CORNER_LIMIT = units.inch(24)
+
+
+def open_wall_corners(scene, limit=OPEN_CORNER_LIMIT):
+    """Gaps (meters) where a wall is meant to meet the next one but its end
+    is not on that wall's start. Moving walls cannot close these: the
+    room's own lengths and angles do not add up, so a length has to
+    change."""
+    _update_scene(scene)
+    gaps = []
+    for obj in scene.objects:
+        if 'IS_WALL_BP' not in obj or obj.parent is not None:
+            continue
+        wall = hb_types.GeoNodeWall(obj)
+        if wall.obj_x is None:
+            continue
+        other = wall.obj_x.home_builder.connected_object
+        if other is None or other == obj or other.name not in scene.objects:
+            continue
+        length = wall.get_input('Length') or 0.0
+        end = obj.matrix_world @ Vector((length, 0.0, 0.0))
+        start = other.matrix_world.translation
+        gap = math.hypot(end.x - start.x, end.y - start.y)
+        if hb_wall_graph.JOIN_TOL <= gap < limit:
+            gaps.append(gap)
+    return gaps
+
+
 # Room Lighting Helpers
 def point_in_polygon(point, polygon):
     """Ray casting algorithm to check if point is inside polygon."""
@@ -5999,7 +6030,21 @@ class home_builder_walls_OT_update_wall_miters(bpy.types.Operator):
         update_all_wall_miters()
         if context.area is not None:
             context.area.tag_redraw()
-        if joined:
+        gaps = []
+        for scene in bpy.data.scenes:
+            try:
+                gaps.extend(open_wall_corners(scene))
+            except Exception as exc:
+                print(f"Home Builder: open corners not checked ({exc})")
+        if gaps:
+            self.report({'WARNING'},
+                        "%d corner%s still apart (by %.2f in). The wall "
+                        "lengths and angles don't close the room: change "
+                        "a wall's length so the walls meet, then Fix "
+                        "Corners again" % (
+                            len(gaps), "" if len(gaps) == 1 else "s",
+                            max(gaps) / units.inch(1)))
+        elif joined:
             self.report({'INFO'}, "Rejoined %d wall corner%s and recalculated "
                         "wall corners" % (joined, "" if joined == 1 else "s"))
         else:
