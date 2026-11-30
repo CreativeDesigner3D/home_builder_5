@@ -11,6 +11,10 @@ were cut from one sheet.
 Which fronts match, and which way the grain runs, is the door style's
 pick (Frameless_Door_Style.grain_match). Vertical keeps the grain as the
 fronts are cut, up the front; horizontal turns it across.
+
+Unmatched slab drawer fronts (false fronts included) run their grain
+across, the way a drawer front is normally cut; doors stay vertical.
+Once the style matches grain, drawer fronts follow the match.
 """
 
 import bpy
@@ -131,12 +135,36 @@ def matched(mat, ref, mode):
     return variant
 
 
+TURNED_SUFFIX = " GRAIN V"
+
+
+def _plain(mat):
+    """The library material a turned face copy was made from."""
+    if mat.name.endswith(TURNED_SUFFIX):
+        return bpy.data.materials.get(mat.get('hb_base_material', '')) or mat
+    return mat
+
+
+def turns_across(front_obj, mode):
+    """True for a slab drawer front with no grain match: it wears its
+    grain across rather than up the front."""
+    if mode != 'NONE' or 'IS_DRAWER_FRONT' not in front_obj:
+        return False
+    from . import props_hb_frameless
+    style = props_hb_frameless.front_door_style(front_obj)
+    front_style = (getattr(style, 'front_style', '') or 'SLAB') if style else 'SLAB'
+    fronts = props_hb_frameless._closet_fronts()
+    return fronts._SPECS.get(front_style) is None
+
+
 def apply_to_front(front_obj):
     """Put a front's face materials on the grain its door style asks
     for (or back to its own)."""
     from ... import hb_utils
+    from . import props_hb_frameless
     mode = front_mode(front_obj)
     ref = reference_for(front_obj) if mode != 'NONE' else None
+    across = turns_across(front_obj, mode)
     for mod in front_obj.modifiers:
         if mod.type != 'NODES' or mod.node_group is None:
             continue
@@ -145,9 +173,16 @@ def apply_to_front(front_obj):
             if socket not in items:
                 continue
             identifier = items[socket].identifier
-            mat = hb_utils.try_get_gn_input(mod, identifier, None)
-            if not isinstance(mat, bpy.types.Material):
+            current = hb_utils.try_get_gn_input(mod, identifier, None)
+            if not isinstance(current, bpy.types.Material):
                 continue
-            want = matched(mat, ref, mode)
-            if want is not mat:
+            mat = current
+            face = socket in ('Top Surface', 'Bottom Surface')
+            if face:
+                mat = _plain(_base(mat))
+            if across and face:
+                want = props_hb_frameless._sheet_materials().vertical_variant(mat)
+            else:
+                want = matched(mat, ref, mode)
+            if want is not current:
                 hb_utils.set_gn_input(mod, identifier, want)
