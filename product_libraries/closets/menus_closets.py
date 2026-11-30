@@ -90,7 +90,7 @@ class HOME_BUILDER_MT_closet_corner_opening_commands(bpy.types.Menu):
         layout.separator()
         for key, label in (('NONE', "Empty"),
                            ('ADJ', "Adjustable Shelves"),
-                           ('LOCK', "Lock Shelves"),
+                           ('LOCK', "Fixed Shelves"),
                            ('ROD', "Hanging Rod"),
                            ('DOUBLE', "Double Hang")):
             op = layout.operator("hb_closets.corner_opening_config",
@@ -427,7 +427,7 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
                                      text="Remove Shelf", icon='REMOVE')
                 op.delta = -1
             op = layout.operator("hb_closets.lock_shelf",
-                                 text="Lock Shelf",
+                                 text="Fix Shelf",
                                  icon='DECORATE_LOCKED')
             op.lock = True
             layout.separator()
@@ -448,7 +448,7 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
                             icon='WINDOW')
             if types_closets.is_unlockable_shelf(obj):
                 op = layout.operator("hb_closets.lock_shelf",
-                                     text="Unlock Shelf",
+                                     text="Make Shelf Adjustable",
                                      icon='DECORATE_UNLOCKED')
                 op.lock = False
             layout.separator()
@@ -562,7 +562,7 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
             locked = bool(obj.get(types_closets.PROP_L_LOCKED))
             op = layout.operator(
                 "hb_closets.lock_l_shelf",
-                text="Unlock Shelf" if locked else "Lock Shelf",
+                text="Make Shelf Adjustable" if locked else "Fix Shelf",
                 icon='DECORATE_UNLOCKED' if locked
                 else 'DECORATE_LOCKED')
             op.lock = not locked

@@ -805,8 +805,8 @@ L_INTERIOR_ITEMS = [
      "as it was dropped", 4),
     ('ADJ', "Adjustable Shelves",
      "Shelves on pins, moved by hand. Any one of them can be "
-     "locked afterwards", 0),
-    ('LOCK', "Lock Shelves",
+     "fixed afterwards", 0),
+    ('LOCK', "Fixed Shelves",
      "Shelves fixed on cams, holding the unit square", 1),
     ('ROD', "Single Hanging Rod",
      "One rod along a wing, for full-length hanging", 2),
@@ -2532,8 +2532,8 @@ class Closets_Scene_Props(PropertyGroup):
     # Color). The default stays the library's stronger orange rather
     # than the reference's peach (see const.LOCK_SHELF_COLOR).
     lock_shelf_color: FloatVectorProperty(
-        name="Lock Shelf Color",
-        description="Viewport colour marking fixed (locked) shelves and "
+        name="Fixed Shelf Color",
+        description="Viewport colour marking fixed shelves and "
                     "finished end panels",
         subtype='COLOR_GAMMA', size=4, min=0.0, max=1.0,
         default=const.LOCK_SHELF_COLOR,
@@ -2637,7 +2637,7 @@ class Closets_Scene_Props(PropertyGroup):
             sub = box.column(align=True)
             sub.prop(self, 'shelf_clip_gap', text="Clip Gap")
             sub.prop(self, 'shelf_setback', text="Setback")
-            box.prop(self, 'lock_shelf_color', text="Lock Shelf Color")
+            box.prop(self, 'lock_shelf_color', text="Fixed Shelf Color")
 
         box = layout.box()
         row = box.row()

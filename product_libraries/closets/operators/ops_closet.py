@@ -8123,7 +8123,7 @@ class hb_closets_OT_lock_l_shelf(bpy.types.Operator):
     or cams into the wings. So this is a flag rather than a different
     part, which is how the prior library had it."""
     bl_idname = "hb_closets.lock_l_shelf"
-    bl_label = "Lock Corner Shelf"
+    bl_label = "Fix Corner Shelf"
     bl_options = {'UNDO'}
 
     lock: bpy.props.BoolProperty(name="Lock", default=True)  # type: ignore
@@ -8158,8 +8158,8 @@ class hb_closets_OT_lock_l_shelf(bpy.types.Operator):
         types_closets.recalculate_closet_starter(root)
         _apply_finish(root)
         _redraw_viewports(context)
-        self.report({'INFO'}, "Shelf locked" if self.lock
-                    else "Shelf unlocked")
+        self.report({'INFO'}, "Shelf fixed" if self.lock
+                    else "Shelf made adjustable")
         return {'FINISHED'}
 
 
@@ -8195,7 +8195,7 @@ class hb_closets_OT_lock_shelf(bpy.types.Operator):
     stood between merge, keeping their contents - and stands a clip
     shelf at the same height in the merged opening."""
     bl_idname = "hb_closets.lock_shelf"
-    bl_label = "Lock Shelf"
+    bl_label = "Fix Shelf"
     bl_options = {'UNDO'}
 
     lock: bpy.props.BoolProperty(
@@ -8256,7 +8256,7 @@ class hb_closets_OT_lock_shelf(bpy.types.Operator):
             _apply_finish(root)
             types_closets.recalculate_closet_starter(root)
             _apply_selection_shading(context, root, keep_active=False)
-            self.report({'INFO'}, "Shelf locked")
+            self.report({'INFO'}, "Shelf fixed")
             return {'FINISHED'}
 
         if role == types_closets.PART_ROLE_FIXED_SHELF and not self.lock:
@@ -8329,7 +8329,7 @@ class hb_closets_OT_lock_shelf(bpy.types.Operator):
                     types_closets.add_opening_shelf(opening, local_z)
                 types_closets.recalculate_closet_starter(root)
             _apply_selection_shading(context, root, keep_active=False)
-            self.report({'INFO'}, "Shelf unlocked")
+            self.report({'INFO'}, "Shelf made adjustable")
             return {'FINISHED'}
 
         return {'CANCELLED'}
@@ -9481,7 +9481,7 @@ class hb_closets_OT_corner_opening_config(bpy.types.Operator):
         name="Holds",
         items=[('NONE', "Empty", ""),
                ('ADJ', "Adjustable Shelves", ""),
-               ('LOCK', "Lock Shelves", ""),
+               ('LOCK', "Fixed Shelves", ""),
                ('ROD', "Hanging Rod", ""),
                ('DOUBLE', "Double Hang", "")])  # type: ignore
     # One more adjustable shelf: the first into an opening that holds
