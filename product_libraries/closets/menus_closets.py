@@ -111,7 +111,7 @@ class HOME_BUILDER_MT_closet_corner_opening_commands(bpy.types.Menu):
         if acc.catalog_items(family=acc.FAMILY_PANEL):
             layout.separator()
             layout.menu("HOME_BUILDER_MT_closet_accessories_panel",
-                        text="Add Panel Accessory",
+                        text="Add Partition Accessory",
                         icon='OUTLINER_OB_GROUP_INSTANCE')
 
 
@@ -262,7 +262,7 @@ class HOME_BUILDER_MT_closet_accessories_opening(
 class HOME_BUILDER_MT_closet_accessories_panel(
         _closet_accessory_family_menu):
     bl_idname = "HOME_BUILDER_MT_closet_accessories_panel"
-    bl_label = "Panel"
+    bl_label = "Partition"
     family = 'PANEL'
 
 
@@ -495,7 +495,7 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
         if (obj is not None and obj.get('hb_part_role')
                 == types_closets.PART_ROLE_PANEL):
             layout.operator("hb_closets.panel_prompts",
-                            text="Panel Properties...", icon='WINDOW')
+                            text="Partition Properties...", icon='WINDOW')
             layout.separator()
         if (obj is not None and obj.get('hb_part_role')
                 == types_closets.PART_ROLE_DIVISION):

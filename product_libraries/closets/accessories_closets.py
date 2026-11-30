@@ -369,13 +369,13 @@ PANEL_OUTSIDE_RIGHT = 'OUTSIDE_RIGHT'
 
 PANEL_LOCATIONS = (
     (PANEL_OUTSIDE_LEFT, "Outside Left", "On the far face of the left "
-                                         "panel, facing away"),
-    (PANEL_INSIDE_LEFT, "Inside Left", "On the left panel, facing "
+                                         "partition, facing away"),
+    (PANEL_INSIDE_LEFT, "Inside Left", "On the left partition, facing "
                                        "into the opening"),
-    (PANEL_INSIDE_RIGHT, "Inside Right", "On the right panel, facing "
+    (PANEL_INSIDE_RIGHT, "Inside Right", "On the right partition, facing "
                                          "into the opening"),
     (PANEL_OUTSIDE_RIGHT, "Outside Right", "On the far face of the "
-                                           "right panel, facing away"),
+                                           "right partition, facing away"),
 )
 PANEL_LOCATION_KEYS = tuple(p[0] for p in PANEL_LOCATIONS)
 PANEL_DEFAULT_LOCATION = PANEL_INSIDE_LEFT
@@ -397,7 +397,7 @@ FAMILY_CLEAT = 'CLEAT'
 
 FAMILY_LABELS = {
     FAMILY_OPENING: "Opening",
-    FAMILY_PANEL: "Panel",
+    FAMILY_PANEL: "Partition",
     FAMILY_INSERT: "Insert",
     FAMILY_CLEAT: "Cleat",
 }

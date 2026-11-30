@@ -5611,20 +5611,20 @@ class hb_closets_OT_panel_prompts(bpy.types.Operator):
     between bays offers its junction's Double Panel flag instead: what
     a middle panel can be is doubled, not finished."""
     bl_idname = "hb_closets.panel_prompts"
-    bl_label = "Panel Properties"
+    bl_label = "Partition Properties"
     bl_options = {'UNDO'}
 
     finished_end: bpy.props.BoolProperty(
         name="Finished End",
-        description="This panel is exposed, so it gets an edge "
+        description="This partition is exposed, so it gets an edge "
                     "treatment and a blind hang-rail notch instead of "
                     "one routed through")  # type: ignore
     drill_through: bpy.props.BoolProperty(
         name="Drill Through",
         description="Carry the system holes all the way through this "
-                    "end panel instead of stopping partway")  # type: ignore
+                    "end partition instead of stopping partway")  # type: ignore
     double_panel: bpy.props.BoolProperty(
-        name="Double Panel",
+        name="Double Partition",
         description="Stand two partitions back to back at this "
                     "junction, one serving each bay")  # type: ignore
 
@@ -5660,7 +5660,7 @@ class hb_closets_OT_panel_prompts(bpy.types.Operator):
         layout = self.layout
         side = getattr(self, '_side', None)
         box = layout.box()
-        box.label(text=obj.name if obj is not None else "Panel",
+        box.label(text=obj.name if obj is not None else "Partition",
                   icon='MOD_SOLIDIFY')
         # Say which panel this is before offering what it can be: an
         # end panel offers the run's end options, a middle one its
@@ -5675,7 +5675,7 @@ class hb_closets_OT_panel_prompts(bpy.types.Operator):
         if side is not None:
             col.prop(self, 'finished_end')
             col.prop(self, 'drill_through')
-            box.label(text="Also in the starter's Panels section",
+            box.label(text="Also in the starter's Partitions section",
                       icon='INFO')
         elif getattr(self, '_junction_bay', None):
             col.prop(self, 'double_panel')
@@ -5684,7 +5684,7 @@ class hb_closets_OT_panel_prompts(bpy.types.Operator):
         else:
             # The corner's back partition: construction, with nothing
             # to choose about it here.
-            box.label(text="No options for this panel", icon='INFO')
+            box.label(text="No options for this partition", icon='INFO')
 
     def execute(self, context):
         obj = context.active_object
@@ -5824,7 +5824,7 @@ class hb_closets_OT_add_accessory(bpy.types.Operator):
                     "one bigger than the opening is a warning")
     panel_location: bpy.props.EnumProperty(
         name="Mounts On", items=_panel_items,
-        description="Which panel face it screws to")
+        description="Which partition face it screws to")
     location: bpy.props.FloatProperty(
         name="Height Off Opening Floor", min=0.0,
         description="How far up the opening the accessory sits. Zero "
@@ -5889,7 +5889,7 @@ class hb_closets_OT_add_accessory(bpy.types.Operator):
         if (opening.get(types_closets.TAG_CORNER_OPENING_CAGE)
                 and acc_def.family != acc.FAMILY_PANEL):
             self.report({'WARNING'},
-                        "A corner takes panel accessories only")
+                        "A corner takes partition accessories only")
             return {'CANCELLED'}
         if self.accessory == TILT_OUT_HAMPER_KEY:
             return _hamper_front_into(self, context, opening)
@@ -6808,7 +6808,7 @@ class hb_closets_OT_accessory_prompts(bpy.types.Operator):
         unit='LENGTH', precision=4)  # type: ignore
     auto_center: bpy.props.BoolProperty(
         name="Auto Center",
-        description="Keep it centred front to back on the panel, moving "
+        description="Keep it centred front to back on the partition, moving "
                     "with the depth of the opening",
         default=False)  # type: ignore
     setback: bpy.props.FloatProperty(
@@ -9467,7 +9467,7 @@ class hb_closets_OT_corner_opening_prompts(bpy.types.Operator):
         warning = root.get(types_closets.PROP_ACCESSORY_WARNING, '')
         if warning:
             layout.box().label(text=warning, icon='ERROR')
-        layout.label(text="A corner holds shelves, rods and panel "
+        layout.label(text="A corner holds shelves, rods and partition "
                           "accessories", icon='INFO')
 
 
@@ -9952,7 +9952,7 @@ class hb_closets_OT_starter_prompts(bpy.types.Operator):
         # read. What a corner has no use for is the wall filler, the
         # batten and the bridge: all three want a neighbouring run to
         # sit against.
-        box = _section(layout, sp, 'show_panels', "Panels")
+        box = _section(layout, sp, 'show_panels', "Partitions")
         if box is not None:
             row = box.row()
             for side, cap in (('left', "Left"), ('right', "Right")):
@@ -9965,7 +9965,7 @@ class hb_closets_OT_starter_prompts(bpy.types.Operator):
                              text="Batten")
                     col.separator()
                 col.prop(sp, f'turn_off_{side}_panel',
-                         text="Turn Off Panel")
+                         text="Turn Off Partition")
                 col.prop(sp, f'{side}_finished_end',
                          text="Finished End")
                 col.prop(sp, f'drill_through_{side}',
@@ -10016,7 +10016,7 @@ class hb_closets_OT_starter_prompts(bpy.types.Operator):
                 # A double panel stands at a junction between two bays,
                 # so the last bay has none to offer.
                 if len(bays) > 1:
-                    rows.append(('double_panel_right', "Double Panel",
+                    rows.append(('double_panel_right', "Double Partition",
                                  0, len(bays) - 2))
                 _bay_grid(box, bays, rows)
 
@@ -11233,7 +11233,7 @@ class hb_closets_OT_opening_prompts(bpy.types.Operator):
     add_back: bpy.props.BoolProperty(
         name="Add Back",
         description="Close this opening with a back held between the "
-                    "panels and shelves around it",
+                    "partitions and shelves around it",
         default=False)  # type: ignore
     back_inset: bpy.props.FloatProperty(
         name="Inset",
@@ -12055,7 +12055,7 @@ class hb_closets_OT_set_corner_clearance(bpy.types.Operator):
         name="Clearance", subtype='DISTANCE', unit='LENGTH',
         default=units.inch(12.0), min=0.0,
         description=(
-            "Gap between this closet's left end panel and the adjacent "
+            "Gap between this closet's left end partition and the adjacent "
             "closet's body"))  # type: ignore
     top_left: bpy.props.BoolProperty(
         name="Include Top Bridge Shelf", default=True,
@@ -12071,7 +12071,7 @@ class hb_closets_OT_set_corner_clearance(bpy.types.Operator):
         name="Clearance", subtype='DISTANCE', unit='LENGTH',
         default=units.inch(12.0), min=0.0,
         description=(
-            "Gap between this closet's right end panel and the adjacent "
+            "Gap between this closet's right end partition and the adjacent "
             "closet's body"))  # type: ignore
     top_right: bpy.props.BoolProperty(
         name="Include Top Bridge Shelf", default=True,

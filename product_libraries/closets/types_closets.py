@@ -9582,12 +9582,12 @@ def panel_limit_warning(height, depth, floor, island, material):
     if depth > max_d + 0.0005:
         where = ("An island" if island else
                  "A floor mounted" if floor else "A wall hung")
-        msgs.append("%s panel is at most %s deep; this one is %s"
+        msgs.append("%s partition is at most %s deep; this one is %s"
                     % (where, _in_str(max_d), _in_str(depth)))
     max_h = (PANEL_MAX_HEIGHT_LONG if material in LONG_STOCK_MATERIALS
              else PANEL_MAX_HEIGHT)
     if height > max_h + 0.0005:
-        msgs.append("%s panels are at most %s tall; this one is %s"
+        msgs.append("%s partitions are at most %s tall; this one is %s"
                     % (material or "These", _in_str(max_h), _in_str(height)))
     return "; ".join(msgs)
 

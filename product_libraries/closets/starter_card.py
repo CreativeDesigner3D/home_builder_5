@@ -468,7 +468,7 @@ def _panel_fields(root, is_corner):
             out.append(('distance', side + '_side_wall_filler',
                         "Wall Filler"))
             out.append(('bool', 'include_batten_' + side, "Batten"))
-        out.append(('bool', 'turn_off_%s_panel' % side, "Turn Off Panel"))
+        out.append(('bool', 'turn_off_%s_panel' % side, "Turn Off Partition"))
         out.append(('bool', side + '_finished_end', "Finished End"))
         out.append(('bool', 'drill_through_' + side, "Drill Through"))
         if not is_corner:
@@ -479,7 +479,7 @@ def _panel_fields(root, is_corner):
                         "Bridge Shelf Width", {'when': bridged}))
             out.append(('bool', 'include_bottom_bridge_' + side,
                         "Bottom Bridge", {'when': bridged}))
-    out.append(('label', None, "Every Panel"))
+    out.append(('label', None, "Every Partition"))
     out.append(('bool', 'extend_panels_to_countertop',
                 "Extend To Countertop"))
     out.append(('distance', 'extend_panel_amount', "Extend Amount",
@@ -616,7 +616,7 @@ def fields(root):
             elif getattr(sp, side + '_finished_end', False):
                 said.append(name + " finished")
         return ", ".join(said)
-    out.append(('group', 'cl_st_panels', "Panels",
+    out.append(('group', 'cl_st_panels', "Partitions",
                 {'summary': panels_said,
                  'fields': _panel_fields(root, is_corner)}))
     if getattr(cls, 'has_applied_back', False):

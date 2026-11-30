@@ -17,7 +17,7 @@ from . import types_closets as tc
 
 
 ROLE_LABELS = {
-    tc.PART_ROLE_PANEL: "Panel",
+    tc.PART_ROLE_PANEL: "Partition",
     tc.PART_ROLE_BOTTOM_SHELF: "Bottom Shelf",
     tc.PART_ROLE_TOP_SHELF: "Top Shelf",
     tc.PART_ROLE_TOE_KICK: "Toe Kick",
@@ -76,7 +76,7 @@ def label(obj):
         from .operators import ops_closet
         side = ops_closet._panel_end_side(obj)
         if side is not None:
-            return side.title() + " End Panel"
+            return side.title() + " End Partition"
         return "Partition"
     return ROLE_LABELS.get(role) or obj.name
 
@@ -220,7 +220,7 @@ def blocks(context, obj, root, bay, opening):
     junction = _junction_bay(obj)
     if junction is not None:
         shown += options_panel.field_blocks(context, (
-            ('bool', 'double_panel_right', "Double Panel"),
+            ('bool', 'double_panel_right', "Double Partition"),
         ), bay_card.owner(junction))
     if not shown:
         fields = _starter_part(root, role, obj)

@@ -877,7 +877,7 @@ class Closet_Starter_Props(PropertyGroup):
     show_corner: BoolProperty(
         name="Show Corner", default=False)  # type: ignore
     show_panels: BoolProperty(
-        name="Show Panels", default=False)  # type: ignore
+        name="Show Partitions", default=False)  # type: ignore
     show_per_bay: BoolProperty(
         name="Show Per Bay", default=False)  # type: ignore
 
@@ -886,11 +886,11 @@ class Closet_Starter_Props(PropertyGroup):
         default=const.DEFAULT_WIDTH, unit='LENGTH', precision=4,
         update=_update_starter_prop)  # type: ignore
     height: FloatProperty(
-        name="Height", description="Panel height (Z), on the 32mm system",
+        name="Height", description="Partition height (Z), on the 32mm system",
         default=const.TALL_PANEL_HEIGHT, unit='LENGTH', precision=4,
         update=_update_starter_height)  # type: ignore
     depth: FloatProperty(
-        name="Depth", description="Panel depth (Y)",
+        name="Depth", description="Partition depth (Y)",
         default=const.DEFAULT_DEPTH, unit='LENGTH', precision=4,
         update=_update_starter_depth)  # type: ignore
 
@@ -953,7 +953,7 @@ class Closet_Starter_Props(PropertyGroup):
     toe_kick_setback: FloatProperty(
         name="Toe Kick Setback",
         description="How far the kick sits back from the front of the "
-                    "panels",
+                    "partitions",
         default=const.DEFAULT_TOE_KICK_SETBACK, unit='LENGTH', precision=4,
         update=_update_starter_prop)  # type: ignore
 
@@ -968,13 +968,13 @@ class Closet_Starter_Props(PropertyGroup):
     # parts so nothing is driven: the run is read once at the top of a
     # pass and the figures go straight into the part sizes.
     unlock_panel_thickness: BoolProperty(
-        name="Panel Thickness",
-        description="Give this run its own panel thickness instead of "
+        name="Partition Thickness",
+        description="Give this run its own partition thickness instead of "
                     "following the room",
         default=False,
         update=_thickness_lock_update('panel_thickness'))  # type: ignore
     panel_thickness: FloatProperty(
-        name="Panel", description="What this run's panels are cut from",
+        name="Partition", description="What this run's partitions are cut from",
         default=const.PANEL_THICKNESS, min=0.0, unit='LENGTH',
         precision=4, update=_update_starter_prop)  # type: ignore
     unlock_shelf_thickness: BoolProperty(
@@ -1020,7 +1020,7 @@ class Closet_Starter_Props(PropertyGroup):
     batten_width: FloatProperty(
         name="Batten Width",
         description="How wide the scribe strip on the end of this run "
-                    "is. Whatever it carries past the panel edge is "
+                    "is. Whatever it carries past the partition edge is "
                     "what there is to scribe to the wall",
         default=const.BATTEN_WIDTH, min=0.0, unit='LENGTH',
         precision=4, update=_update_starter_prop)  # type: ignore
@@ -1094,7 +1094,7 @@ class Closet_Starter_Props(PropertyGroup):
         default=False, update=_update_starter_prop)  # type: ignore
     applied_back_overlay: FloatProperty(
         name="Applied Back Overlay",
-        description="How far the applied back laps onto the panels and "
+        description="How far the applied back laps onto the partitions and "
                     "shelves around its bay",
         default=const.APPLIED_BACK_OVERLAY, min=0.0, unit='LENGTH',
         precision=4, update=_update_starter_prop)  # type: ignore
@@ -1102,16 +1102,16 @@ class Closet_Starter_Props(PropertyGroup):
     # Hanging panels can run down past the bottom of their section so
     # they finish alongside the countertop of whatever sits below.
     extend_panels_to_countertop: BoolProperty(
-        name="Extend Panels to Countertop",
-        description="Run every hanging panel down past the bottom of its "
+        name="Extend Partitions to Countertop",
+        description="Run every hanging partition down past the bottom of its "
                     "section so it finishes alongside the countertop "
-                    "below. Panels that already reach the floor are left "
+                    "below. Partitions that already reach the floor are left "
                     "alone",
         default=False, update=_update_starter_prop)  # type: ignore
     extend_panel_amount: FloatProperty(
-        name="Extend Panel Amount",
+        name="Extend Partition Amount",
         description="How far past the bottom of the section an extended "
-                    "panel runs",
+                    "partition runs",
         default=const.EXTEND_PANEL_AMOUNT,
         min=0.0, unit='LENGTH', precision=4,
         update=_update_starter_prop)  # type: ignore
@@ -1170,7 +1170,7 @@ class Closet_Starter_Props(PropertyGroup):
     bottom_cleat: BoolProperty(
         name="Bottom Cleat",
         description="Run one continuous cleat under the bottom of the "
-                    "hanging bays, end panel to end panel, to carry the "
+                    "hanging bays, end partition to end partition, to carry the "
                     "load against the wall",
         default=False, update=_update_starter_prop)  # type: ignore
     # Support cleats under some of the hanging bays (the Cleat part).
@@ -1184,43 +1184,43 @@ class Closet_Starter_Props(PropertyGroup):
     # cosmetic scribe strips.
     left_finished_end: BoolProperty(
         name="Left Finished End",
-        description="The left end panel is exposed, so it gets an edge "
+        description="The left end partition is exposed, so it gets an edge "
                     "treatment and no through drilling",
         default=False, update=_end_condition_update('LEFT'))  # type: ignore
     right_finished_end: BoolProperty(
         name="Right Finished End",
-        description="The right end panel is exposed, so it gets an edge "
+        description="The right end partition is exposed, so it gets an edge "
                     "treatment and no through drilling",
         default=False, update=_end_condition_update('RIGHT'))  # type: ignore
     turn_off_left_panel: BoolProperty(
-        name="Turn Off Left Panel",
-        description="Hide the left end panel and give its thickness to "
-                    "the first bay (share a panel with the neighbor)",
+        name="Turn Off Left Partition",
+        description="Hide the left end partition and give its thickness to "
+                    "the first bay (share a partition with the neighbor)",
         default=False, update=_update_starter_prop)  # type: ignore
     turn_off_right_panel: BoolProperty(
-        name="Turn Off Right Panel",
-        description="Hide the right end panel and give its thickness to "
-                    "the last bay (share a panel with the neighbor)",
+        name="Turn Off Right Partition",
+        description="Hide the right end partition and give its thickness to "
+                    "the last bay (share a partition with the neighbor)",
         default=False, update=_update_starter_prop)  # type: ignore
     drill_through_left: BoolProperty(
         name="Drill Through Left Side",
         description="Carry the shelf holes all the way through the left "
-                    "end panel instead of stopping partway",
+                    "end partition instead of stopping partway",
         default=False, update=_update_starter_prop)  # type: ignore
     drill_through_right: BoolProperty(
         name="Drill Through Right Side",
         description="Carry the shelf holes all the way through the right "
-                    "end panel instead of stopping partway",
+                    "end partition instead of stopping partway",
         default=False, update=_update_starter_prop)  # type: ignore
     include_batten_left: BoolProperty(
         name="Include Batten Left",
         description="Add a scribe strip down the inside front edge of the "
-                    "left end panel",
+                    "left end partition",
         default=False, update=_update_starter_prop)  # type: ignore
     include_batten_right: BoolProperty(
         name="Include Batten Right",
         description="Add a scribe strip down the inside front edge of the "
-                    "right end panel",
+                    "right end partition",
         default=False, update=_update_starter_prop)  # type: ignore
 
     # Top accent shelf: a decorative shelf on
@@ -1308,11 +1308,11 @@ class Closet_Starter_Props(PropertyGroup):
     # starter class is an L-shelf variant (is_corner); the prompts
     # dialog gates on that.
     l_left_depth: FloatProperty(
-        name="Left Depth", description="Left wing panel depth",
+        name="Left Depth", description="Left wing partition depth",
         default=const.DEFAULT_DEPTH, unit='LENGTH', precision=4,
         update=_update_starter_prop)  # type: ignore
     l_right_depth: FloatProperty(
-        name="Right Depth", description="Right wing panel depth",
+        name="Right Depth", description="Right wing partition depth",
         default=const.DEFAULT_DEPTH, unit='LENGTH', precision=4,
         update=_update_starter_prop)  # type: ignore
     filler_left_width: FloatProperty(
@@ -1514,10 +1514,10 @@ class Closet_Bay_Props(PropertyGroup):
     # doubled junction belongs to the bay on its LEFT, so a four bay run
     # offers Double Panel 1, 2 and 3 for its three shared partitions.
     double_panel_right: BoolProperty(
-        name="Double Panel",
+        name="Double Partition",
         description="Add a second partition at the junction on this bay's "
                     "right, so this bay and its right neighbor each get "
-                    "their own panel",
+                    "their own partition",
         default=False, update=_update_bay_prop)  # type: ignore
 
     # Double-sided islands only: the divider between the two faces. As
@@ -1852,13 +1852,13 @@ class Closet_Opening_Props(PropertyGroup):
         precision=4)  # type: ignore
     left_overlay: FloatProperty(
         name="Left Overlay",
-        description="How far this opening's front reaches over the panel "
+        description="How far this opening's front reaches over the partition "
                     "on its left",
         default=const.DEFAULT_OVERLAY, unit='LENGTH',
         precision=4)  # type: ignore
     right_overlay: FloatProperty(
         name="Right Overlay",
-        description="How far this opening's front reaches over the panel "
+        description="How far this opening's front reaches over the partition "
                     "on its right",
         default=const.DEFAULT_OVERLAY, unit='LENGTH',
         precision=4)  # type: ignore
@@ -1983,7 +1983,7 @@ class Closet_Opening_Props(PropertyGroup):
     add_back: BoolProperty(
         name="Add Back",
         description="Close this opening with a back held between the "
-                    "panels and shelves around it",
+                    "partitions and shelves around it",
         default=False)  # type: ignore
     back_inset: FloatProperty(
         name="Inset",
@@ -2066,18 +2066,18 @@ class Closets_Scene_Props(PropertyGroup):
         name="Default Width", default=const.DEFAULT_WIDTH,
         unit='LENGTH', precision=4)  # type: ignore
     default_panel_depth: FloatProperty(
-        name="Panel Depth", default=const.DEFAULT_DEPTH,
+        name="Partition Depth", default=const.DEFAULT_DEPTH,
         unit='LENGTH', precision=4)  # type: ignore
     # Per-type panel depths. Seeded onto a new starter by
     # its closet type; default_panel_depth is the fallback.
     default_base_panel_depth: FloatProperty(
-        name="Base Panel Depth", default=const.DEFAULT_DEPTH,
+        name="Base Partition Depth", default=const.DEFAULT_DEPTH,
         unit='LENGTH', precision=4)  # type: ignore
     default_tall_panel_depth: FloatProperty(
-        name="Tall Panel Depth", default=const.DEFAULT_DEPTH,
+        name="Tall Partition Depth", default=const.DEFAULT_DEPTH,
         unit='LENGTH', precision=4)  # type: ignore
     default_hanging_panel_depth: FloatProperty(
-        name="Hanging Panel Depth", default=const.DEFAULT_DEPTH,
+        name="Hanging Partition Depth", default=const.DEFAULT_DEPTH,
         unit='LENGTH', precision=4)  # type: ignore
     default_corner_closet_size: FloatProperty(
         name="Corner Closet Size", default=const.L_SHELF_SIZE,
@@ -2103,15 +2103,15 @@ class Closets_Scene_Props(PropertyGroup):
                     "can still turn its own off or on",
         default=True)  # type: ignore
     base_panel_height: FloatProperty(
-        name="Base Panel Height", default=const.BASE_PANEL_HEIGHT,
+        name="Base Partition Height", default=const.BASE_PANEL_HEIGHT,
         unit='LENGTH', precision=4,
         update=_system_default_height('base_panel_height'))  # type: ignore
     tall_panel_height: FloatProperty(
-        name="Tall Panel Height", default=const.TALL_PANEL_HEIGHT,
+        name="Tall Partition Height", default=const.TALL_PANEL_HEIGHT,
         unit='LENGTH', precision=4,
         update=_system_default_height('tall_panel_height'))  # type: ignore
     hanging_panel_height: FloatProperty(
-        name="Hanging Panel Height", default=const.HANGING_PANEL_HEIGHT,
+        name="Hanging Partition Height", default=const.HANGING_PANEL_HEIGHT,
         unit='LENGTH', precision=4,
         update=_system_default_height('hanging_panel_height'))  # type: ignore
     hanging_top_height: FloatProperty(
@@ -2123,7 +2123,7 @@ class Closets_Scene_Props(PropertyGroup):
     # run that has not taken the figure over re-solves at once, as
     # the gaps and reveals below do.
     panel_thickness: FloatProperty(
-        name="Panel Thickness", default=const.PANEL_THICKNESS,
+        name="Partition Thickness", default=const.PANEL_THICKNESS,
         unit='LENGTH', precision=4,
         update=_update_room_solve)  # type: ignore
     shelf_thickness: FloatProperty(
@@ -2147,7 +2147,7 @@ class Closets_Scene_Props(PropertyGroup):
     batten_width: FloatProperty(
         name="Batten Width",
         description="How wide the scribe strip on the end of a run is. "
-                    "Whatever it carries past the panel edge is what "
+                    "Whatever it carries past the partition edge is what "
                     "there is to scribe to the wall",
         default=const.BATTEN_WIDTH,
         unit='LENGTH', precision=4,
@@ -2231,12 +2231,12 @@ class Closets_Scene_Props(PropertyGroup):
         default=True, update=_update_room_solve)  # type: ignore
     half_overlay_left: BoolProperty(
         name="Half Overlay Left",
-        description="Share the panel on the left with the front beside "
+        description="Share the partition on the left with the front beside "
                     "it, rather than holding back by the left reveal",
         default=True, update=_update_room_solve)  # type: ignore
     half_overlay_right: BoolProperty(
         name="Half Overlay Right",
-        description="Share the panel on the right with the front beside "
+        description="Share the partition on the right with the front beside "
                     "it, rather than holding back by the right reveal",
         default=True, update=_update_room_solve)  # type: ignore
     top_reveal: FloatProperty(
@@ -2253,13 +2253,13 @@ class Closets_Scene_Props(PropertyGroup):
         update=_update_room_solve)  # type: ignore
     left_reveal: FloatProperty(
         name="Left Reveal",
-        description="How much of the panel on the left is left showing "
+        description="How much of the partition on the left is left showing "
                     "when the left is not a half overlay",
         default=const.LEFT_REVEAL, min=0.0, unit='LENGTH', precision=4,
         update=_update_room_solve)  # type: ignore
     right_reveal: FloatProperty(
         name="Right Reveal",
-        description="How much of the panel on the right is left showing "
+        description="How much of the partition on the right is left showing "
                     "when the right is not a half overlay",
         default=const.RIGHT_REVEAL, min=0.0, unit='LENGTH', precision=4,
         update=_update_room_solve)  # type: ignore
@@ -2293,7 +2293,7 @@ class Closets_Scene_Props(PropertyGroup):
     # dropdowns land one category at a time.
     closet_material: EnumProperty(
         name="Closet Material",
-        description="Carcass material (panels, shelves, kicks, tops)",
+        description="Carcass material (partitions, shelves, kicks, tops)",
         items=materials_closets.material_enum_items,
         update=materials_closets.update_room)  # type: ignore
     closet_front_material: EnumProperty(
@@ -2472,7 +2472,7 @@ class Closets_Scene_Props(PropertyGroup):
         default=True)  # type: ignore
 
     notch_panels_for_base_board: BoolProperty(
-        name="Notch Panels for Base Board",
+        name="Notch Partitions for Base Board",
         description="Notch the bottom rear of partitions standing on the "
                     "floor around the room's baseboard. Off, the "
                     "baseboard is cut on site",
@@ -2534,7 +2534,7 @@ class Closets_Scene_Props(PropertyGroup):
     lock_shelf_color: FloatVectorProperty(
         name="Fixed Shelf Color",
         description="Viewport colour marking fixed shelves and "
-                    "finished end panels",
+                    "finished end partitions",
         subtype='COLOR_GAMMA', size=4, min=0.0, max=1.0,
         default=const.LOCK_SHELF_COLOR,
         update=_update_lock_shelf_color)  # type: ignore
@@ -2623,7 +2623,7 @@ class Closets_Scene_Props(PropertyGroup):
                  else 'TRIA_RIGHT', emboss=False)
         if self.show_thickness_sizes:
             sub = box.column(align=True)
-            sub.prop(self, 'panel_thickness', text="Panel")
+            sub.prop(self, 'panel_thickness', text="Partition")
             sub.prop(self, 'shelf_thickness', text="Shelf")
             sub.prop(self, 'divider_thickness', text="Cubby Divider")
             sub.prop(self, 'batten_thickness', text="Batten")

@@ -248,7 +248,7 @@ def _construction_fields(bay):
         ('bool', 'remove_cleat', "Remove Cleat"),
         ('bool', 'remove_shelf_cleat', "Remove Shelf Cleat",
          {'when': shelf_cleat}),
-        ('bool', 'double_panel_right', "Double Panel Right",
+        ('bool', 'double_panel_right', "Double Partition Right",
          {'when': shares_panel}),
         # On top of the run's Inset Bottom, and like it only where there
         # is a bottom shelf to set in.
@@ -265,7 +265,7 @@ def _construction_summary(bay):
     if bp.remove_cleat:
         said.append("No cleat")
     if bp.double_panel_right:
-        said.append("Double panel")
+        said.append("Double partition")
     return ", ".join(said)
 
 
