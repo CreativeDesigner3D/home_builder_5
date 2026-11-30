@@ -456,6 +456,43 @@ def load_text_style_fonts(text_data, scene):
     return missing
 
 
+def _is_builtin_font(font):
+    return font is None or font.filepath in ('', '<builtin>')
+
+
+def fill_annotation_style_slots(scene=None):
+    """Give every annotation text whose bold / italic slots still hold
+    the built-in font the annotation font's own cuts. Slots holding a
+    real face are left alone. For files saved before text styles loaded
+    those cuts up front. Returns how many texts changed."""
+    scene = scene or bpy.context.scene
+    if scene is None:
+        return 0
+    attrs = ('font_bold', 'font_italic', 'font_bold_italic')
+    styles = {}
+    changed = 0
+    curves = {o.data for o in bpy.data.objects
+              if o.type == 'FONT'
+              and (o.get('IS_2D_ANNOTATION') or o.get('IS_DETAIL_TEXT'))}
+    for curve in curves:
+        if curve.library is not None:
+            continue
+        if not any(_is_builtin_font(getattr(curve, a)) for a in attrs):
+            continue
+        done = False
+        for style, attr in (('BOLD', 'font_bold'), ('ITALIC', 'font_italic'),
+                            ('BOLD_ITALIC', 'font_bold_italic')):
+            if not _is_builtin_font(getattr(curve, attr)):
+                continue
+            if style not in styles:
+                styles[style] = get_label_style_font(scene, style)
+            if styles[style] is not None:
+                setattr(curve, attr, styles[style])
+                done = True
+        changed += done
+    return changed
+
+
 def apply_label_style(text_obj, scene):
     """Apply the resolved annotation font and color to a FONT object.
 
@@ -470,6 +507,10 @@ def apply_label_style(text_obj, scene):
     font = get_label_font(scene)
     if font is not None:
         text_obj.data.font = font
+    # Bold / italic from any button (the text menu, Ctrl+B in edit mode,
+    # the Font panel) only flags characters; the face comes from these
+    # slots, which otherwise hold the larger built-in font.
+    load_text_style_fonts(text_obj.data, scene)
 
     hb = getattr(scene, 'home_builder', None)
     if hb is not None:

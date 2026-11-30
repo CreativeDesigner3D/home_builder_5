@@ -1300,13 +1300,25 @@ classes = (
 )
 
 
+@bpy.app.handlers.persistent
+def _fill_text_style_slots(_dummy):
+    try:
+        hb_details.fill_annotation_style_slots()
+    except Exception:
+        pass
+
+
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.TOPBAR_MT_editor_menus.append(draw_home_builder_menu)
+    if _fill_text_style_slots not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_fill_text_style_slots)
 
 
 def unregister():
+    if _fill_text_style_slots in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_fill_text_style_slots)
     bpy.types.TOPBAR_MT_editor_menus.remove(draw_home_builder_menu)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
