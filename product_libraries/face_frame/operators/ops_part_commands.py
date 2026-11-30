@@ -1825,8 +1825,16 @@ def _reapply_frame_store(store, picked_front):
     if store is picked_front:
         _reapply_front_style(picked_front)
         return
-    for o in store.children_recursive:
-        if o.get('hb_part_role') in ('DOOR', 'DRAWER_FRONT', 'PULLOUT_FRONT', 'FALSE_FRONT'):
+    # Collect names first: re-styling one leaf rebuilds its child parts,
+    # which frees objects still in a live children_recursive list, so
+    # iterating it directly stopped at the first freed object and left
+    # the other leaves of a pair un-rebuilt.
+    names = [o.name for o in store.children_recursive
+             if o.get('hb_part_role') in ('DOOR', 'DRAWER_FRONT',
+                                          'PULLOUT_FRONT', 'FALSE_FRONT')]
+    for name in names:
+        o = bpy.data.objects.get(name)
+        if o is not None:
             _reapply_front_style(o)
 
 
