@@ -3397,6 +3397,22 @@ class hb_face_frame_OT_revert_part_to_parametric(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def is_removable_splitter_rail(obj):
+    """True for a rail Remove Mid Rail can drop: a bay mid rail, or the
+    lowest splitter of a bay with Remove Bottom over an open (frontless)
+    bottom opening, which the solver builds as the bay's bottom rail.
+    That one is still a splitter member, so dropping it keeps both
+    openings; Remove Bottom Rail does nothing there (the bay's own
+    bottom rail is already gone)."""
+    if obj is None:
+        return False
+    role = obj.get('hb_part_role')
+    if role == types_face_frame.PART_ROLE_BAY_MID_RAIL:
+        return True
+    return (role == types_face_frame.PART_ROLE_BOTTOM_RAIL
+            and bool(obj.get('IS_BAY_SPLITTER_RAIL')))
+
+
 class hb_face_frame_OT_remove_mid_rail(bpy.types.Operator):
     """Remove the mid rail the user clicked. The opening stays SPLIT - only
     the face-frame member and its carcass backing are dropped. The two
@@ -3420,10 +3436,7 @@ class hb_face_frame_OT_remove_mid_rail(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        obj = context.active_object
-        return (obj is not None
-                and obj.get('hb_part_role')
-                == types_face_frame.PART_ROLE_BAY_MID_RAIL)
+        return is_removable_splitter_rail(context.active_object)
 
     def execute(self, context):
         obj = context.active_object
@@ -3438,7 +3451,21 @@ class hb_face_frame_OT_remove_mid_rail(bpy.types.Operator):
         while len(coll) <= idx:
             coll.add()
         entry = coll[idx]
-        half = (entry.width if entry.active else sp.splitter_width) / 2.0
+        rail_w = entry.width if entry.active else sp.splitter_width
+        if obj.get('hb_part_role') == types_face_frame.PART_ROLE_BOTTOM_RAIL:
+            # Promoted splitter: it was built at the bay's bottom rail
+            # width, not the splitter width. Pin the member to that width
+            # so the openings share what the rail really took up.
+            bay = split.parent
+            while bay is not None and bay.get('hb_bay_index') is None:
+                bay = bay.parent
+            brw = (bay.face_frame_bay.bottom_rail_width
+                   if bay is not None else 0.0)
+            if brw > 0:
+                rail_w = brw
+                entry.active = True
+                entry.width = brw
+        half = rail_w / 2.0
         children = sorted(
             [c for c in split.children
              if c.get(types_face_frame.TAG_OPENING_CAGE)

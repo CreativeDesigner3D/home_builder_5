@@ -499,7 +499,12 @@ def _bottom_rail_page(context, part_obj, root):
         flush = flush_root.face_frame_cabinet.toe_kick_type == 'FLUSH'
         actions.append(_act("Remove Flush" if flush else "Make Flush",
                             'hb_face_frame.toggle_flush_bottom_rail'))
-    actions.append(_act("Remove Rail", 'hb_face_frame.remove_bottom_rail'))
+    # The splitter above an open bottom opening under Remove Bottom is
+    # built as the bay's bottom rail; it drops like a mid rail.
+    actions.append(_act("Remove Rail",
+                        'hb_face_frame.remove_mid_rail'
+                        if part_obj.get('IS_BAY_SPLITTER_RAIL')
+                        else 'hb_face_frame.remove_bottom_rail'))
     out.append(('gap', None))
     out.extend(_rows(actions))
     return out

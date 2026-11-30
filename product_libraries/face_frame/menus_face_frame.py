@@ -693,8 +693,16 @@ class HOME_BUILDER_MT_face_frame_part_commands(bpy.types.Menu):
         # segment; the operator sets Remove Bottom across that whole span
         # so the rail the user clicked goes away as one piece.
         if role == types_face_frame.PART_ROLE_BOTTOM_RAIL:
-            layout.operator("hb_face_frame.remove_bottom_rail",
-                            text="Remove Bottom Rail", icon='X')
+            if obj.get('IS_BAY_SPLITTER_RAIL'):
+                # The bay already has Remove Bottom; this rail is the
+                # splitter above its open bottom opening. Dropping it
+                # keeps the openings on both sides.
+                layout.operator("hb_face_frame.remove_mid_rail",
+                                text="Remove Rail (Keep Openings)",
+                                icon='X')
+            else:
+                layout.operator("hb_face_frame.remove_bottom_rail",
+                                text="Remove Bottom Rail", icon='X')
             # Flush wide-bottom-rail toggle - base / tall cabinets only
             # (uppers have no kick; corners carry their own kick frame).
             _fr_root = ops_part_commands._flush_rail_root(obj)
