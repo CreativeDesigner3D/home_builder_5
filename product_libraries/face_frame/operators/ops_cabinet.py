@@ -5383,10 +5383,76 @@ def _pullout_product_enum(self, context):
     return _pullout_product_items
 
 
+# Door overlays that take a product's inset addition on its minimum
+# opening width (the product spec's "add for full and partial inset").
+_INSET_OVERLAYS = ('PARTIAL_INSET', 'FULL_INSET')
+
+# opening_ff_sizes builds a layout for the whole cabinet; the pickers ask
+# once per catalog row, so a cabinet's map is reused for a moment.
+_FF_SIZES_CACHE = {}
+_FF_SIZES_TTL = 1.0
+
+
+def _ff_opening_width(opening_obj):
+    """Clear face frame opening width of an opening cage in metres, or
+    None when it cannot be resolved."""
+    import time
+    root = types_face_frame.find_cabinet_root(opening_obj)
+    if root is None:
+        return None
+    now = time.monotonic()
+    hit = _FF_SIZES_CACHE.get(root.name)
+    if hit is None or now - hit[0] > _FF_SIZES_TTL:
+        from .. import solver_face_frame
+        try:
+            sizes = solver_face_frame.opening_ff_sizes(root)
+        except Exception:
+            sizes = {}
+        _FF_SIZES_CACHE.clear()
+        _FF_SIZES_CACHE[root.name] = hit = (now, sizes)
+    size = hit[1].get(opening_obj.name)
+    return size[0] if size and size[0] > 0.0 else None
+
+
 def _opening_width_in(opening_obj):
+    """Width an accessory has to pass through, in inches: the face frame
+    opening for an opening cage (the cage spans the cavity and runs on
+    behind the stiles), the cage itself for an interior region."""
     if opening_obj is None:
         return None
+    if opening_obj.get(types_face_frame.TAG_OPENING_CAGE):
+        ff = _ff_opening_width(opening_obj)
+        if ff is not None:
+            return meter_to_inch(ff)
     return meter_to_inch(opening_obj.dimensions.x)
+
+
+def _clear_width_for_bay_in(opening_obj, bay_width):
+    """Clear opening width, in inches, the opening would get with its bay
+    at ``bay_width`` metres (the dialogs' width field sets the bay): the
+    bay width less what the frame takes from it now."""
+    bay = _find_bay(opening_obj) if opening_obj is not None else None
+    ff = _ff_opening_width(opening_obj) if opening_obj is not None else None
+    if (bay is None or ff is None
+            or getattr(bay, 'face_frame_bay', None) is None):
+        return meter_to_inch(bay_width)
+    return meter_to_inch(bay_width - (bay.face_frame_bay.width - ff))
+
+
+def _accessory_min_width_in(item, target):
+    """Minimum opening width of catalog ``item`` going into ``target``,
+    in inches, or None. A product with ``inset_add_w`` needs that much
+    more behind full or partial inset doors."""
+    mw = item.get('min_opening_w') if item else None
+    if mw is None:
+        return None
+    add = item.get('inset_add_w')
+    if add and target is not None:
+        from .. import break_cover
+        root = types_face_frame.find_cabinet_root(target)
+        if break_cover.overlay_type(root) in _INSET_OVERLAYS:
+            mw += add
+    return mw
 
 
 def _find_pullout_openings(bay_obj):
@@ -5479,16 +5545,17 @@ class hb_face_frame_OT_add_pullout_accessory(bpy.types.Operator):
             box.label(text="No model selected")
             return
         box.label(text="Model: %s" % item.get('name', self.product))
-        mw = item.get('min_opening_w')
+        opening_obj = self._resolve_opening(context)
+        mw = _accessory_min_width_in(item, opening_obj)
         if mw is None:
             box.label(text="Minimum opening width: not specified")
         else:
             box.label(text="Minimum opening width: %g\"" % mw)
-            ow = meter_to_inch(self.opening_width)
+            ow = _clear_width_for_bay_in(opening_obj, self.opening_width)
             if ow + 1e-6 < mw:
                 box.label(
-                    text="Opening width %g\" is below the %g\" minimum" % (ow, mw),
-                    icon='ERROR')
+                    text="Opening width %g\" is below the %g\" minimum"
+                    % (round(ow, 3), mw), icon='ERROR')
 
     def execute(self, context):
         if self.opening_name:
@@ -5510,10 +5577,12 @@ class hb_face_frame_OT_add_pullout_accessory(bpy.types.Operator):
         # A model made for a wider opening is refused, not just flagged:
         # the dialog shows the minimum, but OK used to apply it anyway.
         item = accessory_registry.lookup(_PULLOUT_HOST, code) if code else None
-        mw = item.get('min_opening_w') if item else None
-        if mw is not None:
+        if item is not None:
             for opening_obj in openings:
-                ow = (meter_to_inch(self.opening_width)
+                mw = _accessory_min_width_in(item, opening_obj)
+                if mw is None:
+                    continue
+                ow = (_clear_width_for_bay_in(opening_obj, self.opening_width)
                       if self.opening_width > 0.0
                       else _opening_width_in(opening_obj))
                 if ow is not None and ow + 1e-6 < mw:
@@ -5599,12 +5668,12 @@ class hb_face_frame_OT_add_interior_accessory(bpy.types.Operator):
             box.label(text="No accessory selected")
             return
         box.label(text="Accessory: %s" % item.get('name', self.product))
-        mw = item.get('min_opening_w')
+        target = _resolve_interior_target(self, context)
+        mw = _accessory_min_width_in(item, target)
         if mw is None:
             box.label(text="Minimum opening width: not specified")
         else:
             box.label(text="Minimum opening width: %g\"" % mw)
-            target = _resolve_interior_target(self, context)
             ow = _opening_width_in(target) if target is not None else None
             if ow is not None and ow + 1e-6 < mw:
                 box.label(text="Opening is %g\" wide - below the minimum" % ow,
@@ -5727,7 +5796,8 @@ def _accessory_section_enum(self, context):
     return _accessory_section_items
 
 
-def _draw_accessory_notes(box, item, code, is_pullout, region_pullout, ow_in):
+def _draw_accessory_notes(box, item, code, is_pullout, region_pullout, ow_in,
+                          target=None):
     """The note block under a chosen accessory: what it is, whether it
     is modelled, and how its minimum opening width compares with the
     opening it is going into.
@@ -5757,7 +5827,7 @@ def _draw_accessory_notes(box, item, code, is_pullout, region_pullout, ow_in):
                        "(front unchanged)", icon='INFO')
     elif is_pullout:
         box.label(text="Adds a pullout front to the opening", icon='INFO')
-    mw = item.get('min_opening_w')
+    mw = _accessory_min_width_in(item, target)
     if mw is None:
         box.label(text="Minimum opening width: not specified")
         return
@@ -6232,11 +6302,11 @@ class hb_face_frame_OT_accessory_menu(bpy.types.Operator):
                           and tgt.get(types_face_frame.TAG_INTERIOR_REGION))
         if is_pullout and not region_pullout:
             layout.prop(self, "opening_width")
-            ow = meter_to_inch(self.opening_width)
+            ow = _clear_width_for_bay_in(tgt, self.opening_width)
         else:
             ow = _opening_width_in(tgt) if tgt is not None else None
         _draw_accessory_notes(layout.box(), item, code, is_pullout,
-                              region_pullout, ow)
+                              region_pullout, ow, tgt)
 
     def execute(self, context):
         # Adding and removing happen on the list buttons, as in Drawer

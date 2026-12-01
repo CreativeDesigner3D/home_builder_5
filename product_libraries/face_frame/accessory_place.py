@@ -168,7 +168,7 @@ def check_fit(target, item):
     if host != ops_cabinet._ACCESSORY_PULLOUT_HOST or region:
         if ops_cabinet._interior_items_target(target) is None:
             return False, "Divided opening: point at one section"
-    mw = item.get('min_opening_w')
+    mw = ops_cabinet._accessory_min_width_in(item, target)
     ow = ops_cabinet._opening_width_in(target)
     if mw and ow is not None and ow + 1e-6 < mw:
         return False, 'Opening is %g" wide, needs %g"' % (round(ow, 3), mw)
