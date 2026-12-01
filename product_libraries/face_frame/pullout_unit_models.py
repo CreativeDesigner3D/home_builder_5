@@ -549,14 +549,14 @@ def _build_under_sink_u(bm, w, d, h, params):
     outline = [(0.0, 0.0), (w, 0.0), (w, d), (nx1, d), (nx1, fd),
                (nx0, fd), (nx0, d), (0.0, d)]
     _outline_walls(bm, outline, T, floor, floor + wall_h)
-    # Dividers: across the left arm, and one in the front section.
+    # Four dividers: two across the left arm, and one in the front
+    # section in line with each side of the notch.
     dt = inch(0.25)
     dh = wall_h - inch(0.5)
     for y in (fd + (d - fd) * 0.33, fd + (d - fd) * 0.66):
         _box(bm, T, nx0 - T, y - dt / 2, y + dt / 2, floor, floor + dh)
     for x in (nx0, nx1):
         _box(bm, x - dt / 2, x + dt / 2, T, fd, floor, floor + dh)
-    _box(bm, T, nx0 - T, fd - dt / 2, fd + dt / 2, floor, floor + dh)
     # Lidded waste container on the right arm.
     cw = min(inch(7.5), w - nx1 - 2 * T - inch(0.3))
     cd = min(inch(9.0), d - fd - T - inch(0.3))

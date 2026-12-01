@@ -934,6 +934,22 @@ def _build_tray_divider_pullout(bm, w, d, h, params):
     for x in (x0 + lw / 2, x1 - lw / 2):
         for y in (y0 + (y1 - y0) * 0.33, y0 + (y1 - y0) * 0.72):
             _bar(bm, x, x, y, y, floor, rails[-1] + TOP_RAIL_H)
+    # Wrap holder: a wire cradle across the top of the unit that holds
+    # the foil and film rolls lying front to back.
+    cz = rails[-1] + TOP_RAIL_H + inch(1.0)
+    ch = min(inch(2.5), top - cz)
+    if ch > inch(0.75) and x1 - x0 > inch(2.0):
+        cy0, cy1 = y0 + inch(0.5), y1 - inch(0.5)
+        rods = max(2, int((x1 - x0) / inch(1.25)) + 1)
+        for i in range(rods):
+            x = x0 + lw + (x1 - x0 - 2 * lw) * i / (rods - 1)
+            _bar(bm, x, x, cy0, cy1, cz, cz, t=inch(0.15))
+        for y in (cy0, cy1):
+            _bar(bm, x0 + lw, x1 - lw, y, y, cz, cz, t=inch(0.15))
+            for x in (x0 + lw, x1 - lw):
+                _bar(bm, x, x, y, y, cz, cz + ch, t=inch(0.15))
+        for x in (x0 + lw, x1 - lw):
+            _bar(bm, x, x, cy0, cy1, cz + ch, cz + ch, t=inch(0.15))
     return True
 
 
