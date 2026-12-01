@@ -23233,12 +23233,48 @@ def recalculate_face_frame_cabinet(obj):
     with hb_utils.children_index():
         _reconcile_standalone_panel(root)
 
+    _send_parts_home(root)
+
     for hook in tuple(POST_RECALC_HOOKS):
         try:
             hook(root)
         except Exception:
             pass
     _restore_active(root, lost_active)
+
+
+def _send_parts_home(root):
+    """Parts are created in the active scene's collection. A cabinet
+    rebuilt while another scene is active (a detail page pushing a value
+    onto it, say) would leave its new doors and shelves in that scene
+    and missing from its own. Move any part sitting in the master
+    collection of a scene the cabinet is not in to the cabinet's own
+    collections -- this run's new parts and any left there before."""
+    parts = set()
+    stack = list(root.children)
+    while stack:
+        obj = stack.pop()
+        parts.add(obj.as_pointer())
+        stack.extend(obj.children)
+    if not parts:
+        return
+    home = None
+    for scene in bpy.data.scenes:
+        master = scene.collection
+        if root.name in scene.objects:
+            continue
+        stray = [o for o in master.objects if o.as_pointer() in parts]
+        if not stray:
+            continue
+        if home is None:
+            home = list(root.users_collection)
+            if not home:
+                return
+        for obj in stray:
+            master.objects.unlink(obj)
+            for coll in home:
+                if obj.name not in coll.objects:
+                    coll.objects.link(obj)
 
 
 def _part_owner(obj):
