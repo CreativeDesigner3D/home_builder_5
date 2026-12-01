@@ -1247,6 +1247,8 @@ def _solve_light_valance(root, parts, dim_x, dim_y):
             'Light Valance', 'LIGHT_VALANCE', finish=(False, True)).obj
         parts['LIGHT_VALANCE'] = part
         _paint_like_cabinet(root, part)
+        from . import finish_cues
+        finish_cues.mark_part(part)
     depth = float(prompt(root, LV_DEPTH_KEY, LV_DEPTH_DEFAULT))
     depth = min(max(depth, inch(0.25)), dim_y)
     # Between the finished sides that come down to capture it.
@@ -1285,6 +1287,8 @@ def _solve_own_finished_bottom(root, parts, p, dim_x, dim_y, dim_z):
             'Finished Bottom', 'FINISHED_BOTTOM', finish=(False, True)).obj
         parts['FINISHED_BOTTOM'] = panel
         _paint_like_cabinet(root, panel)
+        from . import finish_cues
+        finish_cues.mark_part(panel)
     # A light valance goes under the panel, and finished sides that come
     # down to capture the valance capture the panel too.
     left, right = light_valance_end_drops(root, parts)

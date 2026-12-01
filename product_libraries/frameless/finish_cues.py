@@ -3,9 +3,9 @@
 A closet run paints a finished end panel (and a fixed shelf) in the
 room's marking colour, so where a run is finished reads off the
 viewport without generating a drawing. Frameless cabinets do the same
-for their finished ends: a side or back finished in the cabinet
-material, or an applied slab / five-piece panel over it, wears the
-marking colour. Everything else keeps the colour it would have had.
+for their finished ends: a side, back or bottom finished in the cabinet
+material, an applied slab / five-piece panel over it, or an applied
+bottom panel or light valance under the box, wears the marking colour. Everything else keeps the colour it would have had.
 
 The marking is ``obj.color`` only. Drawings show a room through a
 collection instance, and Workbench colours an instance by the instance
@@ -19,10 +19,14 @@ import bpy
 # style colours) knows to keep the marking.
 CUE_KEY = 'hb_finish_cue'
 
-# The sides whose finish is marked. A finished top or bottom is how most
-# tall and upper cabinets come in, so marking those would colour nearly
-# every cabinet and say nothing.
-CUE_SIDES = ('LEFT', 'RIGHT', 'BACK')
+# The sides whose finish is marked. A finished top is how most tall and
+# upper cabinets come in, so marking it would colour nearly every cabinet
+# and say nothing. A finished bottom is called out on its own, so it is.
+CUE_SIDES = ('LEFT', 'RIGHT', 'BACK', 'BOTTOM')
+
+# Finish parts hung under the box: an applied bottom panel and a light
+# valance are always finished.
+CUE_ROLES = ('FINISHED_BOTTOM', 'LIGHT_VALANCE')
 
 _DEFAULT_COLOR = (1.0, 0.35, 0.05, 1.0)
 _PLAIN = (1.0, 1.0, 1.0, 1.0)
@@ -56,7 +60,8 @@ def _plain_color(obj):
 
 
 def finished_parts(cabinet_obj):
-    """The parts of a frameless cabinet that finish one of CUE_SIDES."""
+    """The parts of a frameless cabinet that finish one of CUE_SIDES,
+    and its CUE_ROLES parts."""
     from .operators import ops_finished_ends
     from . import solver_frameless
     parts = []
@@ -75,7 +80,17 @@ def finished_parts(cabinet_obj):
             part = carcass.get(ops_finished_ends.FINISH_SIDE_ROLES[side])
             if part is not None:
                 parts.append(part)
+    if carcass is None:
+        carcass = solver_frameless.carcass_parts(cabinet_obj)
+    parts.extend(carcass[role] for role in CUE_ROLES if role in carcass)
     return parts
+
+
+def mark_part(obj):
+    """Mark one finished part as it is made (a bottom panel or valance
+    picked on the card), without waiting for the cabinet's repaint."""
+    obj[CUE_KEY] = True
+    obj.color = marking_color(obj)
 
 
 def mark_cabinet(cabinet_obj):
