@@ -431,6 +431,10 @@ def _fillers_typed(op):
             and op.appliance_fit != 'NOTCH')
 
 
+def _fit_width(op):
+    return op.front_type != 'APPLIANCE' and op.fit_opening_width
+
+
 def _notches_typed(op):
     return (_appliance_width_shown(op) and not op.set_appliance_width
             and op.appliance_fit == 'NOTCH')
@@ -1173,6 +1177,10 @@ def front_detail_fields():
         ('distance', 'right_filler_amount', "Right Filler", {'when': _fillers_typed}),
         ('distance', 'left_filler_amount', "Left Notch", {'when': _notches_typed}),
         ('distance', 'right_filler_amount', "Right Notch", {'when': _notches_typed}),
+        ('bool', 'fit_opening_width', "Fit Opening Width",
+         {'when': lambda op: op.front_type != 'APPLIANCE'}),
+        ('distance', 'fit_width', "Finished Width", {'when': _fit_width}),
+        ('enum', 'fit_width_from', "Widen From", {'when': _fit_width}),
     )
 
 

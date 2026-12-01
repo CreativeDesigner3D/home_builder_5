@@ -6185,6 +6185,25 @@ def appliance_filler_widths(rect, opening_props):
     return (left, right)
 
 
+def opening_stile_cut_depths(rect, opening_props):
+    """(left_depth, right_depth) cut into the stiles either side of an
+    opening: an appliance opening's Notch Stiles fit, or any other
+    opening's Fit Opening Width (finished width over the clear opening,
+    split evenly or taken from one side). (0, 0) when neither applies."""
+    if getattr(opening_props, 'front_type', '') == 'APPLIANCE':
+        return appliance_notch_depths(rect, opening_props)
+    if not getattr(opening_props, 'fit_opening_width', False):
+        return (0.0, 0.0)
+    clear = rect['cage_dim_x'] - rect['reveal_left'] - rect['reveal_right']
+    extra = max(0.0, opening_props.fit_width - clear)
+    side = getattr(opening_props, 'fit_width_from', 'EVEN')
+    if side == 'LEFT':
+        return (extra, 0.0)
+    if side == 'RIGHT':
+        return (0.0, extra)
+    return (extra / 2.0, extra / 2.0)
+
+
 def appliance_notch_depths(rect, opening_props):
     """Return (left_depth, right_depth) cut into the stiles either side of
     a NOTCH-fit APPLIANCE opening - the widening counterpart of

@@ -3599,7 +3599,13 @@ class FaceFrameCabinet(GeoNodeCage):
             if not node:
                 return False
             if node.get('kind') == 'leaf':
-                return node.get('front_type') == 'APPLIANCE'
+                if node.get('front_type') == 'APPLIANCE':
+                    return True
+                # Any opening fitted wider (Fit Opening Width).
+                cage = bpy.data.objects.get(node.get('obj_name') or '')
+                return bool(getattr(getattr(cage, 'face_frame_opening',
+                                            None), 'fit_opening_width',
+                                    False))
             return any(_has_appliance_leaf(c)
                        for c in node.get('children', ()))
         appl_notches = (self._appliance_stile_notches(layout)
@@ -5155,7 +5161,7 @@ class FaceFrameCabinet(GeoNodeCage):
                 cage = bpy.data.objects.get(r['obj_name'])
                 if cage is None or not hasattr(cage, 'face_frame_opening'):
                     continue
-                left, right = solver.appliance_notch_depths(
+                left, right = solver.opening_stile_cut_depths(
                     r, cage.face_frame_opening)
                 if left <= 0.0 and right <= 0.0:
                     continue

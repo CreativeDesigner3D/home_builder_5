@@ -12563,6 +12563,30 @@ class Face_Frame_Opening_Props(PropertyGroup):
         default=0.0, unit='LENGTH', precision=4, min=0.0,
         update=_update_cabinet_dim,
     )  # type: ignore
+    # Fit Opening (any non-appliance opening): widen the clear opening to
+    # a finished width by cutting the stiles either side back over the
+    # opening's height - the same stile cuts as an appliance opening's
+    # Notch Stiles fit. The fronts keep their size.
+    fit_opening_width: BoolProperty(
+        name="Fit Opening Width",
+        description="Widen this opening to a finished width by cutting the stiles beside it over the opening's height",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    fit_width: FloatProperty(
+        name="Finished Width",
+        description="Clear width the opening needs; the extra over the frame opening is cut from the stiles",
+        default=units.inch(24.0), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    fit_width_from: EnumProperty(
+        name="Widen From",
+        items=[
+            ('EVEN', "Both Stiles", "Split the extra width evenly between the stiles on either side"),
+            ('LEFT', "Left Stile", "Take all the extra width from the stile on the left"),
+            ('RIGHT', "Right Stile", "Take all the extra width from the stile on the right"),
+        ],
+        default='EVEN', update=_update_cabinet_dim,
+    )  # type: ignore
 
     # PULLOUT model: an accessory product code chosen for a PULLOUT
     # opening. Stored as a bare string code; the display name, price and

@@ -1719,6 +1719,13 @@ def draw_opening_properties(layout, opening_obj):
                     frow = fcol.row(align=True)
                     frow.prop(op, 'left_filler_amount', text="Left Filler")
                     frow.prop(op, 'right_filler_amount', text="Right Filler")
+        else:
+            # Fit Opening: widen the clear opening by cutting the stiles
+            # beside it (an appliance opening does this with Notch Stiles).
+            fcol.prop(op, 'fit_opening_width', text="Fit Opening Width")
+            if op.fit_opening_width:
+                fcol.prop(op, 'fit_width', text="Finished Width")
+                fcol.prop(op, 'fit_width_from', text="Widen From")
 
     # Open: swing / motion amount, kept separate from the front-type
     # controls. INSET_PANEL has no motion; NONE has no front to animate.
