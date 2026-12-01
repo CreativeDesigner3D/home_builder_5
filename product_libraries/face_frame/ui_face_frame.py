@@ -393,6 +393,9 @@ def draw_construction(layout, cab_props):
                 sub = row.row(align=True)
                 sub.enabled = cab_props.include_finish_toe_kick
                 sub.prop(cab_props, 'finish_toe_kick_type', text="")
+            if cab_props.corner_type == 'NONE':
+                col.prop(cab_props, 'base_moulding_stops_at_face_frame',
+                         text="Base Moulding Stops at Face Frame")
 
     box = layout.box()
     box.prop(cab_props, 'show_finished_ends', text="Finished Ends and Backs",

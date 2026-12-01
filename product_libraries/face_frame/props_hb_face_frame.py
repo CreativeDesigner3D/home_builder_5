@@ -11008,6 +11008,16 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
                     "much, measured from the outermost back face",
         update=_update_cabinet_dim,
     )  # type: ignore
+    # Cabinets set into a wall recess: the face frame sits at the wall
+    # face and the box runs back into the recess, so base moulding on
+    # the sides must end at the face frame's rear face, not the back.
+    base_moulding_stops_at_face_frame: BoolProperty(
+        name="Base Moulding Stops at Face Frame", default=False,
+        description="End the base moulding's side runs at the rear face "
+                    "of the face frame instead of the back of the cabinet "
+                    "(for a cabinet set into a recess in the wall)",
+        update=_update_cabinet_dim,
+    )  # type: ignore
     # Corner cabinets only: pull each arm's rear (wall-side) toe-kick /
     # loose-ladder rail away from its wall by this amount (left arm off
     # the left wall, right arm off the back wall). 0 = flush to the wall.
