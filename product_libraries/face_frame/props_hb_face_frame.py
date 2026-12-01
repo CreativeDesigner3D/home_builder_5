@@ -4642,6 +4642,10 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             ovr_key = ('hb_front_door_style' if reads_door
                        else 'hb_front_drawer_style')
             ovr_name = cage.get(ovr_key) if cage is not None else None
+            if cage is None:
+                sec, side = _corner_section_front_store(child)
+                if sec is not None:
+                    ovr_name = sec.get(ovr_key + side)
             ds = (resolve(ovr_name, pool)
                   or resolve(child.get('DOOR_STYLE_NAME'), pool)
                   or default_ds)
@@ -4944,6 +4948,23 @@ class HB_UL_face_frame_cabinet_styles(UIList):
 # Door Style - shared pool, referenced from cabinet styles via index
 # ---------------------------------------------------------------------------
 RAIL_SIZE_ANNOTATION_TAG = 'DOOR_ANNOTATION'
+
+
+def _corner_section_front_store(front_obj):
+    """(corner section, '_left' | '_right') holding a corner cabinet
+    front's assigned style, or (None, ''). Corner fronts have no opening
+    cage and are rebuilt when the section layout changes, so the section
+    entry is their durable home, keyed per arm."""
+    idx = front_obj.get('hb_corner_section_index')
+    side = front_obj.get('hb_face_frame_side')
+    if idx is None or side not in ('LEFT', 'RIGHT'):
+        return None, ''
+    cab = front_obj.parent
+    cab_props = getattr(cab, 'face_frame_cabinet', None) if cab else None
+    sections = getattr(cab_props, 'corner_sections', None)
+    if sections is None or not (0 <= idx < len(sections)):
+        return None, ''
+    return sections[idx], '_' + side.lower()
 
 
 # Dynamic enum items must stay referenced on the python side or
@@ -6724,6 +6745,11 @@ class Face_Frame_Door_Style(PropertyGroup):
                 front_obj[_key] = self.name
             elif _cage is not None:
                 _cage[_key] = self.name
+            elif _corner_section_front_store(front_obj)[0] is not None:
+                # A corner cabinet's section front has no opening either:
+                # its corner section keeps the choice, per arm.
+                _sec, _side = _corner_section_front_store(front_obj)
+                _sec[_key + _side] = self.name
             elif front_obj.get('IS_APPLIANCE_PANEL_FRONT'):
                 # An appliance panel has no opening: its section in the
                 # appliance's panel run is the durable home.
