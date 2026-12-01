@@ -47,6 +47,10 @@ TAG_FILLER = 'IS_CORNER_FILLER'
 # A base assembly is grabbed by its ends, joints and move handle. Its
 # height is the toe kick height, so it has no top or bottom handle.
 TAG_BASE_ASSEMBLY = 'IS_BASE_ASSEMBLY'
+# A ceiling closure is grabbed the same way: ends, joints with the
+# closures butted to it and a move handle. Its height runs to the
+# ceiling, so it has no top or bottom handle either.
+TAG_CEILING_CLOSURE = 'IS_L_CROWN'
 
 HIT_TOLERANCE_PX = 12.0
 MIN_WIDTH = inch(3.0)
@@ -125,10 +129,22 @@ def _fills_gap(obj):
 
 
 def _grabbed(obj):
-    """A product Grab puts handles on: a cabinet, a wall scribe filler
-    or a base assembly."""
+    """A product Grab puts handles on: a cabinet, a wall scribe filler,
+    a base assembly or a ceiling closure."""
     return bool(obj.get(TAG_CABINET) or obj.get(TAG_FILLER)
-                or obj.get(TAG_BASE_ASSEMBLY))
+                or obj.get(TAG_BASE_ASSEMBLY)
+                or obj.get(TAG_CEILING_CLOSURE))
+
+
+def _run_layer(obj):
+    """Which products share joints: base assemblies only meet base
+    assemblies, ceiling closures only meet ceiling closures, and
+    cabinets and fillers meet each other."""
+    if obj.get(TAG_BASE_ASSEMBLY):
+        return 'BASE_ASSEMBLY'
+    if obj.get(TAG_CEILING_CLOSURE):
+        return 'CEILING_CLOSURE'
+    return 'CABINET'
 
 
 def _shown(obj):
@@ -173,7 +189,7 @@ def _entry(obj, appliance=False):
         'z_high': mw.translation.z + dim_z,
         'appliance': appliance,
         'gap_filler': _fills_gap(obj),
-        'base_assembly': bool(obj.get(TAG_BASE_ASSEMBLY)),
+        'layer': _run_layer(obj),
     }
 
 
@@ -202,9 +218,10 @@ def _run_entries(scene):
 def _same_run(a, b):
     if a['x'].dot(b['x']) < 0.999:
         return False
-    # A base assembly stands under the cabinets it carries: it meets
-    # other assemblies and appliances, never a cabinet.
-    if (a['base_assembly'] != b['base_assembly']
+    # A base assembly stands under the cabinets it carries, and a
+    # ceiling closure on top of them: each meets its own kind and
+    # appliances, never a cabinet.
+    if (a['layer'] != b['layer']
             and not (a['appliance'] or b['appliance'])):
         return False
     if abs((b['origin'] - a['origin']).dot(a['y'])) >= RUN_PLANE_TOL:
@@ -300,7 +317,7 @@ def collect_cabinet_handles(scene):
             'pos': a['dim_x'] / 2.0,
             'z_low': a['dim_z'] / 2.0, 'z_high': a['dim_z'] / 2.0,
         })
-        if a['base_assembly']:
+        if a['layer'] != 'CABINET':
             continue
         handles.append({'kind': 'TOP', 'cab': a['name'], 'frame': a,
                         'pos': 0.0, 'z': a['dim_z']})
