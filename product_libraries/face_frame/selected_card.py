@@ -1181,6 +1181,11 @@ def front_detail_fields():
          {'when': lambda op: op.front_type != 'APPLIANCE'}),
         ('distance', 'fit_width', "Finished Width", {'when': _fit_width}),
         ('enum', 'fit_width_from', "Widen From", {'when': _fit_width}),
+        ('bool', 'fit_opening_height', "Fit Opening Height", {}),
+        ('distance', 'fit_height', "Finished Height",
+         {'when': lambda op: op.fit_opening_height}),
+        ('enum', 'fit_height_from', "Heighten From",
+         {'when': lambda op: op.fit_opening_height}),
     )
 
 

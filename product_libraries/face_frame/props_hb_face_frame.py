@@ -12587,6 +12587,28 @@ class Face_Frame_Opening_Props(PropertyGroup):
         ],
         default='EVEN', update=_update_cabinet_dim,
     )  # type: ignore
+    # Fit Opening, height: make the clear opening taller by cutting the
+    # rails above / below it back over the opening's width.
+    fit_opening_height: BoolProperty(
+        name="Fit Opening Height",
+        description="Make this opening taller to a finished height by cutting the rails above and below it over the opening's width",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    fit_height: FloatProperty(
+        name="Finished Height",
+        description="Clear height the opening needs; the extra over the frame opening is cut from the rails",
+        default=units.inch(30.0), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    fit_height_from: EnumProperty(
+        name="Heighten From",
+        items=[
+            ('EVEN', "Both Rails", "Split the extra height evenly between the rails above and below"),
+            ('TOP', "Top Rail", "Take all the extra height from the rail above"),
+            ('BOTTOM', "Bottom Rail", "Take all the extra height from the rail below"),
+        ],
+        default='EVEN', update=_update_cabinet_dim,
+    )  # type: ignore
 
     # PULLOUT model: an accessory product code chosen for a PULLOUT
     # opening. Stored as a bare string code; the display name, price and

@@ -4421,6 +4421,10 @@ class FaceFrameCabinet(GeoNodeCage):
         # it. Last, once every rail has its final size and place.
         self._apply_retracting_rail_notches(layout)
 
+        # Fit Opening Height: rails above / below an opening cut back
+        # over its width. Also last, on the rails' final size and place.
+        self._apply_fit_rail_cuts(layout)
+
 
     # ------------------------------------------------------------------
     # Round-top doors: the face frame follows the arc
@@ -5371,6 +5375,136 @@ class FaceFrameCabinet(GeoNodeCage):
                 if not mod.name.startswith(self._RETRACT_NOTCH_MOD):
                     continue
                 suffix = mod.name[len(self._RETRACT_NOTCH_MOD):].strip()
+                idx = int(suffix) if suffix.isdigit() else 1
+                if idx > used:
+                    mod.show_viewport = False
+                    mod.show_render = False
+
+    # ------------------------------------------------------------------
+    # Fit Opening Height: rail cuts over an opening
+    # ------------------------------------------------------------------
+    # The height half of Fit Opening (the stile cuts are the width half,
+    # see _appliance_stile_notches): the member above an opening loses
+    # its bottom edge, the one below its top edge, over the opening's
+    # clear width. The fronts keep their size.
+    _FIT_RAIL_CUT_MOD = 'Fit Rail Cut'
+    # Wood a cut rail always keeps.
+    _FIT_RAIL_CUT_MIN_KEEP = inch(0.5)
+
+    def _fit_rail_cuts(self, layout):
+        """[(x0, x1, edge_z, depth, side), ...] in cabinet space, one per
+        rail an opening's Fit Opening Height cuts. edge_z is the opening's
+        clear top (side 'ABOVE': the bottom of the member above) or clear
+        bottom (side 'BELOW': the top of the member below)."""
+        out = []
+        if layout.cabinet_type == 'PANEL':
+            return out
+        for bi in range(layout.bay_count):
+            leaves = solver.bay_openings(layout, bi).get('leaves', [])
+            if not leaves:
+                continue
+            bx, _by, bz = solver.bay_cage_position(layout, bi)
+            for r in leaves:
+                cage = bpy.data.objects.get(r['obj_name'])
+                props = getattr(cage, 'face_frame_opening', None)
+                if props is None:
+                    continue
+                bottom, top = solver.opening_rail_cut_depths(r, props)
+                if bottom <= 1e-6 and top <= 1e-6:
+                    continue
+                x_lo = bx + r['cage_x'] + r['reveal_left']
+                x_hi = bx + r['cage_x'] + r['cage_dim_x'] - r['reveal_right']
+                if x_hi - x_lo <= 1e-6:
+                    continue
+                if top > 1e-6:
+                    z_top = bz + r['cage_z'] + r['cage_dim_z'] - r['reveal_top']
+                    out.append((x_lo, x_hi, z_top, top, 'ABOVE'))
+                if bottom > 1e-6:
+                    z_bot = bz + r['cage_z'] + r['reveal_bottom']
+                    out.append((x_lo, x_hi, z_bot, bottom, 'BELOW'))
+        return out
+
+    def _apply_fit_rail_cuts(self, layout):
+        """Cut each Fit Opening Height cut into its rail (CPM_CUTOUT,
+        named apart from user Cutouts) and hide any left over from an
+        earlier recalc."""
+        cuts = self._fit_rail_cuts(layout)
+        members = []
+        for obj in self.obj.children_recursive:
+            role = obj.get('hb_part_role') or ''
+            if (not role.endswith('_RAIL') or obj.get(self._ARCH_RAIL_TAG)
+                    or obj.get('IS_MANUAL_PART')):
+                continue
+            has_old = any(m.name.startswith(self._FIT_RAIL_CUT_MOD)
+                          for m in obj.modifiers)
+            if not cuts and not has_old:
+                continue
+            box = self._cutpart_box_local(obj)
+            if box is not None:
+                members.append((obj, box))
+        eps = inch(1.0 / 32.0)
+        over = inch(0.1)
+        for obj, box in members:
+            x0, x1, _y0, _y1, z0, z1 = box
+            mine = [c for c in cuts
+                    if abs(c[2] - (z0 if c[4] == 'ABOVE' else z1)) <= eps
+                    and c[1] > x0 + 1e-6 and c[0] < x1 - 1e-6]
+            used = 0
+            if mine:
+                part = GeoNodeCutpart(obj)
+                try:
+                    thickness = part.get_input('Thickness')
+                    # The cutout measures from the board's low corner:
+                    # on a mirrored axis the board runs negative, so
+                    # shift local coordinates up by its size there.
+                    ox = (part.get_input('Length')
+                          if part.get_input('Mirror X') else 0.0)
+                    oy = (part.get_input('Width')
+                          if part.get_input('Mirror Y') else 0.0)
+                except Exception:
+                    thickness = inch(0.75)
+                    ox = oy = 0.0
+                inv = self._part_local_matrix(obj).inverted()
+            for cx0, cx1, edge, depth, side in mine:
+                depth = min(depth, (z1 - z0) - self._FIT_RAIL_CUT_MIN_KEEP)
+                if depth <= 1e-6:
+                    continue
+                # A cut reaching a member end runs past it too.
+                cx0 = x0 - over if cx0 <= x0 + 1e-6 else cx0
+                cx1 = x1 + over if cx1 >= x1 - 1e-6 else cx1
+                if side == 'ABOVE':
+                    zs = (edge - over, edge + depth)
+                else:
+                    zs = (edge - depth, edge + over)
+                corners = [inv @ Vector((x, (box[2] + box[3]) / 2.0, z))
+                           for x in (cx0, cx1) for z in zs]
+                lx = [c.x + ox for c in corners]
+                ly = [c.y + oy for c in corners]
+                name = (self._FIT_RAIL_CUT_MOD if used == 0
+                        else f"{self._FIT_RAIL_CUT_MOD} {used + 1}")
+                used += 1
+                mod = obj.modifiers.get(name)
+                if mod is None:
+                    part.add_part_modifier('CPM_CUTOUT', name)
+                    mod = obj.modifiers.get(name)
+                    if mod is None:
+                        continue
+                ng = mod.node_group
+                if ng is None:
+                    continue
+                for iname, val in (('X', min(lx)), ('End X', max(lx)),
+                                   ('Y', min(ly)), ('End Y', max(ly)),
+                                   ('Route Depth', thickness + over),
+                                   ('Flip Z', False)):
+                    ni = ng.interface.items_tree.get(iname)
+                    if ni is not None:
+                        hb_utils.set_gn_input(mod, ni.identifier, val)
+                mod.show_viewport = True
+                mod.show_render = True
+            for mod in obj.modifiers:
+                if not mod.name.startswith(self._FIT_RAIL_CUT_MOD):
+                    continue
+                suffix = mod.name[len(self._FIT_RAIL_CUT_MOD):].strip()
                 idx = int(suffix) if suffix.isdigit() else 1
                 if idx > used:
                     mod.show_viewport = False

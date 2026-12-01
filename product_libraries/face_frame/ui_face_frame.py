@@ -1726,6 +1726,11 @@ def draw_opening_properties(layout, opening_obj):
             if op.fit_opening_width:
                 fcol.prop(op, 'fit_width', text="Finished Width")
                 fcol.prop(op, 'fit_width_from', text="Widen From")
+        # Fit Opening, height: any opening, appliances included.
+        fcol.prop(op, 'fit_opening_height', text="Fit Opening Height")
+        if op.fit_opening_height:
+            fcol.prop(op, 'fit_height', text="Finished Height")
+            fcol.prop(op, 'fit_height_from', text="Heighten From")
 
     # Open: swing / motion amount, kept separate from the front-type
     # controls. INSET_PANEL has no motion; NONE has no front to animate.

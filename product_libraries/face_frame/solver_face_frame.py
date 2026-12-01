@@ -6204,6 +6204,22 @@ def opening_stile_cut_depths(rect, opening_props):
     return (extra / 2.0, extra / 2.0)
 
 
+def opening_rail_cut_depths(rect, opening_props):
+    """(bottom_depth, top_depth) cut into the rails below / above an
+    opening by Fit Opening Height: the finished height over the clear
+    opening, split evenly or taken from one rail. (0, 0) when off."""
+    if not getattr(opening_props, 'fit_opening_height', False):
+        return (0.0, 0.0)
+    clear = rect['cage_dim_z'] - rect['reveal_bottom'] - rect['reveal_top']
+    extra = max(0.0, opening_props.fit_height - clear)
+    side = getattr(opening_props, 'fit_height_from', 'EVEN')
+    if side == 'BOTTOM':
+        return (extra, 0.0)
+    if side == 'TOP':
+        return (0.0, extra)
+    return (extra / 2.0, extra / 2.0)
+
+
 def appliance_notch_depths(rect, opening_props):
     """Return (left_depth, right_depth) cut into the stiles either side of
     a NOTCH-fit APPLIANCE opening - the widening counterpart of
