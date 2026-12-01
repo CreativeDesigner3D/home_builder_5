@@ -5032,7 +5032,14 @@ def _sync_rail_size_annotation(front_obj, part, top_rail_width,
         mirror_y = False
     text_obj.location.x = front_length - top_rail_width / 2.0
     y = front_width - right_stile_width - units.inch(1.0)
-    text_obj.location.y = -y if mirror_y else y
+    if (not mirror_y
+            and front_obj.get('hb_part_role') == 'DRAWER_FRONT'):
+        # A drawer front has no hinge side: the callout always sits at
+        # the -Y end (the right as seen from the front). Corner fronts
+        # built without Mirror Y span 0..Width, so inset from 0.
+        text_obj.location.y = right_stile_width + units.inch(1.0)
+    else:
+        text_obj.location.y = -y if mirror_y else y
     text_obj.location.z = units.inch(0.76)
 
 
