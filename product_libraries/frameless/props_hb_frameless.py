@@ -938,6 +938,54 @@ def thickness_material(style, slot):
     return exterior if pick in ('', m.MATCH) else pick
 
 
+# A material's own thickness: the stock as it really comes, which the
+# material library can give a material as MATERIAL_THICKNESS_KEY (scene
+# length units) on the material itself. The structural plywood the toe
+# kicks are cut from has a built-in one.
+MATERIAL_THICKNESS_KEY = 'hb_default_thickness'
+# Cabinet prompt the solver builds the structural-ply toe kick boards at;
+# missing = the cabinet's Material Thickness.
+KICK_BOARD_THICKNESS_KEY = 'Toe Kick Board Thickness'
+
+
+def material_default_thickness(name):
+    """The library thickness of the material `name`, or None when the
+    library gives it none."""
+    if not name:
+        return None
+    mat = bpy.data.materials.get(name)
+    if mat is not None:
+        try:
+            value = float(mat.get(MATERIAL_THICKNESS_KEY, 0.0) or 0.0)
+        except (TypeError, ValueError):
+            value = 0.0
+        if value > 0.0:
+            return value
+    if name == STRUCTURAL_PLY_MATERIAL:
+        return STRUCTURAL_PLY_THICKNESS
+    return None
+
+
+# The material each slot of a style last took a library thickness from,
+# so a pick only sets a slot's thickness when its material changed and a
+# thickness typed for the same material is kept.
+_THICKNESS_FROM_KEY = 'hb_thickness_from_'
+
+
+def apply_material_default_thicknesses(style):
+    """After a material pick: a slot now cut from another material takes
+    that material's library thickness, when the library gives one."""
+    for slot in THICKNESS_SLOTS:
+        name = thickness_material(style, slot)
+        key = _THICKNESS_FROM_KEY + slot
+        if style.get(key) == name:
+            continue
+        style[key] = name
+        value = material_default_thickness(name)
+        if value is not None and abs(style_thickness(style, slot) - value) > 1e-9:
+            set_material_thickness(style, slot, value)
+
+
 def style_thickness(style, slot):
     value = float(getattr(style, slot + '_thickness_store', 0.0) or 0.0)
     return value if value > 0.0 else _room_thickness()
@@ -1011,6 +1059,11 @@ def push_cabinet_thickness(style, cabinet_obj):
     changed |= _put(cabinet_obj, EXTERIOR_THICKNESS_KEY, exterior,
                     create=abs(exterior - interior) > 1e-7)
     changed |= _put(cabinet_obj, 'Front Thickness', front)
+    # The toe kick boards are cut from the structural plywood, so they
+    # are its thickness whatever the cabinet's colours.
+    kick = material_default_thickness(STRUCTURAL_PLY_MATERIAL) or interior
+    changed |= _put(cabinet_obj, KICK_BOARD_THICKNESS_KEY, kick,
+                    create=abs(kick - interior) > 1e-7)
     for child in cabinet_obj.children_recursive:
         if (child.get('IS_FRAMELESS_CABINET_CAGE')
                 or child.get('IS_FRAMELESS_PRODUCT_CAGE')):
@@ -1092,6 +1145,11 @@ def product_thickness(style, obj):
     door material on its page), else the interior's."""
     from . import solver_frameless
     from . import types_products
+    # A base assembly or ladder base is all structural plywood.
+    if obj.get('IS_BASE_ASSEMBLY') or obj.get('IS_FRAMELESS_LADDER_CAGE'):
+        ply = material_default_thickness(STRUCTURAL_PLY_MATERIAL)
+        if ply is not None:
+            return ply
     two_sided = style.exterior_two_sided()
     for part in types_products.product_parts(obj).values():
         if solver_frameless.cut_from_exterior(obj, part, two_sided):
@@ -1277,6 +1335,7 @@ def _sheet_materials():
 # the materials library, so it never shows in the Exterior / Interior lists.
 STRUCTURAL_PLY_MATERIAL = '18mm Radiata Utility Ply VC'
 STRUCTURAL_PLY_COLOR = (0.80, 0.66, 0.46, 1.0)
+STRUCTURAL_PLY_THICKNESS = units.inch(0.72)
 # The kick boards themselves. A Toe Kick Panel and its returns are the
 # finished skin over the board, so they keep the style's finish.
 STRUCTURAL_PLY_ROLES = frozenset({
@@ -1400,7 +1459,10 @@ def update_style_materials(self, context):
     for obj in _cabinets_wearing_style(self):
         self.apply_materials_to_cabinet(obj)
     _repaint_appliance_panels(self)
-    # A slot now cut from the exterior material takes its thickness.
+    # A slot now cut from another material takes that material's
+    # library thickness; one now cut from the exterior material takes
+    # the exterior's.
+    apply_material_default_thicknesses(self)
     link_style_thicknesses(self)
     push_style_thickness(self)
 
@@ -3458,8 +3520,6 @@ class Frameless_Scene_Props(PropertyGroup):
         row = size_box.row()
         row.label(text="Carcass:")
         row.operator('hb_frameless.update_material_thickness_prompts',text="",icon='FILE_REFRESH')
-        row = size_box.row()
-        row.prop(self,'default_carcass_part_thickness',text="Material Thickness")
         row = size_box.row()
         row.prop(self,'back_tongue_length',text="Back Tongue")
         row = size_box.row()

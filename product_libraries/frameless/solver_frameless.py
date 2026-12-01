@@ -509,16 +509,16 @@ def _solve_toe_kick(root, parts, p, dim_x, dim_y):
                  thickness=panel_t, visible=visible)
     # The board stands behind the panel.
     set_part(part, (x0, face + panel_t, 0.0), length=length, width=p.tkh,
-             thickness=p.mt, visible=visible)
+             thickness=p.kick_t, visible=visible)
 
     held_in = p.kick_end_inset > 0.0
-    back_of_kick = face + panel_t + p.mt
+    back_of_kick = face + panel_t + p.kick_t
     for role, x in (('TOE_KICK_RETURN_LEFT', x0),
                     ('TOE_KICK_RETURN_RIGHT', x0 + length)):
         ret = _kick_part(root, parts, role, held_in)
         if ret is not None:
             set_part(ret, (x, 0.0, 0.0), length=p.tkh,
-                     width=max(-back_of_kick, 0.0), thickness=p.mt,
+                     width=max(-back_of_kick, 0.0), thickness=p.kick_t,
                      visible=visible)
 
 
@@ -551,6 +551,8 @@ class _Prompts:
         # top, back): Material Thickness until board_thicknesses() finds
         # one cut from an exterior material of another thickness.
         self.ext = float(prompt(root, EXTERIOR_THICKNESS_KEY, self.mt))
+        # The toe kick boards' stock (structural plywood).
+        self.kick_t = float(prompt(root, KICK_BOARD_THICKNESS_KEY, self.mt))
         self.lt = self.rt = self.bt = self.tt = self.bk = self.mt
         # A corner's two backs, left wing and right wing.
         self.lbk = self.rbk = self.mt
@@ -586,6 +588,9 @@ class _Prompts:
 # A cabinet's exterior-material thickness (props_hb_frameless writes it
 # from the cabinet style); missing = every board at Material Thickness.
 EXTERIOR_THICKNESS_KEY = 'Exterior Thickness'
+# The toe kick boards' thickness (props_hb_frameless writes it from the
+# structural plywood); missing = Material Thickness.
+KICK_BOARD_THICKNESS_KEY = 'Toe Kick Board Thickness'
 CORNER_KINDS = ('CORNER_BASE', 'CORNER_UPPER')
 # (left, right) side board thicknesses, kept on the cabinet while either
 # differs from Material Thickness.
@@ -1574,7 +1579,7 @@ def _solve_diagonal_toe_kick(root, parts, p, dim_x, dim_y):
     if frame is None:
         return
     (ax, ay), u, n, _face = frame
-    mt, tks = p.mt, p.tks
+    mt, tks = p.kick_t, p.tks
     # The kick's face line, and where it meets the two sides' inside faces.
     fx, fy = ax - n[0] * tks, ay - n[1] * tks
     t0 = ((-dim_y + p.lt) - fy) / u[1] if abs(u[1]) > 1e-6 else 0.0
@@ -1889,12 +1894,13 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
         # the way the left door does, so the two kicks close the corner.
         set_part(part, (ld - tks, -dim_y + lt - end_l, 0.0),
                  length=dim_y - rd - lt + tks + end_l + end, width=tkh,
-                 thickness=mt)
+                 thickness=p.kick_t)
 
     part = parts.get('RIGHT_TOE_KICK')
     if part is not None:
         set_part(part, (dim_x - rt + end_r, -rd + tks, 0.0),
-                 length=dim_x - ld - rt + tks + end_r, width=tkh, thickness=mt)
+                 length=dim_x - ld - rt + tks + end_r, width=tkh,
+                 thickness=p.kick_t)
 
     part = parts.get('LADDER_BASE')
     if part is not None:

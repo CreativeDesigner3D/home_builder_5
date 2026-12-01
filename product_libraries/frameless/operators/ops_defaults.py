@@ -53,25 +53,20 @@ class hb_frameless_OT_update_toe_kick_prompts(bpy.types.Operator):
 class hb_frameless_OT_update_material_thickness_prompts(bpy.types.Operator):
     bl_idname = "hb_frameless.update_material_thickness_prompts"
     bl_label = "Update Material Thickness Prompts"
-    bl_description = "Update all cabinets in the project with the current material thickness"
+    bl_description = "Update all cabinets in the project with their cabinet style's material thicknesses"
 
     def execute(self, context):
-        frameless_props = context.scene.hb_frameless
-        thickness = frameless_props.default_carcass_part_thickness
+        # Thickness follows each style's materials: write every style's
+        # thicknesses onto the cabinets wearing it again.
+        try:
+            styles = list(hb_project.get_main_scene().hb_frameless.cabinet_styles)
+        except Exception:
+            styles = []
         updated_count = 0
-
-        for obj in context.scene.objects:
-            changed = False
-            if 'Material Thickness' in obj:
-                obj['Material Thickness'] = thickness
-                changed = True
-            for key in ('Left Thickness', 'Right Thickness', 'Top Thickness', 'Bottom Thickness'):
-                if key in obj:
-                    obj[key] = thickness
-                    changed = True
-            if changed:
-                hb_utils.run_calc_fix(context, obj)
-                updated_count += 1
+        for style in styles:
+            for obj in props_hb_frameless._cabinets_wearing_style(style):
+                if props_hb_frameless.push_cabinet_thickness(style, obj):
+                    updated_count += 1
 
         self.report({'INFO'}, f"Updated material thickness on {updated_count} object(s)")
         return {'FINISHED'}

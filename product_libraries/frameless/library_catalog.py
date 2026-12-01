@@ -387,8 +387,6 @@ OPTION_PAGES = {
         'props': 'hb_frameless',
         'scope': 'scene',
         'fields': (
-            ('distance', 'default_carcass_part_thickness', "Material Thickness"),
-            ('gap', None, None),
             # Ends and backs that show finish themselves.
             ('bool', 'auto_finished_ends', "Automatic Finished Ends"),
             ('enum', 'default_finished_end', "Finished End",
