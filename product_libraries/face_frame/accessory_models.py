@@ -49,7 +49,7 @@ minimum opening width] pairs, the largest that fits is used) or
 clipped. On a pull-out front the unit rides the front's slide.
 
 The entry's optional ``model_params`` dict tunes a model (sizes in
-inches): unit_width / unit_height, peg_count / divider_count,
+inches): unit_width / unit_height / unit_depth, peg_count / divider_count,
 lid_organizers / pot_organizers / dish_pegs, center_width, slot_min /
 slot_max. Unknown model names leave the item label-only.
 
@@ -279,7 +279,10 @@ def descriptor(rect, cage_dim_y, item, front_y, back_setback):
             fit_w = open_w
         w = min(inch(_p(params, 'unit_width', 14.5)), fit_w)
         h = min(inch(_p(params, 'unit_height', 17.5)), open_h)
-        depth = min(ROLLOUT_MAX_DEPTH, room_y)
+        # The product's own depth when the entry gives one, else a
+        # full-extension slide's length; never past the cavity.
+        depth = min(inch(_p(params, 'unit_depth',
+                                 ROLLOUT_MAX_DEPTH / inch(1.0))), room_y)
         x0 = rev_l + (open_w - w) / 2.0
         z0 = rev_b
     else:
