@@ -94,7 +94,11 @@ def _appliance_size(name):
         if obj.get(appliance_geo.CABINET_APPLIANCE_FLAG):
             # A typed size takes it over from the cabinet it sits in.
             obj[appliance_geo.SIZE_OWNED_FLAG] = True
-        appliance_geo._CageWrap(obj).set_input(name, float(value))
+        wrap = appliance_geo._CageWrap(obj)
+        old_width = wrap.get_input('Dim X')
+        wrap.set_input(name, float(value))
+        if name == 'Dim X':
+            appliance_geo.keep_housed_centred(obj, old_width)
     return prop_proxy.computed(get, set, unit='LENGTH', precision=4, hard_min=0.0)
 
 

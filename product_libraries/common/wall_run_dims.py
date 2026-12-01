@@ -306,9 +306,11 @@ def set_appliance_width(appliance, width):
     cage at build time)."""
     from . import appliance_geo
     cage = hb_types.GeoNodeCage(appliance)
+    old_width = cage.get_input('Dim X')
     cage.set_input('Dim X', width)
     if appliance.get(appliance_geo.CABINET_APPLIANCE_FLAG):
         appliance[appliance_geo.SIZE_OWNED_FLAG] = True
+        appliance_geo.keep_housed_centred(appliance, old_width)
     if appliance_geo.supports_panels(appliance)             and appliance_geo.is_panel_ready(appliance):
         panels = appliance_geo._panels_module()
         if panels is not None:

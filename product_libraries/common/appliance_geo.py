@@ -1247,6 +1247,18 @@ def housed_width(cage_obj):
     return _CageWrap(cage_obj).get_input('Dim X')
 
 
+def keep_housed_centred(cage_obj, old_width):
+    """A housed appliance whose width was just typed stays centred where
+    it was. The cabinet centres it on its opening on the next recalc;
+    without this the new width grows from the old left edge and the
+    appliance sits off centre until something rebuilds the cabinet."""
+    if cage_obj is None or not cage_obj.get(CABINET_APPLIANCE_FLAG):
+        return
+    new_width = _CageWrap(cage_obj).get_input('Dim X')
+    if abs(new_width - old_width) > 1e-7:
+        cage_obj.location.x += (old_width - new_width) / 2.0
+
+
 def set_housed_width(cage_obj, width):
     """Give a housed appliance its own width (the cabinet keeps it
     centred), or hand the width back to the cabinet with 0. The caller
@@ -3363,7 +3375,9 @@ class HOME_BUILDER_OT_appliance_prompts(bpy.types.Operator):
                 self.appliance.pop(SIZE_OWNED_FLAG, None)
             else:
                 self.appliance[SIZE_OWNED_FLAG] = True
+        old_width = cage.get_input('Dim X')
         cage.set_input('Dim X', self.appliance_width)
+        keep_housed_centred(self.appliance, old_width)
         cage.set_input('Dim Z', self.appliance_height)
         cage.set_input('Dim Y', self.appliance_depth)
 
