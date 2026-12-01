@@ -3246,10 +3246,21 @@ class hb_closets_OT_add_drawers(_ClosetInsertDialog, bpy.types.Operator):
 
     def _sizes(self):
         """The bank as the dialog has it, bottom drawer first. A bank
-        not filling the opening holds every front at its own size."""
-        return [(self.fill and bool(getattr(self, 'front_%d_equal' % i)),
-                 getattr(self, 'front_%d_height' % i))
-                for i in range(1, self._count() + 1)]
+        not filling the opening holds every front at its own size. A
+        bank filling the opening with every drawer holding a size has
+        nothing left to share out the rest, so its top drawer takes it
+        up - otherwise the bank would stop short under its cap shelf
+        with Fill Opening ticked."""
+        sizes = [(self.fill and bool(getattr(self, 'front_%d_equal' % i)),
+                  getattr(self, 'front_%d_height' % i))
+                 for i in range(1, self._count() + 1)]
+        if self._top_takes_rest(sizes):
+            sizes[-1] = (True, sizes[-1][1])
+        return sizes
+
+    def _top_takes_rest(self, sizes):
+        return bool(self.fill and sizes
+                    and not any(equal for equal, _k in sizes))
 
     def _heights(self, context):
         """What each front in the bank will measure, worked out the way
@@ -3312,6 +3323,10 @@ class hb_closets_OT_add_drawers(_ClosetInsertDialog, bpy.types.Operator):
         if not self.fill:
             box.label(text="A fixed shelf caps the stack; the space "
                            "above stays open", icon='INFO')
+        elif not any(getattr(self, 'front_%d_equal' % i)
+                     for i in range(1, self._count() + 1)):
+            box.label(text="Drawer 1 takes up the rest of the opening",
+                      icon='INFO')
         # A bank of drawers all holding sizes that add up to more than
         # the opening is squeezed to fit; say so rather than let the
         # sizes on screen read as what gets built.
