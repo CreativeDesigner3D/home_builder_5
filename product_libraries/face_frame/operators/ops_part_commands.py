@@ -1984,6 +1984,8 @@ def _on_df_kerf(self, context):
         store['HB_FRAME_OVR_KERF'] = self.center_kerf
         store['HB_FRAME_OVR_KERF_WIDTH'] = self.kerf_width
         store['HB_FRAME_OVR_KERF_DEPTH'] = self.kerf_depth
+        store['HB_FRAME_OVR_KERF_DIR'] = self.kerf_direction
+        store['HB_FRAME_OVR_KERF_RAILS'] = self.kerf_rails
         _reapply_frame_store(store, front)
 
 
@@ -2147,6 +2149,22 @@ class hb_face_frame_OT_set_door_frame(bpy.types.Operator):
         default=_KERF_DEFAULT,
         description="Depth of the center kerf into the door face",
         update=_on_df_kerf)  # type: ignore
+    kerf_direction: EnumProperty(
+        name="Kerf Direction",
+        items=[('VERTICAL', "Vertical",
+                "Down the mid stile: one door reads as a side-by-side "
+                "pair"),
+               ('HORIZONTAL', "Horizontal",
+                "Along the mid rail and across both stiles: one door "
+                "reads as two stacked doors"),
+               ('BOTH', "Both", "Vertical and horizontal kerfs")],
+        default='VERTICAL',
+        update=_on_df_kerf)  # type: ignore
+    kerf_rails: StringProperty(
+        name="Kerf Rails", default='',
+        description="Mid rails that get a horizontal kerf, counted from "
+                    "the top, e.g. \"1 3\" (blank = every mid rail)",
+        update=_on_df_kerf)  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -2212,6 +2230,13 @@ class hb_face_frame_OT_set_door_frame(bpy.types.Operator):
         self.kerf_depth = float(store.get(
             'HB_FRAME_OVR_KERF_DEPTH',
             _KERF_DEFAULT))
+        k_dir = str(store.get('HB_FRAME_OVR_KERF_DIR', 'VERTICAL')
+                    or 'VERTICAL')
+        self.kerf_direction = (k_dir if k_dir in
+                               ('VERTICAL', 'HORIZONTAL', 'BOTH')
+                               else 'VERTICAL')
+        self.kerf_rails = str(store.get('HB_FRAME_OVR_KERF_RAILS', '')
+                              or '')
         self.lock_frame = locked
         self.source_obj_name = obj.name
         return context.window_manager.invoke_props_dialog(self, width=260)
@@ -2280,18 +2305,28 @@ class hb_face_frame_OT_set_door_frame(bpy.types.Operator):
         us = context.scene.unit_settings
         front = _door_frame_for_dialog(self)
 
-        # Center kerf -- always enabled like Glass Panels. It runs down
-        # a mid stile, so say so when the door has none.
+        # Center kerf -- always enabled like Glass Panels. Vertical runs
+        # down a mid stile, horizontal along a mid rail, so say so when
+        # the door has neither.
         kbox = col.box()
         kbox.prop(self, 'center_kerf')
         ksub = kbox.column(align=True)
         ksub.enabled = self.center_kerf
+        ksub.row().prop(self, 'kerf_direction', expand=True)
         ksub.prop(self, 'kerf_width', text="Width")
         ksub.prop(self, 'kerf_depth', text="Depth")
+        horiz = self.kerf_direction in ('HORIZONTAL', 'BOTH')
+        if horiz and self.mid_rails > 1:
+            ksub.prop(self, 'kerf_rails', text="Rails")
         stamp = front.get('HB_DOOR_FRAME') if front is not None else None
-        if (self.center_kerf and stamp is not None
-                and not stamp.get('mid_stile_count', 0)):
-            kbox.label(text="Add a mid stile (Grid: Stiles 1)", icon='INFO')
+        if self.center_kerf and stamp is not None:
+            if (self.kerf_direction in ('VERTICAL', 'BOTH')
+                    and not stamp.get('mid_stile_count', 0)):
+                kbox.label(text="Add a mid stile (Grid: Stiles 1)",
+                           icon='INFO')
+            if horiz and not (stamp.get('add_mid_rail')
+                              or self.mid_rails > 0):
+                kbox.label(text="Add a mid rail", icon='INFO')
 
         # Read-only readout of the finished front's overall size, in the
         # always-enabled column so it shows whether or not the frame is

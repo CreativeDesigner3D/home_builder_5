@@ -6601,6 +6601,13 @@ class Face_Frame_Door_Style(PropertyGroup):
                 'HB_FRAME_OVR_KERF_WIDTH', CENTER_KERF_DEFAULT) or 0.0)
             info['center_kerf_depth'] = float(frame_store.get(
                 'HB_FRAME_OVR_KERF_DEPTH', CENTER_KERF_DEFAULT) or 0.0)
+            # Direction (VERTICAL down the mid stile, HORIZONTAL along
+            # the mid rails, BOTH) and which mid rails a horizontal kerf
+            # follows ("1 3" from the top; blank = all).
+            info['center_kerf_direction'] = str(frame_store.get(
+                'HB_FRAME_OVR_KERF_DIR', 'VERTICAL') or 'VERTICAL')
+            info['center_kerf_rails'] = str(frame_store.get(
+                'HB_FRAME_OVR_KERF_RAILS', '') or '')
         # Profile sweeps / panel construction / mullions resolved
         # from the style via resolve_mesh_sections (shared with the
         # wood hood door builder). The cabinet-level "Door and
@@ -6873,7 +6880,17 @@ class Face_Frame_Door_Style(PropertyGroup):
                 'bottom_rise': plan.get('bottom_rise', 0.0),
                 'center_kerf_width': (
                     float(info.get('center_kerf_width', 0.0) or 0.0)
-                    if info.get('mid_stile_count') else 0.0),
+                    if (info.get('mid_stile_count')
+                        and info.get('center_kerf_direction') != 'HORIZONTAL')
+                    else 0.0),
+                'center_kerf_direction': str(
+                    info.get('center_kerf_direction') or 'VERTICAL'),
+                'rail_kerf_width': (
+                    float(info.get('center_kerf_width', 0.0) or 0.0)
+                    if (info.get('center_kerf_direction') in
+                        ('HORIZONTAL', 'BOTH')
+                        and (mid_on or info.get('mid_rail_count')))
+                    else 0.0),
             }
         else:
             # GN fallback: find or add the 'Door Style' CPM_5PIECEDOOR

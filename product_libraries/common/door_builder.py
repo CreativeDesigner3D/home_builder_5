@@ -353,6 +353,64 @@ def _apply_center_kerf(parts, width, thickness, kerf_w, kerf_d,
                         y_inset=kerf_d))
     return out
 
+
+def center_kerf_rail_zs(parts, rails='', eps=1e-6):
+    """Door-local z of each horizontal kerf line: the centerline of
+    each mid rail, picked by ``rails`` -- 1-based rail numbers counted
+    from the top ("1 3"); blank keeps every mid rail. [] when the door
+    has no mid rail."""
+    zs = []
+    for p in parts:
+        if p['key'] != 'mid_rail' or p['z1'] - p['z0'] <= eps:
+            continue
+        zc = (p['z0'] + p['z1']) / 2.0
+        if not any(abs(zc - z) <= eps for z in zs):
+            zs.append(zc)
+    zs.sort(reverse=True)
+    picks = set()
+    for tok in str(rails or '').replace(',', ' ').split():
+        try:
+            picks.add(int(tok) - 1)
+        except ValueError:
+            continue
+    if picks:
+        zs = [z for i, z in enumerate(zs) if i in picks]
+    return zs
+
+
+def _apply_rail_kerf(parts, zs, thickness, kerf_w, kerf_d, eps=1e-6):
+    """Cut a horizontal kerf (a square groove kerf_w tall, kerf_d deep
+    in the front face) along each z in ``zs`` -- through the mid rail
+    and across both stiles -- so a single door reads as two stacked
+    doors. Each member the kerf crosses becomes a lower and an upper
+    piece plus a thinner back piece under the groove."""
+    if not zs or kerf_w <= eps or kerf_d <= eps:
+        return parts
+    kerf_d = min(kerf_d, thickness - inch(0.125))
+    if kerf_d <= eps:
+        return parts
+    kerf_keys = {'left_stile': 'kerf_stile', 'right_stile': 'kerf_stile',
+                 'mid_stile': 'kerf_stile', 'mid_rail': 'kerf_rail'}
+    for zc in zs:
+        k0, k1 = zc - kerf_w / 2.0, zc + kerf_w / 2.0
+        out = []
+        for p in parts:
+            key = p['key']
+            if (key not in kerf_keys or p.get('round_poly') is not None
+                    or p['thickness'] is not None or p['y_inset']
+                    or p['z0'] > k0 - eps or p['z1'] < k1 + eps
+                    or p['x1'] - p['x0'] <= eps):
+                out.append(p)
+                continue
+            out.append(dict(p, z1=k0))
+            out.append(dict(p, z0=k1))
+            out.append(dict(p, key=kerf_keys[key],
+                            name=p['name'] + " Kerf",
+                            z0=k0, z1=k1, thickness=thickness - kerf_d,
+                            y_inset=kerf_d))
+        parts = out
+    return parts
+
 # Per-row glass in an otherwise wood-panelled door (a split door with a
 # glass top and a wood bottom): the glass lite is 1/4" stock set at the
 # back of the frame with a small setback, whatever the wood panels do.
@@ -2199,12 +2257,20 @@ def build_door_geometry(info, width, height, thickness,
                     bottom_rail_segs.append(pts)
     shaped_top.update(round_pts)
     # Center kerf (faux pair of doors): a groove down the mid stile
-    # and through the rails, split out of the member boxes.
+    # and through the rails, split out of the member boxes. The
+    # HORIZONTAL direction runs along the mid rail(s) and across the
+    # stiles instead (two stacked doors); BOTH cuts the two.
     if (not mitered and info.get('door_type') != 'SLAB'
             and (info.get('center_kerf_width') or 0.0) > 0.0):
-        parts = _apply_center_kerf(parts, width, thickness,
-                                   info['center_kerf_width'],
-                                   info.get('center_kerf_depth') or 0.0)
+        k_dir = info.get('center_kerf_direction') or 'VERTICAL'
+        k_w = info['center_kerf_width']
+        k_d = info.get('center_kerf_depth') or 0.0
+        k_zs = (center_kerf_rail_zs(parts, info.get('center_kerf_rails'))
+                if k_dir in ('HORIZONTAL', 'BOTH') else [])
+        if k_dir in ('VERTICAL', 'BOTH'):
+            parts = _apply_center_kerf(parts, width, thickness, k_w, k_d)
+        if k_zs:
+            parts = _apply_rail_kerf(parts, k_zs, thickness, k_w, k_d)
     # A LATTICE mullion spec builds the panel itself (_emit_lattice)
     # instead of bars over it.
     lattice = (mullion is not None and info.get('door_type') != 'SLAB'
