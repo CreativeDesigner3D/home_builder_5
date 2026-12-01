@@ -1584,14 +1584,49 @@ def _pocket_layout(x0, x1, is_double, is_left):
     return [(x0, w_all, w_all if is_left else -w_all)]
 
 
+def _trim_to_opening(obj, x0, x1):
+    """Cut a leaf mesh back to the cage-space band x0..x1 and cap the
+    cuts. An open pocket leaf runs inside the wall, where it can never
+    be seen; left whole it shows through any view that draws the wall
+    as wire or leaves it out."""
+    import bmesh
+    m_inv = obj.matrix_basis.inverted()
+    rot = m_inv.to_3x3()
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    for x, nx in ((x0, -1.0), (x1, 1.0)):
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        if not geom:
+            break
+        res = bmesh.ops.bisect_plane(
+            bm, geom=geom, dist=1e-6, clear_outer=True,
+            plane_co=m_inv @ Vector((x, 0.0, 0.0)),
+            plane_no=(rot @ Vector((nx, 0.0, 0.0))).normalized())
+        cut = [e for e in res['geom_cut']
+               if isinstance(e, bmesh.types.BMEdge) and e.is_valid
+               and e.is_boundary]
+        if cut:
+            bmesh.ops.holes_fill(bm, edges=cut, sides=0)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
 def _build_pocket(cage_obj, opts, x0, x1, z0, h, y_center, st, is_double,
                   is_left):
     f = _open_fraction(opts)
     y = y_center - st / 2.0
     for n, (x, w, slide) in enumerate(_pocket_layout(x0, x1, is_double,
                                                      is_left)):
-        _build_panel(cage_obj, "Pocket Leaf %d" % (n + 1), opts, w, h, x, y,
-                     z0, st, Matrix.Translation((slide * f, 0.0, 0.0)))
+        leaf = _build_panel(cage_obj, "Pocket Leaf %d" % (n + 1), opts, w,
+                            h, x, y, z0, st,
+                            Matrix.Translation((slide * f, 0.0, 0.0)))
+        lo = x + slide * f
+        if lo + w <= x0 + 1e-5 or lo >= x1 - 1e-5:
+            leaf.data.clear_geometry()      # all the way into the pocket
+        elif slide * f:
+            _trim_to_opening(leaf, x0, x1)
 
 
 # Overhead (sectional garage) door
