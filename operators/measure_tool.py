@@ -708,6 +708,21 @@ class home_builder_OT_measure(bpy.types.Operator):
             tag_redraw()
             return {'PASS_THROUGH'}
 
+        if event.type in {'MOUSEMOVE', 'LEFTMOUSE', 'RIGHTMOUSE'}:
+            from .tool_session import _over_hud
+            if _over_hud(context, event):
+                # Over a panel or the tool strip nothing in the scene
+                # is being pointed at, so nothing snaps behind it. A
+                # click there ends the tool and goes on to the button.
+                self.hit = None
+                self.cursor = None
+                self.hover = None
+                tag_redraw()
+                if event.value == 'PRESS' and event.type == 'LEFTMOUSE':
+                    self._finish(context)
+                    return {'FINISHED', 'PASS_THROUGH'}
+                return {'PASS_THROUGH'}
+
         if event.type == 'MOUSEMOVE':
             self._sample(context, event)
             self._pick_hover(context, event)
