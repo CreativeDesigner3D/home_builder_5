@@ -280,6 +280,10 @@ def _context_band_edges(obj, role):
 # The end of a wall side and the face of the cabinet it lies beside.
 _SIDE_END_FACES = (('W1', 'BOTTOM'), ('W2', 'TOP'))
 
+# Side conditions whose own board is unfinished: bare, or covered by an
+# applied panel.
+_UNFINISHED_SIDES = ('UNFINISHED', 'SLAB', '5PIECE')
+
 
 def interior_banded_edges(obj):
     """The edges of a part banded in the interior's banding rather than
@@ -388,7 +392,9 @@ def _rule_interior_edges(obj):
     from .operators import ops_finished_ends
     side = ops_finished_ends.FINISH_ROLE_SIDES[role]
     try:
-        if ops_finished_ends.finish_condition(root, side) != 'UNFINISHED':
+        # A side under an applied panel is unfinished itself; its ends
+        # still show under and over the cabinet beside the top / bottom.
+        if ops_finished_ends.finish_condition(root, side) not in _UNFINISHED_SIDES:
             return ()
         edges = []
         for socket, face in _SIDE_END_FACES:
