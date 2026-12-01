@@ -45,8 +45,11 @@ minimum opening width] pairs, the largest that fits is used) or
 ``fit_width`` ([clearance, min, max] for a made-to-fit unit);
 ``unit_height`` or ``heights`` (pairs, as for widths) or
 ``height_range`` ([low, high]: the unit telescopes to the opening) or
-``fill_height``; ``unit_depth``. Anything larger than the opening is
-clipped. On a pull-out front the unit rides the front's slide.
+``fill_height``; ``unit_depth``. A stock width (``unit_width`` or
+``sizes``) is the real unit and is never trimmed to the opening: it may
+reach behind the face frame, as far as the cabinet's interior allows.
+Anything else larger than the opening is clipped. On a pull-out front
+the unit rides the front's slide.
 
 The entry's optional ``model_params`` dict tunes a model (sizes in
 inches): unit_width / unit_height / unit_depth, peg_count / divider_count,
@@ -161,12 +164,15 @@ def _pick_size(options, avail_in):
     return max(fit)[0] if fit else min(rows)[0]
 
 
-def pullout_size(params, open_w, open_h):
+def pullout_size(params, open_w, open_h, stock_max_w=None):
     """(width, height) of a pull-out unit, in meters, for a face frame
     opening hole of open_w x open_h: the product's own size from the
-    entry (see the module notes), clipped to the hole."""
+    entry (see the module notes), clipped to the hole. A stock width is
+    clipped to ``stock_max_w`` instead when one is given (the room
+    behind the face frame)."""
     ow, oh = open_w / inch(1.0), open_h / inch(1.0)
     w = None
+    stock = 'unit_width' in params or 'sizes' in params
     if 'unit_width' in params:
         w = _p(params, 'unit_width', 0.0)
     elif 'sizes' in params:
@@ -194,7 +200,10 @@ def pullout_size(params, open_w, open_h):
         h = oh
     if not h:
         h = PULLOUT_DEFAULT_HEIGHT
-    return min(inch(w), open_w), min(inch(h), open_h)
+    max_w = open_w
+    if stock and stock_max_w is not None:
+        max_w = max(open_w, stock_max_w)
+    return min(inch(w), max_w), min(inch(h), open_h)
 
 
 def _pullout_placement(params, rect, front_y, room_y):
@@ -209,7 +218,11 @@ def _pullout_placement(params, rect, front_y, room_y):
     open_h = rect['cage_dim_z'] - rev_b - rev_t
     if open_w <= 0.0 or open_h <= 0.0:
         return None
-    w, h = pullout_size(params, open_w, open_h)
+    # A stock unit centred on the hole may reach behind the face frame
+    # on both sides, as far as the narrower reveal.
+    behind = 2.0 * min(rev_l, rev_r)
+    w, h = pullout_size(params, open_w, open_h,
+                        stock_max_w=open_w + behind)
     depth = min(inch(_p(params, 'unit_depth', PULLOUT_DEFAULT_DEPTH)), room_y)
     if w <= inch(0.5) or h <= inch(0.5) or depth <= inch(0.5):
         return None
