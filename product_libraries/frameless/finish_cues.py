@@ -3,7 +3,7 @@
 A closet run paints a finished end panel (and a fixed shelf) in the
 room's marking colour, so where a run is finished reads off the
 viewport without generating a drawing. Frameless cabinets do the same
-for their finished ends: a side, back or bottom finished in the cabinet
+for their finished ends: a side, back, top or bottom finished in the cabinet
 material, an applied slab / five-piece panel over it, or an applied
 bottom panel or light valance under the box, wears the marking colour. Everything else keeps the colour it would have had.
 
@@ -19,10 +19,10 @@ import bpy
 # style colours) knows to keep the marking.
 CUE_KEY = 'hb_finish_cue'
 
-# The sides whose finish is marked. A finished top is how most tall and
-# upper cabinets come in, so marking it would colour nearly every cabinet
-# and say nothing. A finished bottom is called out on its own, so it is.
-CUE_SIDES = ('LEFT', 'RIGHT', 'BACK', 'BOTTOM')
+# The sides whose finish is marked: every carcass side that can be
+# finished. Most cabinets come with an unfinished top, so a finished one
+# is worth seeing.
+CUE_SIDES = ('LEFT', 'RIGHT', 'BACK', 'TOP', 'BOTTOM')
 
 # Finish parts hung under the box: an applied bottom panel and a light
 # valance are always finished.
