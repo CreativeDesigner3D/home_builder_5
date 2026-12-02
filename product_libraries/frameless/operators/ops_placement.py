@@ -1106,8 +1106,7 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
 
         # The corner fillers the commit will build, where the offsets
         # would be: a run that reaches a corner has no offset there.
-        filler_w = types_products.corner_filler_width()
-        filler_text = units.unit_to_string(unit_settings, filler_w) + " Filler"
+        filler_l, filler_r = self.corner_filler_widths()
         reaches_left, reaches_right = self.corner_fillers_reached()
 
         left_origin, right_origin = self.offset_origins()
@@ -1128,14 +1127,16 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
 
         if reaches_left:
             specs.append(hb_placement.PlacementDimSpec(
-                wm @ Vector((self.gap_left_boundary - filler_w, y_dim, z_offset)),
-                wm @ Vector((self.gap_left_boundary, y_dim, z_offset)),
-                filler_text, self.SNAP_GREEN))
+                wm @ Vector((left_origin, y_dim, z_offset)),
+                wm @ Vector((left_origin + filler_l, y_dim, z_offset)),
+                units.unit_to_string(unit_settings, filler_l) + " Filler",
+                self.SNAP_GREEN))
         if reaches_right:
             specs.append(hb_placement.PlacementDimSpec(
-                wm @ Vector((self.gap_right_boundary, y_dim, z_offset)),
-                wm @ Vector((self.gap_right_boundary + filler_w, y_dim, z_offset)),
-                filler_text, self.SNAP_GREEN))
+                wm @ Vector((right_origin - filler_r, y_dim, z_offset)),
+                wm @ Vector((right_origin, y_dim, z_offset)),
+                units.unit_to_string(unit_settings, filler_r) + " Filler",
+                self.SNAP_GREEN))
         return specs
 
     def _dim_specs_free(self, context):
@@ -1599,12 +1600,14 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         filler_obj.name = wall_filler_name(nb.get('CABINET_TYPE'))
         types_products.recalculate_product(filler_obj)
 
-    def create_corner_filler(self, context, wall_thickness, x, cabinet_on_right):
+    def create_corner_filler(self, context, wall_thickness, x, cabinet_on_right,
+                             width=None):
         """Build the filler for one corner, standing in the reserved filler width
         that starts at wall-local `x`, sized to the cabinet being placed
         and reaching out to its door plane."""
         filler = types_products.CornerFiller()
-        filler.width = types_products.corner_filler_width()
+        filler.width = (types_products.corner_filler_width()
+                        if width is None else width)
         filler.height = self.get_cabinet_height(context)
         filler.depth = self.get_cabinet_depth(context) + types_products.FRONT_THICKNESS
         props = context.scene.hb_frameless
@@ -1635,8 +1638,9 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         """(left, right): where typed offsets and the offset dims measure
         from. That is the gap's ends, except at a corner kept for a
         filler, which measures from the corner itself: a cabinet set
-        back from the wall lands at the typed distance and, no longer
-        touching the corner, gets no filler."""
+        back from the wall lands at the typed distance. Up to
+        SCRIBE_FILL_MAX that distance is the corner filler's width
+        (corner_filler_widths); further out the corner gets no filler."""
         width = types_products.corner_filler_width()
         left = self.gap_left_boundary
         right = self.gap_right_boundary
@@ -1646,6 +1650,21 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
             right += width
         return left, right
 
+    def corner_filler_widths(self):
+        """(left, right) widths of the corner fillers. An offset typed at
+        a corner kept for a filler, up to SCRIBE_FILL_MAX, is the width
+        of that corner's filler: the run stops there and the filler
+        takes up the rest to the wall. Otherwise the room's width."""
+        width = types_products.corner_filler_width()
+
+        def typed(reserved, offset):
+            if (getattr(self, reserved, False) and offset is not None
+                    and 0.0 < offset <= SCRIBE_FILL_MAX):
+                return offset
+            return width
+        return (typed('corner_filler_left', self.left_offset),
+                typed('corner_filler_right', self.right_offset))
+
     def corner_fillers_reached(self):
         """(left, right): the reserved corners the cabinet run actually
         touches, which are the ones that get a filler."""
@@ -1653,24 +1672,28 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
             return False, False
         tol = units.inch(0.05)
         total = self.individual_cabinet_width * self.cabinet_quantity
+        left_origin, right_origin = self.offset_origins()
+        filler_l, filler_r = self.corner_filler_widths()
         left = (getattr(self, 'corner_filler_left', False)
-                and abs(self.placement_x - self.gap_left_boundary) <= tol)
+                and abs(self.placement_x - (left_origin + filler_l)) <= tol)
         right = (getattr(self, 'corner_filler_right', False)
-                 and abs(self.placement_x + total - self.gap_right_boundary) <= tol)
+                 and abs(self.placement_x + total - (right_origin - filler_r)) <= tol)
         return left, right
 
     def create_corner_fillers(self, context, wall_thickness):
         """The fillers for the corners the cabinet run actually reaches:
         one at each reserved end the run touches."""
         fillers = []
-        width = types_products.corner_filler_width()
+        left_origin, right_origin = self.offset_origins()
+        filler_l, filler_r = self.corner_filler_widths()
         reaches_left, reaches_right = self.corner_fillers_reached()
         if reaches_left:
             fillers.append(self.create_corner_filler(
-                context, wall_thickness, self.gap_left_boundary - width, True))
+                context, wall_thickness, left_origin, True, width=filler_l))
         if reaches_right:
             fillers.append(self.create_corner_filler(
-                context, wall_thickness, self.gap_right_boundary, False))
+                context, wall_thickness, right_origin - filler_r, False,
+                width=filler_r))
         return fillers
 
     def on_curved_wall(self):
