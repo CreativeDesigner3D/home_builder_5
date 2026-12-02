@@ -50,6 +50,27 @@ def is_custom_finish(finish_color):
     return str(finish_color or "").strip().lower().startswith("custom")
 
 
+FAN_DECK = 'Fan Deck'
+
+
+def is_fan_deck(style):
+    """True when a cabinet style's color is the Fan Deck pick (not a
+    typed custom color), so it carries a Fan Deck paint number."""
+    if getattr(style, 'ss_color_is_custom', False):
+        return False
+    try:
+        return getattr(style, 'finish_color', '') == FAN_DECK
+    except Exception:
+        return False
+
+
+def fan_deck_number(style):
+    """The Fan Deck paint number to print for a Fan Deck style, or ''."""
+    if not is_fan_deck(style):
+        return ''
+    return (getattr(style, 'ss_fan_deck_number', '') or '').strip()
+
+
 COLORS = {'*Standard (no upcharge stain)': 'Stain',
  'American Classic': 'Paint',
  'Andover Blue': 'Paint',

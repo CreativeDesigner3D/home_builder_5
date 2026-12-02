@@ -436,6 +436,11 @@ def _value(p, prop, custom=None):
     list value's name."""
     if custom and getattr(p, custom + '_is_custom', False):
         return str(getattr(p, custom + '_custom', "") or "")
+    if prop == 'finish_color':
+        from . import style_options
+        number = style_options.fan_deck_number(p)
+        if number:
+            return number
     from ...hb_gpu_ui import enum_label
     try:
         return str(enum_label(p, prop) or "")
@@ -508,6 +513,10 @@ def _cabinet_style_fields():
         from . import style_options
         return style_options.is_custom_finish(p.finish_color)
 
+    def fan_deck(p):
+        from . import style_options
+        return style_options.is_fan_deck(p)
+
     construction = (
         ('choice', 'finish_wood', "Wood", {'custom': 'ss_wood'}),
         ('choice', 'interior_material_type', "Interior",
@@ -537,6 +546,9 @@ def _cabinet_style_fields():
         ('choice', 'finish_color', "Color",
          {'custom': 'ss_color', 'swatch': _finish_swatch,
           'swatch_icon': _finish_swatch_icon}),
+        # Fan Deck prices as one color; the number says which paint.
+        ('text', 'ss_fan_deck_number', "Fan Deck No.",
+         {'when': fan_deck}),
         # A custom finish is matched to a sample, so there is no colour
         # on file for it -- this is the one to render in.
         ('native', 'custom_finish_color', "Custom Color",

@@ -970,6 +970,8 @@ class hb_face_frame_OT_style_quick_settings(Operator):
         col = layout.column(align=True)
         cs._draw_toggle_field(col, "finish_wood", "Wood", "ss_wood")
         cs._draw_toggle_field(col, "finish_color", "Color", "ss_color")
+        if style_options.is_fan_deck(cs):
+            col.prop(cs, "ss_fan_deck_number", text="Fan Deck No.")
         if style_options.is_custom_finish(cs.finish_color):
             col.prop(cs, "custom_finish_color", text="Custom Color")
         cs._draw_toggle_field(col, "finish_varnish", "Varnish", "ss_varnish")

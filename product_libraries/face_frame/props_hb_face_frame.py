@@ -2971,6 +2971,11 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
     ss_overlay_custom: StringProperty(name="Overlay", default="")  # type: ignore
     ss_color_is_custom: BoolProperty(name="Custom Color", default=False)  # type: ignore
     ss_color_custom: StringProperty(name="Color", default="")  # type: ignore
+    # The paint number for a Fan Deck color (e.g. FD-2319): the style
+    # keeps the Fan Deck pick and prints this number in its place.
+    ss_fan_deck_number: StringProperty(
+        name="Fan Deck Number", default="",
+        description="The Fan Deck paint number to print in place of \"Fan Deck\"")  # type: ignore
     ss_varnish_is_custom: BoolProperty(name="Custom Varnish", default=False)  # type: ignore
     ss_varnish_custom: StringProperty(name="Varnish", default="")  # type: ignore
     ss_glaze_is_custom: BoolProperty(name="Custom Glaze", default=False)  # type: ignore
@@ -4818,6 +4823,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         # and a ref IMAGE path (collected into the page's right-side references
         # box). Gated on the References toggle above.
         self._draw_toggle_field(col, "finish_color", "Color", "ss_color")
+        if style_options.is_fan_deck(self):
+            col.prop(self, "ss_fan_deck_number", text="Fan Deck No.")
         # A custom finish is matched to a sample, so there is no colour on
         # file for it - this is the one to render in.
         if style_options.is_custom_finish(self.finish_color):
