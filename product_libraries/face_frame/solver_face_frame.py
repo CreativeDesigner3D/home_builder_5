@@ -2165,6 +2165,35 @@ def kick_return_closure_finish(layout, side):
     }
 
 
+def kick_return_side_finish(layout, side):
+    """Finish board on the return's outer face inside a closed recess,
+    or None. With kick_return_closure_finish and the main finish kick it
+    wraps all three faces of the notch: it runs from the main finish
+    kick's front face (covering its end) back to the closure finish's
+    face. Kick-return orientation (Length runs -Y from the origin);
+    Thickness runs away from the return (-X LEFT, +X RIGHT)."""
+    end = _kick_closure_end(layout, side)
+    if end is None:
+        return None
+    close, inset, bay = end
+    finish_t = close['finish_t']
+    if finish_t <= 1e-6:
+        return None
+    front_y = -layout.dim_y + layout.tks
+    if has_finish_kick(layout):
+        front_y -= layout.finish_kick_thickness
+    back_y = close['y'] - finish_t
+    if back_y - front_y <= 1e-6:
+        return None
+    return {
+        'x': inset if side == 'LEFT' else layout.dim_x - inset,
+        'y': back_y, 'z': 0.0,
+        'length': back_y - front_y,
+        'width': layout.bays[bay]['kick_height'],
+        'thickness': finish_t,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Loose toe kick - a freestanding ladder sub-base
 # ---------------------------------------------------------------------------

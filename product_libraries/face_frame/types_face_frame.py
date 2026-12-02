@@ -253,6 +253,10 @@ PART_ROLE_LEFT_KICK_RETURN_CLOSURE = 'LEFT_KICK_RETURN_CLOSURE'
 PART_ROLE_RIGHT_KICK_RETURN_CLOSURE = 'RIGHT_KICK_RETURN_CLOSURE'
 PART_ROLE_LEFT_KICK_CLOSURE_FINISH = 'LEFT_KICK_CLOSURE_FINISH'
 PART_ROLE_RIGHT_KICK_CLOSURE_FINISH = 'RIGHT_KICK_CLOSURE_FINISH'
+# Finish board on the return's outer face inside that recess
+# (solver.kick_return_side_finish).
+PART_ROLE_LEFT_KICK_RETURN_FINISH = 'LEFT_KICK_RETURN_FINISH'
+PART_ROLE_RIGHT_KICK_RETURN_FINISH = 'RIGHT_KICK_RETURN_FINISH'
 KICK_CLOSURE_NAME = 'Loose Toe Kick Filler '
 # Loose toe kick ladder sub-base (toe_kick_type == 'LOOSE'): a freestanding
 # frame the floated carcass sits on - front + rear rail spanning between two
@@ -3504,6 +3508,15 @@ class FaceFrameCabinet(GeoNodeCage):
                             'Finish Toe Kick Filler '
                             + close_side.title(),
                             kind='RAIL', mirror_z=True)
+                    if solver.kick_return_side_finish(
+                            layout, close_side):
+                        self._ensure_loose_kick_part(
+                            PART_ROLE_LEFT_KICK_RETURN_FINISH
+                            if close_side == 'LEFT'
+                            else PART_ROLE_RIGHT_KICK_RETURN_FINISH,
+                            'Finish Toe Kick Return '
+                            + close_side.title(),
+                            kind='END', mirror_z=close_side == 'RIGHT')
                 # Loose ladder sub-base. Always ensured (hidden in the
                 # dispatch loop unless toe_kick_type == 'LOOSE'), so a
                 # toe-kick-type change toggles visibility without
@@ -3986,12 +3999,18 @@ class FaceFrameCabinet(GeoNodeCage):
             elif role in (PART_ROLE_LEFT_KICK_RETURN_CLOSURE,
                           PART_ROLE_RIGHT_KICK_RETURN_CLOSURE,
                           PART_ROLE_LEFT_KICK_CLOSURE_FINISH,
-                          PART_ROLE_RIGHT_KICK_CLOSURE_FINISH):
+                          PART_ROLE_RIGHT_KICK_CLOSURE_FINISH,
+                          PART_ROLE_LEFT_KICK_RETURN_FINISH,
+                          PART_ROLE_RIGHT_KICK_RETURN_FINISH):
                 close_side = ('LEFT' if role.startswith('LEFT')
                               else 'RIGHT')
                 if role in (PART_ROLE_LEFT_KICK_RETURN_CLOSURE,
                             PART_ROLE_RIGHT_KICK_RETURN_CLOSURE):
                     seg = solver.kick_return_closure(layout, close_side)
+                elif role in (PART_ROLE_LEFT_KICK_RETURN_FINISH,
+                              PART_ROLE_RIGHT_KICK_RETURN_FINISH):
+                    seg = solver.kick_return_side_finish(
+                        layout, close_side)
                 else:
                     seg = solver.kick_return_closure_finish(
                         layout, close_side)

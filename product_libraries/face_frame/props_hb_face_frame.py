@@ -3429,6 +3429,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         'DIAGONAL_FINISH_KICK',
         'LEFT_KICK_RETURN', 'RIGHT_KICK_RETURN',
         'LEFT_KICK_CLOSURE_FINISH', 'RIGHT_KICK_CLOSURE_FINISH',
+        'LEFT_KICK_RETURN_FINISH', 'RIGHT_KICK_RETURN_FINISH',
         # Loose ladder sub-base boards - finished material
         'LOOSE_KICK_FRONT', 'LOOSE_KICK_REAR',
         'LOOSE_KICK_END_LEFT', 'LOOSE_KICK_END_RIGHT',
