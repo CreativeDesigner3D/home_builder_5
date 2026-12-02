@@ -23171,6 +23171,18 @@ def shows_scribe_options(root):
     return getattr(cls, 'scribe_options', True)
 
 
+def _dropped_frame_bottom_z(layout, bay_index):
+    """Bottom Z for an applied end panel beside this end bay: 0 (the
+    cabinet bottom) unless the bay is taller than the box and its face
+    frame hangs below it (an upper whose bay height is unlocked past
+    the cabinet height). The face frame stiles, bottom rail and the
+    paneled side follow the bay down, so the panel does too; its
+    bottom rail then lines up with the door bottoms beside it."""
+    if layout.cabinet_type != 'UPPER':
+        return 0.0
+    return min(0.0, solver.bay_bottom_z(layout, bay_index))
+
+
 def applied_panel_geometry(layout, side):
     """Transform + dimensions for an applied panel covering one side of
     a cabinet. Returns (location, rotation_z, width, height, depth).
@@ -23210,7 +23222,8 @@ def applied_panel_geometry(layout, side):
         # panel is held up at the bay bottom (like the carcass side is)
         # and the inset kick stays visible beneath it.
         z0 = (solver.bay_bottom_z(layout, 0)
-              if layout.kick_inset_left > 0 else 0.0)
+              if layout.kick_inset_left > 0
+              else _dropped_frame_bottom_z(layout, 0))
         location = (scribe, 0.0, z0)
         rotation_z = -math.pi / 2.0
         width = depth_l - layout.fft
@@ -23224,7 +23237,8 @@ def applied_panel_geometry(layout, side):
         depth_r = (solver.effective_right_depth(layout)
                    if layout.is_angled else layout.dim_y)
         z0 = (solver.bay_bottom_z(layout, len(layout.bays) - 1)
-              if layout.kick_inset_right > 0 else 0.0)
+              if layout.kick_inset_right > 0
+              else _dropped_frame_bottom_z(layout, len(layout.bays) - 1))
         location = (layout.dim_x - scribe,
                     -depth_r + layout.fft, z0)
         rotation_z = math.pi / 2.0

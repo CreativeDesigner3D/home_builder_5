@@ -1280,6 +1280,23 @@ def _manual_row_rails(panel_props, rows):
     return rails
 
 
+def _panel_bay_z(cab_obj, panel_bay_obj):
+    """Z of the panel's bay bottom in the host cabinet's frame: the
+    bay's own offset plus the applied panel root's, which is not 0 when
+    the panel starts above the floor (side kick inset) or below the
+    box (an upper's face frame dropped past the cabinet bottom). A
+    standalone panel is its own host, so only the bay offset counts."""
+    z = panel_bay_obj.location.z
+    cur = panel_bay_obj.parent
+    while cur is not None and cur is not cab_obj:
+        if cur.get(types_face_frame.TAG_APPLIED_PANEL_SIDE):
+            if cur.parent is cab_obj:
+                z += cur.location.z
+            break
+        cur = cur.parent
+    return z
+
+
 def _detect_panel_mid_rails(cab_obj, side, panel_bay_obj):
     """Walk the source side's face frame and return a list of panel
     mid rails to render, sorted top to bottom by Z (descending).
@@ -1369,7 +1386,7 @@ def _detect_cabinet_level_mid_rail(cab_obj, source_bay_obj, panel_bay_obj):
         # the band runs from its bottom edge to the top of the doors'
         # bottom rail.
         return {
-            'z_bottom': max(0.0, source_mid_rail_z - panel_bay_obj.location.z),
+            'z_bottom': max(0.0, source_mid_rail_z - _panel_bay_z(cab_obj, panel_bay_obj)),
             'splitter_width': max(
                 0.0, split.splitter_width + door_rail
                 - cab.default_bottom_overlay),
@@ -1385,7 +1402,7 @@ def _detect_cabinet_level_mid_rail(cab_obj, source_bay_obj, panel_bay_obj):
         + cab.default_top_overlay
         - door_rail
     )
-    panel_z_bay_local = panel_z_cab_local - panel_bay_obj.location.z
+    panel_z_bay_local = panel_z_cab_local - _panel_bay_z(cab_obj, panel_bay_obj)
 
     splitter_width = (
         2 * door_rail
@@ -1463,7 +1480,7 @@ def _detect_door_mid_rails(cab_obj, source_bay_obj, panel_bay_obj):
         key = round(rail_bottom_cab, 5)
         if key in found:
             continue
-        z_bay_local = rail_bottom_cab - panel_bay_obj.location.z
+        z_bay_local = rail_bottom_cab - _panel_bay_z(cab_obj, panel_bay_obj)
         found[key] = {
             'z_bottom': max(0.0, z_bay_local),
             'splitter_width': mid_rail_width,
