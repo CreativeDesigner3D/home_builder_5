@@ -5172,6 +5172,8 @@ class hb_face_frame_OT_set_finished_bottom(bpy.types.Operator):
                     bays.prop(self, 'bay_flags', index=i, text=label)
         sub = col.column(align=True)
         sub.enabled = cab.finished_bottom_type != 'NONE'
+        if split is None:
+            sub.prop(cab, 'finished_bottom_loose', text="Sent Loose")
         sub.prop(cab, 'finished_bottom_led_route', text="LED Route")
         route = sub.column(align=True)
         route.enabled = cab.finished_bottom_led_route
@@ -5231,6 +5233,7 @@ class hb_face_frame_OT_apply_finished_bottom_to_room(bpy.types.Operator):
                 cab.finished_bottom_route_inset = \
                     src_cab.finished_bottom_route_inset
                 cab.finished_bottom_light = src_cab.finished_bottom_light
+                cab.finished_bottom_loose = src_cab.finished_bottom_loose
                 # Bay scope is cabinet-specific; room apply covers
                 # every bottom segment.
                 cab.finished_bottom_bays = ''

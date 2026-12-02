@@ -11263,6 +11263,13 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default=False,
         update=_update_cabinet_dim,
     )  # type: ignore
+    finished_bottom_loose: BoolProperty(
+        name="Sent Loose",
+        description="The finished bottom is sent loose and fit on site "
+                    "rather than attached to the cabinet",
+        default=False,
+        update=_update_cabinet_dim,
+    )  # type: ignore
     # Per-bay scope: comma-separated hb_segment_start_bay keys of the
     # carcass-bottom segments that get the finish panel. Empty covers
     # every segment (whole cabinet - the pre-scope behavior).

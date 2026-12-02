@@ -6550,6 +6550,13 @@ class FaceFrameCabinet(GeoNodeCage):
             gn.set_input('Length', seg_len)
             gn.set_input('Width', seg_w)
             gn.set_input('Thickness', t_fin)
+        # Shipped loose to be fit on site: same marker as the toe kick
+        # valance so drawings and part lists can tell it apart.
+        if getattr(self.obj.face_frame_cabinet, 'finished_bottom_loose',
+                   False):
+            panel[TOE_KICK_VALANCE_LOOSE_KEY] = True
+        elif TOE_KICK_VALANCE_LOOSE_KEY in panel:
+            del panel[TOE_KICK_VALANCE_LOOSE_KEY]
 
         # LED route across this target's width, behind the panel's front
         # edge by the route inset. Opt-in; size and location come from the
