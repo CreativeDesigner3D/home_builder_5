@@ -56,6 +56,9 @@ HANGERS_DIR = os.path.join(os.path.dirname(__file__), 'assets', 'hangers')
 DEFAULT_HANGER = 'Hanger Model.blend'
 TAG_HANGER = 'IS_CLOSET_HANGER'
 _HANGER_END_OFFSET = inch(6.0)
+# Shortest rod that still carries hangers. A rod in a narrow section
+# draws its end hangers closer in rather than going bare.
+_HANGER_MIN_ROD = inch(4.0)
 
 
 def user_hangers_dir(create=False):
@@ -251,8 +254,9 @@ def reconcile_rod_hangers(rod_obj, rod_length, allow=True):
     """Create/remove/refresh the three display hangers on one rod
     (called from the rod layout every recalc). Hangers parent to the
     rod at 6" in from each end plus the center, hanging in the rod's
-    local frame the way the models were authored. Rods too short for
-    the end offsets - and the None selection - carry no hangers.
+    local frame the way the models were authored. On a rod too short
+    for the 6" offsets the end hangers come in to a quarter of its
+    length; only a stub rod and the None selection carry none.
 
     An opening set to leave its hangers off passes allow=False, which
     also takes off any that are already hanging there.
@@ -270,7 +274,7 @@ def reconcile_rod_hangers(rod_obj, rod_length, allow=True):
     selection = getattr(bpy.context.scene.hb_closets,
                         'closet_hanger_model', DEFAULT_HANGER)
     show = (allow and selection and selection != 'NONE'
-            and rod_length > 2.0 * _HANGER_END_OFFSET + inch(2.0))
+            and rod_length > _HANGER_MIN_ROD)
     model = resolve_hanger_object(selection) if show else None
     if model is None:
         for c in existing:
@@ -288,8 +292,10 @@ def reconcile_rod_hangers(rod_obj, rod_length, allow=True):
         o[TAG_HANGER] = True
         o['MENU_ID'] = 'HOME_BUILDER_MT_closet_hanger_commands'
         existing.append(o)
-    xs = (_HANGER_END_OFFSET, rod_length / 2.0,
-          rod_length - _HANGER_END_OFFSET)
+    end = (_HANGER_END_OFFSET
+           if rod_length > 2.0 * _HANGER_END_OFFSET + inch(2.0)
+           else rod_length / 4.0)
+    xs = (end, rod_length / 2.0, rod_length - end)
     for o, x in zip(existing, xs):
         override = o.get('hb_hanger_model', '')
         m = resolve_hanger_object(override) if override else None
