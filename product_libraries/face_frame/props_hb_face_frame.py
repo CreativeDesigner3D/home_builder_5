@@ -6013,11 +6013,20 @@ class Face_Frame_Door_Style(PropertyGroup):
         if not _mname:
             return None
         try:
-            return door_profiles.member_section(
+            sec = door_profiles.member_section(
                 door_profiles.load_profile('MITERED', _mname),
                 front_thickness)
         except Exception:
             return None
+        # Sized mitered series build the member at the catalog width
+        # (the drawn profile's flat face stretches to reach it).
+        width_in = style_options.mitered_member_width(
+            self.front_series, getattr(self, 'front_shape', None),
+            getattr(self, 'front_panel', None))
+        if sec is not None and width_in:
+            sec = door_profiles.widen_member_section(
+                sec, units.inch(width_in))
+        return sec
 
     def effective_panel_fields(self, front_thickness):
         """(panel_kind, panel_thickness, panel_inset) for this style at

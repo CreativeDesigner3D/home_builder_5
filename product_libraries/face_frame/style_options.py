@@ -5141,6 +5141,7 @@ SERIES_FRAME = {'Beckony': {'stile': 3.5, 'rail': 3.5, 'drw_rail': 3.0},
  'Kelli': {'stile': 2.5, 'rail': 3.0, 'drw_rail': 2.0},
  'Konza': {'stile': 0.75, 'rail': 0.75, 'drw_rail': 0.75},
  'Marketplace': {'stile': 3.0, 'rail': 3.0, 'drw_rail': 2.0},
+ 'Melville': {'stile': 3.0, 'rail': 3.0, 'drw_rail': 3.0},
  'Metro': {'stile': 3.0, 'rail': 3.0, 'drw_rail': 2.0},
  'Shaker': {'stile': 2.5, 'rail': 3.0, 'drw_rail': 2.0},
  'Traditional': {'stile': 2.5,
@@ -5169,7 +5170,26 @@ SERIES_SHAPE_FRAME = {
         '1 1/4': {'stile': 1.25, 'rail': 1.25, 'drw_rail': 1.25},
         '2':     {'stile': 2.0,  'rail': 2.0,  'drw_rail': 2.0},
     },
+    # Drawer faces come in two member sizes; doors have one shape and
+    # take the series width.
+    'Melville': {
+        '3':     {'stile': 3.0,  'rail': 3.0,  'drw_rail': 3.0},
+        '2 1/4': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
+    },
 }
+
+# Mitered series whose member is built at the catalog frame width: the
+# drawn member profile keeps its edge detail and its flat face widens
+# (or narrows) to reach the width frame_for_series gives.
+MITERED_SIZED_SERIES = {'Melville'}
+
+
+def mitered_member_width(series, shape=None, panel=None):
+    """Catalog member width (inches) for a sized mitered series, or
+    None when the member is built at its drawn width."""
+    if series not in MITERED_SIZED_SERIES:
+        return None
+    return frame_for_series(series, shape, panel)['stile']
 
 # Series whose doors never take an automatic mid rail. A tall 5-piece
 # door normally splits with a centered rail, but on these the face is a

@@ -486,6 +486,26 @@ def member_section(profile, thickness):
     return pts
 
 
+def widen_member_section(section, width):
+    """Resize a member_section to ``width`` (meters) by stretching its
+    flat front face: every point inboard of the face's inner end (the
+    crest) moves by the difference, so the outer edge and the profiled
+    inner edge keep their drawn size. Returns the section unchanged
+    when the face is too short to absorb a narrower width."""
+    if not section or width <= 0.0:
+        return section
+    m = max(u for u, v in section)
+    delta = width - m
+    if abs(delta) < 1e-7:
+        return section
+    v_face = min(v for u, v in section)
+    u_crest = max(u for u, v in section if v <= v_face + 1e-5)
+    if u_crest + delta <= 1e-4:
+        return section
+    return [((u + delta) if u > u_crest - 1e-9
+             else u, v) for (u, v) in section]
+
+
 def profile_from_object(ob, res=16):
     """Sample a scene curve object into the same dict load_profile
     returns, so a style's outside_profile / inside_profile pointer can
