@@ -9,12 +9,12 @@ stays import-light (no bpy) so the solver/types can be smoke-reloaded.
 # Library sections: (section label, [(catalog name, button label, desc)]).
 # The library UI draws one collapsible-free header row per section.
 STARTER_SECTIONS = [
-    ("Closets", [
+    ("Closet Starters", [
         ('Base', "Base", "Floor-mounted base closet starter"),
         ('Tall', "Tall", "Floor-mounted full-height closet starter"),
         ('Hanging', "Hanging", "Wall-mounted hanging closet starter"),
     ]),
-    ("L Shelves", [
+    ("Corner Starters", [
         ('L Shelf Base', "Base", "Floor-mounted corner L-shelf unit"),
         ('L Shelf Tall', "Tall", "Floor-mounted full-height corner L-shelf unit"),
         ('L Shelf Upper', "Hanging", "Wall-mounted corner L-shelf unit"),
@@ -23,7 +23,7 @@ STARTER_SECTIONS = [
         ('Corner Filler', "Corner",
          "Closes the corner where two runs meet at a right angle"),
     ]),
-    ("Islands", [
+    ("Island Starters", [
         ('Island', "Single", "Single-sided island with countertop and applied back"),
         ('Island Double', "Double", "Double-sided island with center back"),
     ]),
