@@ -21622,6 +21622,22 @@ class ValanceFaceFrameProduct(FaceFrameCabinet):
                         mod.object = cutter
 
 
+
+# Stock a part takes the first time it becomes beadboard. Parts made
+# before this carry no material key and keep reading as solid wood.
+MISC_BEADBOARD_DEFAULT_MATERIAL = 'MDF'
+
+
+def stamp_misc_panel_type(obj, panel_type):
+    """Set a misc part's panel type; a part turning beadboard for the
+    first time (no stock chosen yet) starts as the default stock."""
+    if (panel_type == 'BEADBOARD'
+            and obj.get('HB_MISC_PANEL_TYPE') != 'BEADBOARD'
+            and 'HB_MISC_BEADBOARD_MATERIAL' not in obj):
+        obj['HB_MISC_BEADBOARD_MATERIAL'] = MISC_BEADBOARD_DEFAULT_MATERIAL
+    obj['HB_MISC_PANEL_TYPE'] = panel_type
+
+
 class MiscPart(CabinetPart):
     """A single freely-resizable face frame part - a lone GeoNodeCutpart
     with NO cabinet cage.

@@ -1224,7 +1224,11 @@ def _on_misc_panel_type_update(self, context):
     obj = _misc_part_for_dialog(self)
     if obj is None:
         return
-    obj['HB_MISC_PANEL_TYPE'] = self.panel_type
+    types_face_frame.stamp_misc_panel_type(obj, self.panel_type)
+    if self.panel_type == 'BEADBOARD':
+        # Show the stock the part just took (no write-back: same value).
+        self.beadboard_material = obj.get('HB_MISC_BEADBOARD_MATERIAL',
+                                          'SOLID')
     part = types_face_frame.MiscPart()
     part.obj = obj
     part.rebuild()

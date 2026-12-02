@@ -493,7 +493,10 @@ def _misc_key(key, default, items, rebuild_when=None):
     from ...operators import prop_proxy
 
     def set(obj, value):
-        obj[key] = str(value)
+        if key == 'HB_MISC_PANEL_TYPE':
+            types_face_frame.stamp_misc_panel_type(obj, str(value))
+        else:
+            obj[key] = str(value)
         if rebuild_when is None or obj.get('HB_MISC_PANEL_TYPE') == rebuild_when:
             part = types_face_frame.MiscPart()
             part.obj = obj
