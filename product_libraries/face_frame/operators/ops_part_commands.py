@@ -4480,8 +4480,34 @@ class hb_face_frame_OT_add_part_cutout(bpy.types.Operator):
         col.prop(self, 'back_face')
 
     def execute(self, context):
-        # Live-applied via the field update callbacks; the cutout already
-        # exists, so OK just commits it.
+        """After the dialog the cutout is already live, so OK just commits
+        it. Run without the dialog (a script or automation calling the
+        operator with its fields set) there is no live cutout yet: build
+        it on the active part, or rewrite the one mod_name names, from
+        the fields as given. A redo after undo rebuilds it the same way."""
+        obj = _cutout_part_for_dialog(self)
+        if obj is None:
+            obj = context.active_object
+            if not _is_cutpart(obj):
+                self.report({'ERROR'}, "Select a part to cut")
+                return {'CANCELLED'}
+        part = GeoNodeCutpart(obj)
+        try:
+            part.get_input('Length')
+        except Exception:
+            self.report({'ERROR'}, "Part has no cutpart geometry to cut")
+            return {'CANCELLED'}
+        target = self.mod_name
+        if not target or obj.modifiers.get(target) is None:
+            name = target or _unique_cutout_name(obj)
+            # Blank the binding while the modifier is made, so no field
+            # update writes into a half-built cutout.
+            self.mod_name = ''
+            cpm = part.add_part_modifier(_CUTOUT_TOKEN, name)
+            target = cpm.mod.name
+        self.source_obj_name = obj.name
+        self.mod_name = target
+        _apply_cutout_live(self)
         return {'FINISHED'}
 
     def cancel(self, context):
