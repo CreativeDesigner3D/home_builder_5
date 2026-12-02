@@ -9,36 +9,9 @@ from ....units import inch
 
 
 def get_default_shelf_quantity(opening_height, opening_depth):
-    """Determine the default number of shelves based on opening height and depth.
-    
-    Args:
-        opening_height: The interior opening height in meters.
-        opening_depth: The interior opening depth in meters.
-        
-    Returns:
-        Integer shelf count.
-    """
-    height_inches = opening_height / inch(1)
-    depth_inches = opening_depth / inch(1)
-    
-    if depth_inches <= 18:
-        if height_inches <= 20:
-            return 1
-        elif height_inches <= 32:
-            return 2
-        elif height_inches <= 44:
-            return 3
-        else:
-            return 4
-    else:
-        if height_inches <= 28:
-            return 1
-        elif height_inches <= 40:
-            return 2
-        elif height_inches <= 52:
-            return 3
-        else:
-            return 4
+    """The catalog number of shelves for an opening this tall and deep
+    (both in meters)."""
+    return solver_frameless.table_shelf_quantity(opening_depth, opening_height)
 
 
 def show_in_selection_mode(context, cabinet_bp):
@@ -460,6 +433,7 @@ def update_shelf_quantities(context, cabinet_obj):
                 opening_depth = interior.get_input('Dim Y')
                 qty = get_default_shelf_quantity(opening_height, opening_depth)
                 obj['Shelf Quantity'] = qty
+                obj[solver_frameless.SHELF_QTY_AUTO_KEY] = True
             except (ValueError, KeyError):
                 pass
 
@@ -471,6 +445,10 @@ class hb_frameless_OT_interior_prompts(bpy.types.Operator):
     bl_options = {'UNDO'}
 
     shelf_quantity: bpy.props.IntProperty(name="Shelf Quantity", min=0, max=10, default=1) # type: ignore
+    shelf_quantity_auto: bpy.props.BoolProperty(
+        name="Auto",
+        description="Count the shelves from the opening's height and depth, so resizing the opening changes the count. Typing a count turns this off",
+        default=False) # type: ignore
     shelf_setback: bpy.props.FloatProperty(name="Shelf Setback", unit='LENGTH', precision=5) # type: ignore
     shelf_clip_gap: bpy.props.FloatProperty(name="Shelf Clip Gap", unit='LENGTH', precision=5) # type: ignore
     hook_count: bpy.props.IntProperty(name="Coat Hooks", min=0, max=12, default=0) # type: ignore
@@ -519,6 +497,8 @@ class hb_frameless_OT_interior_prompts(bpy.types.Operator):
         
         if 'Shelf Quantity' in interior_bp:
             self.shelf_quantity = interior_bp['Shelf Quantity']
+            self.shelf_quantity_auto = bool(
+                interior_bp.get(solver_frameless.SHELF_QTY_AUTO_KEY, False))
         if 'Shelf Setback' in interior_bp:
             self.shelf_setback = interior_bp['Shelf Setback']
         if 'Shelf Clip Gap' in interior_bp:
@@ -552,12 +532,22 @@ class hb_frameless_OT_interior_prompts(bpy.types.Operator):
             obj['Shoe Shelf Angle'] = self.shoe_angle
             obj['Shoe Stop Height'] = self.shoe_stop
         if 'Shelf Quantity' in self.interior.obj:
-            self.interior.obj['Shelf Quantity'] = self.shelf_quantity
+            key = solver_frameless.SHELF_QTY_AUTO_KEY
+            was_auto = bool(obj.get(key, False))
+            if (self.shelf_quantity != int(obj['Shelf Quantity'])
+                    and self.shelf_quantity_auto == was_auto):
+                # A typed count holds when the opening is resized.
+                self.shelf_quantity_auto = False
+            obj[key] = self.shelf_quantity_auto
+            obj['Shelf Quantity'] = self.shelf_quantity
         if 'Shelf Setback' in self.interior.obj:
             self.interior.obj['Shelf Setback'] = self.shelf_setback
         if 'Shelf Clip Gap' in self.interior.obj:
             self.interior.obj['Shelf Clip Gap'] = self.shelf_clip_gap
         hb_utils.run_calc_fix(context, self.interior.obj)
+        if 'Shelf Quantity' in obj and self.shelf_quantity_auto:
+            # Show the count the opening gives.
+            self.shelf_quantity = int(obj['Shelf Quantity'])
         return True
 
     def execute(self, context):
@@ -592,6 +582,7 @@ class hb_frameless_OT_interior_prompts(bpy.types.Operator):
             row = col.row(align=True)
             row.label(text="Shelf Quantity:")
             row.prop(self, 'shelf_quantity', text="")
+            row.prop(self, 'shelf_quantity_auto', toggle=True)
         
         if 'Shelf Setback' in self.interior.obj:
             row = col.row(align=True)

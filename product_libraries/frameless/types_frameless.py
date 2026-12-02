@@ -1104,6 +1104,8 @@ class CabinetShelves(CabinetInterior):
         props = bpy.context.scene.hb_frameless
 
         self.add_property('Shelf Quantity', 'QUANTITY', 1)
+        # The count follows the opening's height until someone types one.
+        self.obj[solver_frameless.SHELF_QTY_AUTO_KEY] = True
         self.add_property('Material Thickness', 'DISTANCE', props.default_carcass_part_thickness)
         # Per side: the shelf is 1/8" narrower than the opening overall.
         self.add_property('Shelf Clip Gap', 'DISTANCE', inch(.0625))

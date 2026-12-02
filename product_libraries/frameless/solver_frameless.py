@@ -2672,6 +2672,43 @@ def solve_cage_tree(cage_obj):
 # Interiors: shelves and interior splitters
 # ---------------------------------------------------------------------------
 
+# On a shelf interior: True while the shelf count follows the opening's
+# height and depth, False once someone has typed a count of their own.
+SHELF_QTY_AUTO_KEY = 'SHELF_QTY_AUTO'
+
+
+def table_shelf_quantity(dim_y, dim_z):
+    """The catalog shelf count for an opening this deep and this tall."""
+    from ..face_frame import solver_face_frame
+    return solver_face_frame.auto_shelf_qty(dim_z, dim_y)
+
+
+def _earlier_default_shelf_quantity(dim_y, dim_z):
+    """The count new shelf interiors were seeded with before the catalog
+    table (never fewer than one shelf)."""
+    h = dim_z / inch(1.0)
+    steps = (20, 32, 44) if dim_y / inch(1.0) <= 18 else (28, 40, 52)
+    return 1 + sum(1 for step in steps if h > step)
+
+
+def shelf_quantity(interior_obj, dim_y, dim_z):
+    """The interior's shelf count. While it follows the opening, the
+    count is re-read from the catalog table, so resizing the opening
+    changes it; a count someone typed holds. An interior from before the
+    setting existed follows the opening when its count is still the one
+    it was seeded with."""
+    qty = int(prompt(interior_obj, 'Shelf Quantity', 1))
+    auto = interior_obj.get(SHELF_QTY_AUTO_KEY)
+    table = table_shelf_quantity(dim_y, dim_z)
+    if auto is None:
+        auto = qty in (table, _earlier_default_shelf_quantity(dim_y, dim_z))
+        interior_obj[SHELF_QTY_AUTO_KEY] = bool(auto)
+    if auto and qty != table:
+        interior_obj['Shelf Quantity'] = table
+        qty = table
+    return qty
+
+
 def _solve_shelves(interior_obj):
     """One shelf part arrayed up the interior at equal spacing."""
     shelf = None
@@ -2687,7 +2724,7 @@ def _solve_shelves(interior_obj):
     mt = board_material_thickness(
         shelf, interior_obj,
         float(prompt(interior_obj, 'Material Thickness', inch(0.75))))
-    qty = int(prompt(interior_obj, 'Shelf Quantity', 1))
+    qty = shelf_quantity(interior_obj, dim_y, dim_z)
     clip_gap = float(prompt(interior_obj, 'Shelf Clip Gap', inch(0.0625)))
     setback = float(prompt(interior_obj, 'Shelf Setback', inch(0.25)))
     blind = blind_reach(interior_obj.parent)
