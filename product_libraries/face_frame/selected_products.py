@@ -513,6 +513,9 @@ MISC_PART_FIELDS = (
     ('enum', 'panel_type', "Type"),
     ('enum', 'beadboard_pattern', "Pattern", {'when': _beadboard}),
     ('enum', 'beadboard_material', "Material", {'when': _beadboard}),
+    ('enum', 'beadboard_supply', "Supplied As",
+     {'when': lambda o: _beadboard(o)
+      and o.id_data.get('HB_MISC_BEADBOARD_MATERIAL') == 'MDF'}),
 )
 
 
@@ -581,6 +584,10 @@ def _register_part_schemas():
             ('STANDARD', "Standard"), ('WIDE', "Wide")), rebuild_when='BEADBOARD'),
         'beadboard_material': _misc_key('HB_MISC_BEADBOARD_MATERIAL', 'SOLID', (
             ('SOLID', "Solid"), ('MDF', "MDF")), rebuild_when='BEADBOARD'),
+        # Supply only (cut to size / whole sheets): nothing to rebuild.
+        'beadboard_supply': _misc_key('HB_MISC_BEADBOARD_SUPPLY', 'CUT', (
+            ('CUT', "Cut to Size"), ('FULL_SHEET', "Full Sheets")),
+            rebuild_when='-'),
     })
     prop_proxy.register(DOOR_PART_SCHEMA, {
         'width': _door_input('Width'),

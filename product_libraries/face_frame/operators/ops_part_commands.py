@@ -1238,6 +1238,7 @@ def _on_misc_beadboard_update(self, context):
         return
     obj['HB_MISC_BEADBOARD_PATTERN'] = self.beadboard_pattern
     obj['HB_MISC_BEADBOARD_MATERIAL'] = self.beadboard_material
+    obj['HB_MISC_BEADBOARD_SUPPLY'] = self.beadboard_supply
     if obj.get('HB_MISC_PANEL_TYPE') == 'BEADBOARD':
         part = types_face_frame.MiscPart()
         part.obj = obj
@@ -1301,6 +1302,16 @@ class hb_face_frame_OT_set_misc_part_dimensions(bpy.types.Operator):
                ('MDF', "MDF", "1-1/2\" standard, 3\" wide")],
         default='SOLID',
         update=_on_misc_beadboard_update)  # type: ignore
+    # How sheet stock is supplied: the panel cut to its drawn size, or
+    # whole 4' x 8' sheets sent for fitting on site. Read downstream; the
+    # model is the same either way.
+    beadboard_supply: EnumProperty(
+        name="Supplied As",
+        items=[('CUT', "Cut to Size", "The panel is cut to its drawn size"),
+               ('FULL_SHEET', "Full Sheets",
+                "Whole 4' x 8' sheets are sent and fit on site")],
+        default='CUT',
+        update=_on_misc_beadboard_update)  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -1319,6 +1330,7 @@ class hb_face_frame_OT_set_misc_part_dimensions(bpy.types.Operator):
         self.panel_type = obj.get('HB_MISC_PANEL_TYPE', 'PANEL')
         self.beadboard_pattern = obj.get('HB_MISC_BEADBOARD_PATTERN', 'STANDARD')
         self.beadboard_material = obj.get('HB_MISC_BEADBOARD_MATERIAL', 'SOLID')
+        self.beadboard_supply = obj.get('HB_MISC_BEADBOARD_SUPPLY', 'CUT')
         self.source_obj_name = obj.name
         return context.window_manager.invoke_props_dialog(self, width=260)
 
@@ -1332,6 +1344,8 @@ class hb_face_frame_OT_set_misc_part_dimensions(bpy.types.Operator):
         if self.panel_type == 'BEADBOARD':
             col.prop(self, 'beadboard_pattern')
             col.prop(self, 'beadboard_material')
+            if self.beadboard_material == 'MDF':
+                col.prop(self, 'beadboard_supply')
 
     def execute(self, context):
         # Live-bound via the prop update callbacks; execute is only hit on
