@@ -105,7 +105,7 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         name="Light Valance", default=False,
         description="A 3/4 in strip of finished stock under the front of the upper; the box is 3/4 in shorter") # type: ignore
     lv_depth: bpy.props.FloatProperty(
-        name="Depth", unit='LENGTH', precision=4, min=0.00635, default=0.0508,
+        name="Depth", unit='LENGTH', precision=4, min=0.00635, default=0.0635,
         description="How far back the light valance runs from the front") # type: ignore
     lv_doors_cover: bpy.props.BoolProperty(
         name="Doors Cover Valance", default=True,

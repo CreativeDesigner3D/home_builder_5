@@ -969,7 +969,7 @@ LV_KEY = 'Light Valance'
 LV_DEPTH_KEY = 'Light Valance Depth'
 LV_DOORS_COVER_KEY = 'Light Valance Doors Cover'
 LV_THICKNESS = inch(0.75)
-LV_DEPTH_DEFAULT = inch(2.0)
+LV_DEPTH_DEFAULT = inch(2.5)
 
 
 def light_valance_thickness(root):
