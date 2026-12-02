@@ -4166,6 +4166,48 @@ def _write_cutout_inputs(obj, mod, state):
     obj.update_tag()
 
 
+def _cutout_visual_flips(obj):
+    """(flip_length, flip_width) for the dialog's offsets on obj.
+
+    A cutout's stored X / Y run from the low end of the part's own length /
+    width axes, so where offset 0 lands depends on how the part is turned:
+    on a stile the width axis runs right to left, so a zero width offset sat
+    on the stile's right edge while a rail's sat on its bottom edge. The
+    dialog measures offsets from the edge seen as left / bottom from the
+    cabinet front instead; an axis is flipped when it runs right-to-left or
+    top-down in the cabinet's frame. Axes running front-to-back, and parts
+    outside a face frame cabinet, keep the stored direction. Only the
+    dialog values convert - stored cutouts never move."""
+    root = types_face_frame.find_cabinet_root(obj)
+    if root is None:
+        return False, False
+    try:
+        rot = (root.matrix_world.inverted() @ obj.matrix_world).to_3x3()
+    except ValueError:
+        return False, False
+
+    def runs_back(v):
+        axis = max(range(3), key=lambda i: abs(v[i]))
+        return axis != 1 and v[axis] < 0.0
+
+    return runs_back(rot.col[0]), runs_back(rot.col[1])
+
+
+def _cutout_flip_axes(op, obj):
+    """(flip_x, flip_y) to apply to op's rectangle: the visual flips, minus
+    any axis the offsets don't place (a centred cut, or the axis an
+    open-edge arch is pinned to by its flat side)."""
+    if op.center or obj is None:
+        return False, False
+    flip_x, flip_y = _cutout_visual_flips(obj)
+    if op.shape == 'ARCH' and op.open_edge:
+        if op.flat_side in ('WIDTH_START', 'WIDTH_END'):
+            flip_y = False
+        else:
+            flip_x = False
+    return flip_x, flip_y
+
+
 def _cutout_part_for_dialog(op):
     """The part a live Add-Cutout dialog is editing (resolved by name each tick;
     None while source_obj_name is unset - see the Misc / Door Part dialogs)."""
@@ -4222,6 +4264,13 @@ def _apply_cutout_live(op):
         x0 = min(max(x0, 0.0), length - cl)
         y0 = min(max(y0, 0.0), width - cw)
         x1, y1 = x0 + cl, y0 + cw
+    # Offsets are measured from the left / bottom edge as seen from the
+    # front; turn them back into the part's own axes.
+    flip_x, flip_y = _cutout_flip_axes(op, obj)
+    if flip_x:
+        x0, x1 = length - x1, length - x0
+    if flip_y:
+        y0, y1 = width - y1, width - y0
     depth = thickness if op.through else min(op.route_depth, thickness)
     cpm = CabinetPartModifier(obj)
     cpm.mod = mod
@@ -4328,9 +4377,13 @@ class hb_face_frame_OT_add_part_cutout(bpy.types.Operator):
                          update=_on_cutout_field_update)  # type: ignore
     offset_length: FloatProperty(name="Offset Along Length", unit='LENGTH',
                                  precision=4, min=0.0, default=0.0,
+                                 description="Distance from the part's left "
+                                 "or bottom end, as seen from the front",
                                  update=_on_cutout_field_update)  # type: ignore
     offset_width: FloatProperty(name="Offset Along Width", unit='LENGTH',
                                 precision=4, min=0.0, default=0.0,
+                                description="Distance from the part's left "
+                                "or bottom edge, as seen from the front",
                                 update=_on_cutout_field_update)  # type: ignore
     through: BoolProperty(name="Through (Full Depth)", default=True,
                           update=_on_cutout_field_update)  # type: ignore
@@ -4367,7 +4420,7 @@ class hb_face_frame_OT_add_part_cutout(bpy.types.Operator):
         self.route_depth = min(units.inch(0.25), thickness)
         self.back_face = False
 
-    def _seed_from_state(self, state, length, width, thickness):
+    def _seed_from_state(self, obj, state, length, width, thickness):
         """Fill the dialog from an existing cutout's stored inputs."""
         cl = max(state['end_x'] - state['x'], 0.0)
         cw = max(state['end_y'] - state['y'], 0.0)
@@ -4399,6 +4452,13 @@ class hb_face_frame_OT_add_part_cutout(bpy.types.Operator):
         self.through = state['depth'] >= thickness - eps
         self.route_depth = min(state['depth'], thickness)
         self.back_face = state['flip_z']
+        # Show the stored corner as offsets from the visual left / bottom
+        # edge, the same way _apply_cutout_live reads them back.
+        flip_x, flip_y = _cutout_flip_axes(self, obj)
+        if flip_x:
+            self.offset_length = max(length - state['end_x'], 0.0)
+        if flip_y:
+            self.offset_width = max(width - state['end_y'], 0.0)
 
     def invoke(self, context, event):
         obj = context.active_object
@@ -4424,7 +4484,7 @@ class hb_face_frame_OT_add_part_cutout(bpy.types.Operator):
                 self.report({'ERROR'}, "This cutout could not be read")
                 return {'CANCELLED'}
             self.restore_state = json.dumps(state)
-            self._seed_from_state(state, length, width, thickness)
+            self._seed_from_state(obj, state, length, width, thickness)
         else:
             self._seed_new(length, width, thickness)
             # Build the live cutout now so it previews as the dialog opens.
