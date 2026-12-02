@@ -135,7 +135,32 @@ def _stile_widths(cab, side):
     return cab.right_stile_width, cab.left_stile_width
 
 
-def _match_cabinet_widths(cab, side):
+def _end_bay_rails(cab_obj, side):
+    """(top, bottom) rail widths of the face frame beside a LEFT / RIGHT
+    applied panel: the end bay's own rail where it has been set apart
+    from the cabinet (unlocked on the bay), else the cabinet's. A bay
+    can carry a deeper top rail than the cabinet default (an oversized
+    upper top rail), and the panel has to line up with that one."""
+    cab = cab_obj.face_frame_cabinet
+    top, bottom = cab.top_rail_width, cab.bottom_rail_width
+    if side not in ('LEFT', 'RIGHT'):
+        return top, bottom
+    bays = sorted(
+        [c for c in cab_obj.children
+         if c.get(types_face_frame.TAG_BAY_CAGE)],
+        key=lambda b: b.face_frame_bay.bay_index)
+    if not bays:
+        return top, bottom
+    bay = (bays[0] if side == 'LEFT' else bays[-1]).face_frame_bay
+    if getattr(bay, 'unlock_top_rail', False) and not cab.unlock_top_rail:
+        top = bay.top_rail_width
+    if (getattr(bay, 'unlock_bottom_rail', False)
+            and not cab.unlock_bottom_rail):
+        bottom = bay.bottom_rail_width
+    return top, bottom
+
+
+def _match_cabinet_widths(cab, side, rails=None):
     """Rails match cabinet face frame; stiles come from _stile_widths
     so the facing stile is reduced by face_frame_thickness like the
     5-piece path. Used for WORKING_FF, FALSE_FF, and PANELED with a
@@ -143,15 +168,16 @@ def _match_cabinet_widths(cab, side):
     toe-kick band for Base/Tall.
     """
     left_stile, right_stile = _stile_widths(cab, side)
+    top, bottom = rails or (cab.top_rail_width, cab.bottom_rail_width)
     return {
-        'top_rail_width':    cab.top_rail_width,
-        'bottom_rail_width': cab.bottom_rail_width + _toe_kick_band(cab, side),
+        'top_rail_width':    top,
+        'bottom_rail_width': bottom + _toe_kick_band(cab, side),
         'left_stile_width':  left_stile,
         'right_stile_width': right_stile,
     }
 
 
-def _match_5_piece_door(cab, door_style, side):
+def _match_5_piece_door(cab, door_style, side, rails=None):
     """5-piece PANELED sizing rule.
 
     Rails: the cabinet's rail is partly covered by door overlay;
@@ -171,9 +197,11 @@ def _match_5_piece_door(cab, door_style, side):
     no FF in front of it and keeps the full door stile width.
     """
     rail = door_style.rail_width
-    top_rail = cab.top_rail_width - cab.default_top_overlay + rail
+    cab_top, cab_bottom = rails or (cab.top_rail_width,
+                                    cab.bottom_rail_width)
+    top_rail = cab_top - cab.default_top_overlay + rail
     bottom_rail = (
-        cab.bottom_rail_width - cab.default_bottom_overlay
+        cab_bottom - cab.default_bottom_overlay
         + rail + _toe_kick_band(cab, side)
     )
     stile = door_style.stile_width
@@ -200,17 +228,18 @@ def resolve_panel_sizing(cab_obj, side, panel_condition):
     cab = cab_obj.face_frame_cabinet
     if not cab.panel_frame_auto:
         return None
+    rails = _end_bay_rails(cab_obj, side)
     if panel_condition in ('WORKING_FF', 'FALSE_FF'):
-        sizes = _match_cabinet_widths(cab, side)
+        sizes = _match_cabinet_widths(cab, side, rails)
     else:
         # PANELED: 5-piece door drives the rail formula for all three
         # sides including BACK. SLAB or missing door style falls back to
         # the match-cabinet path.
         door_style = _resolve_door_style(cab_obj)
         if door_style is None or door_style.door_type != '5_PIECE':
-            sizes = _match_cabinet_widths(cab, side)
+            sizes = _match_cabinet_widths(cab, side, rails)
         else:
-            sizes = _match_5_piece_door(cab, door_style, side)
+            sizes = _match_5_piece_door(cab, door_style, side, rails)
     # The back panel has no cabinet face frame at its ends to align to,
     # so its left/right stiles match the mid stiles - a uniform stile
     # width reads cleanly across the whole back. LEFT/RIGHT panels keep
