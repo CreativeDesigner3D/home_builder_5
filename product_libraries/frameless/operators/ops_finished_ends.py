@@ -565,6 +565,18 @@ FINISHED_BOTTOM_PANELS = [
 ]
 
 
+def cover_bottom(cabinet_obj):
+    """A panel of finished stock went on under ``cabinet_obj``: the
+    bottom it covers goes unfinished, as a side does under an applied
+    end panel."""
+    part = solver_frameless.carcass_parts(cabinet_obj).get('BOTTOM')
+    if part is None:
+        return
+    part['Finish Top'] = False
+    part['Finish Bottom'] = False
+    _paint(cabinet_obj)
+
+
 def takes_finished_bottom(cabinet_obj):
     """A straight upper: the cabinet whose underside is seen."""
     return (cabinet_obj is not None
@@ -729,13 +741,9 @@ class hb_frameless_OT_set_finished_bottom_panel(bpy.types.Operator):
             return {'CANCELLED'}
         for cabinet in cabinets:
             cabinet[solver_frameless.FINISHED_BOTTOM_KEY] = int(self.panel)
-            # Covered by the panel, the bottom itself goes unfinished.
-            part = solver_frameless.carcass_parts(cabinet).get('BOTTOM')
-            if part is not None:
-                part['Finish Top'] = False
-                part['Finish Bottom'] = False
             hb_utils.run_calc_fix(context, cabinet)
-            _paint(cabinet)
+            # Covered by the panel, the bottom itself goes unfinished.
+            cover_bottom(cabinet)
         return {'FINISHED'}
 
 

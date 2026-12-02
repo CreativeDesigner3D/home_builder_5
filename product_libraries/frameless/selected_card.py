@@ -673,8 +673,13 @@ def _finished_bottom():
             return '0'
 
     def set(obj, value):
+        was = int(obj.get(key, 0) or 0)
         if int(value) or key in obj:
             obj[key] = int(value)
+        if int(value) and int(value) != was:
+            # Covered by the panel, the bottom itself goes unfinished.
+            from .operators import ops_finished_ends
+            ops_finished_ends.cover_bottom(obj)
     return prop_proxy.computed(
         get, set, type='ENUM',
         items=[(str(i), label) for i, label in enumerate(FINISHED_BOTTOMS)])

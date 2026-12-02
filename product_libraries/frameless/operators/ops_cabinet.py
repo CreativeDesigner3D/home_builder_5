@@ -290,7 +290,12 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             self.cabinet.obj['Remove Bottom'] = self.remove_bottom
         if self._is_upper() and (self.finished_bottom != '0'
                                  or solver_frameless.FINISHED_BOTTOM_KEY in obj):
+            was = int(obj.get(solver_frameless.FINISHED_BOTTOM_KEY, 0) or 0)
             obj[solver_frameless.FINISHED_BOTTOM_KEY] = int(self.finished_bottom)
+            if int(self.finished_bottom) and int(self.finished_bottom) != was:
+                # Covered by the panel, the bottom itself goes unfinished.
+                from . import ops_finished_ends
+                ops_finished_ends.cover_bottom(obj)
             if (not self.fb_doors_cover
                     or solver_frameless.FB_DOORS_COVER_KEY in obj):
                 obj[solver_frameless.FB_DOORS_COVER_KEY] = self.fb_doors_cover
