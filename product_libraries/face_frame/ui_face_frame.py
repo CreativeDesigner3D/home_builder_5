@@ -1536,6 +1536,28 @@ def draw_opening_finish_options(layout, opening_obj):
             col.prop(op, 'finish_opening_flush_top', text="Flush Top")
 
 
+def _draw_fit_result(col, opening_obj, axis):
+    """One line under a Fit Opening size saying what it does: cuts the
+    stiles / rails, adds fillers, or nothing (already that size). Reads
+    the frame opening size the last recalc stored on the cage."""
+    frame = opening_obj.get('HB_FRAME_OPENING')
+    if not frame or len(frame) != 2:
+        return
+    op = opening_obj.face_frame_opening
+    if axis == 'WIDTH':
+        diff = op.fit_width - frame[0]
+        more = "Cuts the stiles"
+    else:
+        diff = op.fit_height - frame[1]
+        more = "Cuts the rails"
+    if abs(diff) < 1e-4:
+        text = "Matches the frame opening"
+    else:
+        amt = units.unit_to_string(bpy.context.scene.unit_settings, abs(diff))
+        text = (more if diff > 0 else "Adds fillers") + " (" + amt + ")"
+    col.label(text=text, icon='INFO')
+
+
 def draw_opening_properties(layout, opening_obj):
     """All editable properties of a single opening: front type, hinge
     side, and the four per-side overlays. Each overlay row has an
@@ -1720,17 +1742,20 @@ def draw_opening_properties(layout, opening_obj):
                     frow.prop(op, 'left_filler_amount', text="Left Filler")
                     frow.prop(op, 'right_filler_amount', text="Right Filler")
         else:
-            # Fit Opening: widen the clear opening by cutting the stiles
-            # beside it (an appliance opening does this with Notch Stiles).
+            # Fit Opening: size the clear opening to a finished width --
+            # stile cuts when wider, filler stiles when narrower (an
+            # appliance opening has its own fillers / Notch Stiles).
             fcol.prop(op, 'fit_opening_width', text="Fit Opening Width")
             if op.fit_opening_width:
                 fcol.prop(op, 'fit_width', text="Finished Width")
-                fcol.prop(op, 'fit_width_from', text="Widen From")
+                fcol.prop(op, 'fit_width_from', text="Adjust From")
+                _draw_fit_result(fcol, opening_obj, 'WIDTH')
         # Fit Opening, height: any opening, appliances included.
         fcol.prop(op, 'fit_opening_height', text="Fit Opening Height")
         if op.fit_opening_height:
             fcol.prop(op, 'fit_height', text="Finished Height")
-            fcol.prop(op, 'fit_height_from', text="Heighten From")
+            fcol.prop(op, 'fit_height_from', text="Adjust From")
+            _draw_fit_result(fcol, opening_obj, 'HEIGHT')
 
     # Open: swing / motion amount, kept separate from the front-type
     # controls. INSET_PANEL has no motion; NONE has no front to animate.

@@ -12563,49 +12563,52 @@ class Face_Frame_Opening_Props(PropertyGroup):
         default=0.0, unit='LENGTH', precision=4, min=0.0,
         update=_update_cabinet_dim,
     )  # type: ignore
-    # Fit Opening (any non-appliance opening): widen the clear opening to
-    # a finished width by cutting the stiles either side back over the
-    # opening's height - the same stile cuts as an appliance opening's
-    # Notch Stiles fit. The fronts keep their size.
+    # Fit Opening (any non-appliance opening): size the clear opening to
+    # a finished width. Wider than the frame opening cuts the stiles
+    # either side back over the opening's height (the same stile cuts as
+    # an appliance opening's Notch Stiles fit; the fronts keep their
+    # size); narrower adds filler stiles inside the opening and the
+    # fronts and interior shrink to what is left.
     fit_opening_width: BoolProperty(
         name="Fit Opening Width",
-        description="Widen this opening to a finished width by cutting the stiles beside it over the opening's height",
+        description="Size this opening to a finished width: wider cuts the stiles beside it over the opening's height, narrower adds fillers inside it",
         default=False, update=_update_cabinet_dim,
     )  # type: ignore
     fit_width: FloatProperty(
         name="Finished Width",
-        description="Clear width the opening needs; the extra over the frame opening is cut from the stiles",
+        description="Clear width the opening needs; more than the frame opening is cut from the stiles, less is filled with filler stiles",
         default=units.inch(24.0), unit='LENGTH', precision=4, min=0.0,
         update=_update_cabinet_dim,
     )  # type: ignore
     fit_width_from: EnumProperty(
-        name="Widen From",
+        name="Adjust From",
         items=[
-            ('EVEN', "Both Stiles", "Split the extra width evenly between the stiles on either side"),
-            ('LEFT', "Left Stile", "Take all the extra width from the stile on the left"),
-            ('RIGHT', "Right Stile", "Take all the extra width from the stile on the right"),
+            ('EVEN', "Both Sides", "Split the difference evenly between the left and right side"),
+            ('LEFT', "Left Side", "Take all of the difference on the left (stile cut or filler)"),
+            ('RIGHT', "Right Side", "Take all of the difference on the right (stile cut or filler)"),
         ],
         default='EVEN', update=_update_cabinet_dim,
     )  # type: ignore
-    # Fit Opening, height: make the clear opening taller by cutting the
-    # rails above / below it back over the opening's width.
+    # Fit Opening, height: taller than the frame opening cuts the rails
+    # above / below it back over the opening's width; shorter adds filler
+    # rails inside the opening.
     fit_opening_height: BoolProperty(
         name="Fit Opening Height",
-        description="Make this opening taller to a finished height by cutting the rails above and below it over the opening's width",
+        description="Size this opening to a finished height: taller cuts the rails above and below it over the opening's width, shorter adds fillers inside it",
         default=False, update=_update_cabinet_dim,
     )  # type: ignore
     fit_height: FloatProperty(
         name="Finished Height",
-        description="Clear height the opening needs; the extra over the frame opening is cut from the rails",
+        description="Clear height the opening needs; more than the frame opening is cut from the rails, less is filled with filler rails",
         default=units.inch(30.0), unit='LENGTH', precision=4, min=0.0,
         update=_update_cabinet_dim,
     )  # type: ignore
     fit_height_from: EnumProperty(
-        name="Heighten From",
+        name="Adjust From",
         items=[
-            ('EVEN', "Both Rails", "Split the extra height evenly between the rails above and below"),
-            ('TOP', "Top Rail", "Take all the extra height from the rail above"),
-            ('BOTTOM', "Bottom Rail", "Take all the extra height from the rail below"),
+            ('EVEN', "Top and Bottom", "Split the difference evenly between the top and bottom"),
+            ('TOP', "Top", "Take all of the difference at the top (rail cut or filler)"),
+            ('BOTTOM', "Bottom", "Take all of the difference at the bottom (rail cut or filler)"),
         ],
         default='EVEN', update=_update_cabinet_dim,
     )  # type: ignore

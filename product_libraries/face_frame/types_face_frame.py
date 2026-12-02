@@ -14639,6 +14639,13 @@ class FaceFrameCabinet(GeoNodeCage):
             op.set_input('Mirror Y', False)
             # Clear height between the rails (Dim Z includes the reveals).
             # The cabinet style's alternate drawer style reads it.
+            # Fit Opening fillers (a finished size under the frame
+            # opening) take their share off the clear opening first, so
+            # the fronts, interior and appliance size to what is left.
+            cage['HB_FRAME_OPENING'] = (
+                rect['cage_dim_x'] - rect['reveal_left'] - rect['reveal_right'],
+                rect['cage_dim_z'] - rect['reveal_top'] - rect['reveal_bottom'])
+            rect = solver.fitted_opening_rect(rect, cage.face_frame_opening)
             cage['HB_OPENING_CLEAR_H'] = (rect['cage_dim_z']
                                           - rect['reveal_top']
                                           - rect['reveal_bottom'])
@@ -15122,6 +15129,66 @@ class FaceFrameCabinet(GeoNodeCage):
                 filler.set_input('Length', clear_h)
                 filler.set_input('Width', fw)
                 filler.set_input('Thickness', fft)
+
+        # Fit Opening fillers: a finished width / height under the frame
+        # opening is made up with filler stiles (sides) and filler rails
+        # (top / bottom) inside the opening; the rect handed in already
+        # has them taken off its reveals (solver.fitted_opening_rect).
+        # The stiles run the full frame-opening height, the rails fit
+        # between them. Same role as the appliance fillers, so they wipe
+        # and rebuild with the fronts.
+        fit = rect.get('fit_fillers')
+        if fit:
+            self._build_fit_fillers(opening_obj, rect, fit,
+                                    cab_props.face_frame_thickness)
+
+    def _build_fit_fillers(self, opening_obj, rect, fit, fft):
+        """Filler stiles / rails for an opening's Fit Opening finished size
+        (see _update_fronts_in_opening). ``fit`` is (left, right, bottom,
+        top); ``rect`` is the fitted rect whose reveals include them."""
+        left, right, bottom, top = fit
+        # Frame opening edges, before the fillers came off.
+        x_lo = rect['reveal_left'] - left
+        x_hi = rect['cage_dim_x'] - rect['reveal_right'] + right
+        z_lo = rect['reveal_bottom'] - bottom
+        z_hi = rect['cage_dim_z'] - rect['reveal_top'] + top
+        specs = []
+        if left > 0.0:
+            specs.append(('Left Opening Filler', 'V', x_lo, z_lo,
+                          z_hi - z_lo, left))
+        if right > 0.0:
+            specs.append(('Right Opening Filler', 'V', x_hi - right, z_lo,
+                          z_hi - z_lo, right))
+        inner_w = (x_hi - right) - (x_lo + left)
+        if bottom > 0.0:
+            specs.append(('Bottom Opening Filler', 'H', x_lo + left, z_lo,
+                          inner_w, bottom))
+        if top > 0.0:
+            specs.append(('Top Opening Filler', 'H', x_lo + left,
+                          z_hi - top, inner_w, top))
+        for fname, orient, x0, z0, length, width in specs:
+            if length <= 0.0 or width <= 0.0:
+                continue
+            filler = CabinetPart()
+            filler.create(fname)
+            filler.obj.parent = opening_obj
+            filler.obj['hb_part_role'] = PART_ROLE_APPLIANCE_FILLER
+            filler.obj['CABINET_PART'] = True
+            filler.obj['MENU_ID'] = 'HOME_BUILDER_MT_face_frame_part_commands'
+            if orient == 'V':
+                # Like the appliance filler: Length up, Width across.
+                filler.obj.rotation_euler.y = math.radians(-90)
+                filler.obj.rotation_euler.z = math.radians(90)
+                filler.set_input('Mirror Y', True)
+                filler.set_input('Mirror Z', False)
+            else:
+                # Like a rail: Length across, Width up.
+                filler.obj.rotation_euler.x = math.radians(90)
+                filler.set_input('Mirror Z', False)
+            filler.obj.location = (x0, 0.0, z0)
+            filler.set_input('Length', length)
+            filler.set_input('Width', width)
+            filler.set_input('Thickness', fft)
 
     def _build_drawer_look_fronts(self, front, leaf, op_props):
         """Lay N applied drawer fronts on a DOOR leaf so it reads exactly

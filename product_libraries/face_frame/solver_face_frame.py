@@ -5300,6 +5300,10 @@ def opening_ff_sizes(cabinet_obj):
             name = leaf.get('obj_name')
             if not name:
                 continue
+            # Fit Opening fillers narrow the opening a front passes through.
+            cage = bpy.data.objects.get(name)
+            if cage is not None and hasattr(cage, 'face_frame_opening'):
+                leaf = fitted_opening_rect(leaf, cage.face_frame_opening)
             sizes[name] = (
                 leaf['cage_dim_x'] - leaf['reveal_left'] - leaf['reveal_right'],
                 leaf['cage_dim_z'] - leaf['reveal_top'] - leaf['reveal_bottom'],
@@ -6218,6 +6222,66 @@ def opening_rail_cut_depths(rect, opening_props):
     if side == 'TOP':
         return (0.0, extra)
     return (extra / 2.0, extra / 2.0)
+
+
+def _split_difference(amount, side, low, high):
+    """(low_part, high_part) of ``amount`` for a Fit Opening side choice:
+    all low, all high, or split evenly."""
+    if side == low:
+        return (amount, 0.0)
+    if side == high:
+        return (0.0, amount)
+    return (amount / 2.0, amount / 2.0)
+
+
+def opening_fit_fillers(rect, opening_props):
+    """(left, right, bottom, top) filler sizes Fit Opening adds inside an
+    opening whose finished width / height is LESS than the clear frame
+    opening -- the narrowing half of the tool (more than the opening
+    cuts the stiles / rails instead, see opening_stile_cut_depths /
+    opening_rail_cut_depths). Width applies to non-appliance openings
+    (an appliance opening has its own fillers), height to any opening.
+    All zero when off or when the finished size is not smaller."""
+    left = right = bottom = top = 0.0
+    if (getattr(opening_props, 'front_type', '') != 'APPLIANCE'
+            and getattr(opening_props, 'fit_opening_width', False)):
+        clear = (rect['cage_dim_x'] - rect['reveal_left']
+                 - rect['reveal_right'])
+        short = max(0.0, clear - max(0.0, opening_props.fit_width))
+        if clear > 0.0 and short > 1e-6:
+            short = min(short, clear)
+            left, right = _split_difference(
+                short, getattr(opening_props, 'fit_width_from', 'EVEN'),
+                'LEFT', 'RIGHT')
+    if getattr(opening_props, 'fit_opening_height', False):
+        clear = (rect['cage_dim_z'] - rect['reveal_bottom']
+                 - rect['reveal_top'])
+        short = max(0.0, clear - max(0.0, opening_props.fit_height))
+        if clear > 0.0 and short > 1e-6:
+            short = min(short, clear)
+            bottom, top = _split_difference(
+                short, getattr(opening_props, 'fit_height_from', 'EVEN'),
+                'BOTTOM', 'TOP')
+    return (left, right, bottom, top)
+
+
+def fitted_opening_rect(rect, opening_props):
+    """A copy of an opening's leaf rect with Fit Opening fillers taken off
+    its clear opening (reveals grown by the filler sizes), so the fronts
+    and interior size to what is left. The filler sizes ride along as
+    'fit_fillers' (left, right, bottom, top). Returns ``rect`` itself
+    when the opening adds no fillers."""
+    fillers = opening_fit_fillers(rect, opening_props)
+    if not any(f > 0.0 for f in fillers):
+        return rect
+    left, right, bottom, top = fillers
+    out = dict(rect)
+    out['reveal_left'] = rect['reveal_left'] + left
+    out['reveal_right'] = rect['reveal_right'] + right
+    out['reveal_bottom'] = rect['reveal_bottom'] + bottom
+    out['reveal_top'] = rect['reveal_top'] + top
+    out['fit_fillers'] = fillers
+    return out
 
 
 def appliance_notch_depths(rect, opening_props):
