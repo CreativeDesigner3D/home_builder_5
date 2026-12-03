@@ -18,7 +18,8 @@ The rules for the cabinet box are the shop's:
   unfinished one like the top (or bottom) it meets - the cabinet
   banding where that is finished, the interior's where it is not;
 - backs: none;
-- adjustable shelves: the front only.
+- adjustable shelves: the front only;
+- roll-out and pull-out spacers: none (hidden behind the slides).
 
 The rest band like the closet part they stand in for: a fixed shelf,
 division or drawer-bank splitter like a closet fixed shelf / division
@@ -72,6 +73,10 @@ BAND_EDGES = {
     # shows none.
     'CROWN_FRONT': ('L1',),
     'CROWN_CLEAT': (),
+    # Roll-out and pull-out spacers are the hidden ladders the slides
+    # mount to: no edge of them shows.
+    'ROLLOUT_SPACER': (),
+    'PULLOUT_SPACER': (),
     'TOE_KICK': (),
     'LEFT_TOE_KICK': (),
     'RIGHT_TOE_KICK': (),
