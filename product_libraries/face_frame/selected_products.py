@@ -555,6 +555,35 @@ def _door_box(key, kind, default):
                                precision=4)
 
 
+def _door_pull_location():
+    from ...operators import prop_proxy
+
+    def set(obj, value):
+        obj['DOOR_PART_PULL_LOCATION'] = str(value)
+        types_face_frame.position_door_part_pull(obj)
+    return prop_proxy.computed(
+        lambda o: str(o.get('DOOR_PART_PULL_LOCATION', 'AUTO')), set,
+        type='ENUM', items=(
+            ('AUTO', "Auto"), ('TOP', "Top"), ('MIDDLE', "Middle"),
+            ('BOTTOM', "Bottom"), ('TALL', "Tall Reach")))
+
+
+def _door_pull_offset():
+    from ...operators import prop_proxy
+
+    def set(obj, value):
+        obj['DOOR_PART_PULL_OFFSET'] = float(value)
+        types_face_frame.position_door_part_pull(obj)
+    return prop_proxy.computed(types_face_frame.door_part_pull_offset, set,
+                               unit='LENGTH', precision=4, hard_min=0.0)
+
+
+def _door_pull_shown(owner):
+    obj = owner.id_data
+    return (obj.get('DOOR_PART_SHOW_PULL', True)
+            and obj.get('DOOR_PART_FRONT_KIND', 'DOOR') != 'DRAWER')
+
+
 def _drawer_front(owner):
     return owner.id_data.get('DOOR_PART_FRONT_KIND') == 'DRAWER'
 
@@ -571,6 +600,10 @@ DOOR_PART_FIELDS = (
     ('bool', 'drawer_box', "Drawer Box", {'when': _drawer_front}),
     ('distance', 'box_depth', "Box Depth",
      {'when': lambda o: _drawer_front(o) and o.drawer_box}),
+    ('enum', 'pull_location', "Pull Location", {'when': _door_pull_shown}),
+    ('distance', 'pull_offset', "Pull Offset",
+     {'when': lambda o: _door_pull_shown(o)
+      and o.id_data.get('DOOR_PART_PULL_LOCATION', 'AUTO') != 'MIDDLE'}),
 )
 
 
@@ -599,6 +632,8 @@ def _register_part_schemas():
         'drawer_box': _door_box('DOOR_PART_DRAWER_BOX', 'BOOLEAN', False),
         'box_depth': _door_box('DOOR_PART_BOX_DEPTH', 'FLOAT',
                                types_face_frame.DOOR_PART_BOX_DEPTH),
+        'pull_location': _door_pull_location(),
+        'pull_offset': _door_pull_offset(),
     })
 
 

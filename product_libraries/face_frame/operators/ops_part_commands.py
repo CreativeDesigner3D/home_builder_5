@@ -5019,8 +5019,12 @@ class hb_face_frame_OT_set_pull_location(bpy.types.Operator):
         # section is written once.
         sections = {}
         skipped = 0
+        door_parts = []
         for obj in context.selected_objects:
             if obj.get('hb_part_role') not in ('DOOR', 'PULLOUT_FRONT'):
+                continue
+            if obj.get('IS_FACE_FRAME_DOOR_PART'):
+                door_parts.append(obj)
                 continue
             opening = ops_cabinet._find_owning_opening(obj)
             if opening is not None:
@@ -5035,7 +5039,10 @@ class hb_face_frame_OT_set_pull_location(bpy.types.Operator):
         # Appliance panel doors keep theirs on the panel run's face.
         panels = appliance_panels.set_front_pull_location(
             context.selected_objects, self.location)
-        if not openings and not sections and not panels:
+        for obj in door_parts:
+            obj['DOOR_PART_PULL_LOCATION'] = self.location
+            types_face_frame.position_door_part_pull(obj)
+        if not openings and not sections and not panels and not door_parts:
             self.report({'WARNING'}, "No doors selected")
             return {'CANCELLED'}
         with types_face_frame.suspend_recalc():
@@ -5048,6 +5055,11 @@ class hb_face_frame_OT_set_pull_location(bpy.types.Operator):
                      if i == self.location)
         count = len(openings) + len(sections)
         msg = f"{count} opening(s): pulls at {label.lower()}"
+        if door_parts:
+            parts = f"{len(door_parts)} door part(s)"
+            if count:
+                parts = f"{count} opening(s) and {parts}"
+            msg = f"{parts}: pulls at {label.lower()}"
         if panels:
             msg = (f"{count} opening(s) and {panels} appliance panel(s): "
                    f"pulls at {label.lower()}")

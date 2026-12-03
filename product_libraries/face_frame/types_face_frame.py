@@ -22077,6 +22077,39 @@ def position_door_part_box(door_obj):
     return box.obj
 
 
+DOOR_PART_PULL_LOCATIONS = ('AUTO', 'TOP', 'MIDDLE', 'BOTTOM', 'TALL')
+
+
+def door_part_pull_offset(door_obj):
+    """The vertical offset a Door Part's pull uses: its own, else the
+    scene's for its location (from the bottom for BOTTOM / TALL, from
+    the top otherwise)."""
+    value = door_obj.get('DOOR_PART_PULL_OFFSET')
+    if value is not None:
+        return float(value)
+    scene_props = bpy.context.scene.hb_face_frame
+    loc = door_obj.get('DOOR_PART_PULL_LOCATION', 'AUTO')
+    if loc == 'BOTTOM':
+        return scene_props.pull_vertical_location_upper
+    if loc == 'TALL':
+        return scene_props.pull_vertical_location_tall
+    return scene_props.pull_vertical_location_base
+
+
+def door_part_pull_height(door_obj, length, half):
+    """Pull centre along a Door Part's height (its 'Length')."""
+    loc = door_obj.get('DOOR_PART_PULL_LOCATION', 'AUTO')
+    off = door_part_pull_offset(door_obj)
+    if loc == 'MIDDLE':
+        return length / 2.0
+    if loc == 'BOTTOM':
+        return off + half
+    if loc == 'TALL':
+        top = length - bpy.context.scene.hb_face_frame.pull_vertical_location_base - half
+        return min(off + half, top)
+    return length - off - half
+
+
 def position_door_part_pull(door_obj):
     """Create or reposition a scene-settings door pull on a Door Part.
 
@@ -22127,9 +22160,11 @@ def position_door_part_pull(door_obj):
         y = -width / 2.0
         rot = (math.radians(-90.0), 0.0, math.radians(90.0))
     else:
-        # Door convention: vertical bar near the top, on the edge opposite
-        # the hinge (DOOR_PART_PULL_SIDE).
-        x = length - scene_props.pull_vertical_location_base - half
+        # Door convention: vertical bar on the edge opposite the hinge
+        # (DOOR_PART_PULL_SIDE), near the top unless the part pins its own
+        # location (DOOR_PART_PULL_LOCATION, same choices as an opening's
+        # pull location; DOOR_PART_PULL_OFFSET overrides the scene offset).
+        x = door_part_pull_height(door_obj, length, half)
         if door_obj.get('DOOR_PART_PULL_SIDE', 'LEFT') == 'RIGHT':
             y = -scene_props.pull_horizontal_offset
         else:

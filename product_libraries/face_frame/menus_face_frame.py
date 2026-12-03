@@ -1271,6 +1271,10 @@ class HOME_BUILDER_MT_face_frame_door_part_commands(bpy.types.Menu):
         row.enabled = show_pull and not is_drawer
         row.operator("hb_face_frame.switch_door_part_pull_side",
                      text="Switch Pull Side", icon='ARROW_LEFTRIGHT')
+        row = layout.row()
+        row.enabled = show_pull and not is_drawer
+        row.operator_menu_enum("hb_face_frame.set_pull_location", "location",
+                               text="Pull Location", icon='TRIA_UP_BAR')
         layout.separator()
         layout.operator("hb_face_frame.duplicate_bare_part",
                         text="Duplicate", icon='DUPLICATE')
