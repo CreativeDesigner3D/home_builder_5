@@ -948,11 +948,32 @@ MATERIAL_THICKNESS_KEY = 'hb_default_thickness'
 KICK_BOARD_THICKNESS_KEY = 'Toe Kick Board Thickness'
 
 
+# An add-on that owns the shop's material library registers a function
+# here, material name -> its default thickness (scene length units) or
+# None (set_material_thickness_provider). It is asked first, and by name,
+# so a material not loaded into the file yet has its thickness too.
+_material_thickness_provider = None
+
+
+def set_material_thickness_provider(fn):
+    """Register (or clear, with None) the function that gives a
+    material's default thickness."""
+    global _material_thickness_provider
+    _material_thickness_provider = fn
+
+
 def material_default_thickness(name):
     """The library thickness of the material `name`, or None when the
     library gives it none."""
     if not name:
         return None
+    if _material_thickness_provider is not None:
+        try:
+            value = float(_material_thickness_provider(name) or 0.0)
+        except Exception:
+            value = 0.0
+        if value > 0.0:
+            return value
     mat = bpy.data.materials.get(name)
     if mat is not None:
         try:
