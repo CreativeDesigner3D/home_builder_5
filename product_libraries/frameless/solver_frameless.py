@@ -2551,6 +2551,10 @@ def _solve_splitter(splitter_obj, vertical):
                 sink_split = _sink_split_board(splitter_obj, opening)
                 set_part(board, (0.0, 0.0, top - size - bt), length=dim_x,
                          width=width, thickness=bt, visible=not sink_split)
+                # A stacked split's board is a fixed shelf (or a
+                # stretcher under a drawer): it wears the fixed colour.
+                from . import finish_cues
+                finish_cues.mark_fixed(board)
                 if sink_split and not sub_front_fitted:
                     sub_front_fitted = _fit_sink_sub_front(
                         splitter_obj, opening, top - size - bt)

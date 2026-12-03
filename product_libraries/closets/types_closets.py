@@ -9692,20 +9692,32 @@ def part_marker_color(obj):
 
     A shelf that is fixed rather than on clips is marked the way the
     prior library marked its lock shelves. A panel that finishes an end
-    is marked the same, so the two things worth knowing about a run at
-    a glance - what is holding it square and where it is finished -
-    both read off the viewport rather than out of a prompt.
+    takes the finished colour, so the two things worth knowing about a
+    run at a glance - what is holding it square and where it is
+    finished - both read off the viewport rather than out of a prompt.
     """
     role = obj.get('hb_part_role')
-    if role in LOCK_SHELF_ROLES or (role == PART_ROLE_PANEL
-                                    and obj.get('hb_finished_end')):
+    if role in LOCK_SHELF_ROLES:
         return lock_shelf_color(obj)
+    if role == PART_ROLE_PANEL and obj.get('hb_finished_end'):
+        return finished_part_color(obj)
     return None
 
 
 def lock_shelf_color(obj=None):
     """The room's lock-shelf marking colour (reference Lock Shelf Color), or
-    the library default where there are no closet settings. Read from
+    the library default where there are no closet settings."""
+    return _room_color(obj, 'lock_shelf_color', const.LOCK_SHELF_COLOR)
+
+
+def finished_part_color(obj=None):
+    """The room's marking colour for finished ends."""
+    return _room_color(obj, 'finished_part_color',
+                       const.FINISHED_PART_COLOR)
+
+
+def _room_color(obj, attr, default):
+    """A marking colour from the room's closet settings. Read from
     the scene the part stands in - each room is a scene with settings
     of its own - and from the current scene for anything not yet in
     one (a placement preview)."""
@@ -9718,9 +9730,9 @@ def lock_shelf_color(obj=None):
             scene = None
     try:
         scene = scene or bpy.context.scene
-        return tuple(scene.hb_closets.lock_shelf_color)
+        return tuple(getattr(scene.hb_closets, attr))
     except Exception:
-        return const.LOCK_SHELF_COLOR
+        return default
 
 
 def mark_parts(root):
@@ -9729,14 +9741,18 @@ def mark_parts(root):
     without waiting for anything else to happen."""
     # One room, one colour: read it off the run's scene once rather
     # than per part.
-    marked = lock_shelf_color(root)
+    fixed = lock_shelf_color(root)
+    finished = finished_part_color(root)
     for obj in root.children_recursive:
-        if obj.get('hb_part_role') not in _MARKABLE_ROLES:
-            continue
         role = obj.get('hb_part_role')
-        is_marked = role in LOCK_SHELF_ROLES or (
-            role == PART_ROLE_PANEL and obj.get('hb_finished_end'))
-        obj.color = marked if is_marked else const.PLAIN_PART_COLOR
+        if role not in _MARKABLE_ROLES:
+            continue
+        if role in LOCK_SHELF_ROLES:
+            obj.color = fixed
+        elif role == PART_ROLE_PANEL and obj.get('hb_finished_end'):
+            obj.color = finished
+        else:
+            obj.color = const.PLAIN_PART_COLOR
 
 
 # The library-built parts whose options live in one of the closet

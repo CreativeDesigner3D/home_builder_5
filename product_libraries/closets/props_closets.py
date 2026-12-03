@@ -267,6 +267,12 @@ def _update_lock_shelf_color(self, context):
     for obj in scene.objects:
         if obj.get(types_closets.TAG_STARTER_CAGE):
             types_closets.mark_parts(obj)
+    # Frameless cabinets in the room wear the same two colours.
+    try:
+        from ..frameless import finish_cues
+        finish_cues.mark_scene(scene)
+    except Exception:
+        pass
 
 
 def _thickness_lock_update(attr):
@@ -2528,15 +2534,22 @@ class Closets_Scene_Props(PropertyGroup):
     show_toe_kick_sizes: BoolProperty(
         name="Show Toe Kick Sizes", default=False)  # type: ignore
 
-    # The marking on fixed shelves and finished ends (reference Lock Shelf
-    # Color). The default stays the library's stronger orange rather
-    # than the reference's peach (see const.LOCK_SHELF_COLOR).
+    # The marking on fixed shelves (reference Lock Shelf Color) and,
+    # in its own colour, on finished ends (see const.LOCK_SHELF_COLOR).
+    # Frameless cabinets in the room read the same two.
     lock_shelf_color: FloatVectorProperty(
         name="Fixed Shelf Color",
         description="Viewport colour marking fixed shelves and "
-                    "finished end partitions",
+                    "stretchers",
         subtype='COLOR_GAMMA', size=4, min=0.0, max=1.0,
         default=const.LOCK_SHELF_COLOR,
+        update=_update_lock_shelf_color)  # type: ignore
+    finished_part_color: FloatVectorProperty(
+        name="Finished Part Color",
+        description="Viewport colour marking finished ends and other "
+                    "finished parts",
+        subtype='COLOR_GAMMA', size=4, min=0.0, max=1.0,
+        default=const.FINISHED_PART_COLOR,
         update=_update_lock_shelf_color)  # type: ignore
 
     # ---- Options tab section toggles ----
@@ -2638,6 +2651,8 @@ class Closets_Scene_Props(PropertyGroup):
             sub.prop(self, 'shelf_clip_gap', text="Clip Gap")
             sub.prop(self, 'shelf_setback', text="Setback")
             box.prop(self, 'lock_shelf_color', text="Fixed Shelf Color")
+            box.prop(self, 'finished_part_color',
+                     text="Finished Part Color")
 
         box = layout.box()
         row = box.row()
