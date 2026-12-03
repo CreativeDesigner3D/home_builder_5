@@ -402,16 +402,56 @@ def load_material(name, blend=None):
     if not name or name == 'NONE':
         return None
     mat = bpy.data.materials.get(name)
-    if mat is not None:
-        return mat
-    try:
-        with bpy.data.libraries.load(blend or MATERIALS_BLEND) as (src,
-                                                                   dst):
-            if name in src.materials:
-                dst.materials = [name]
-    except Exception:
-        return None
-    return bpy.data.materials.get(name)
+    if mat is None:
+        try:
+            with bpy.data.libraries.load(blend or MATERIALS_BLEND) as (src,
+                                                                       dst):
+                if name in src.materials:
+                    dst.materials = [name]
+        except Exception:
+            return None
+        mat = bpy.data.materials.get(name)
+    if mat is not None and blend == COUNTERTOPS_BLEND:
+        box_project_images(mat)
+    return mat
+
+
+# Blend width where box projection meets at a top's edges: enough to hide
+# the seam on the 1-1/4" front edge without smearing the top face.
+BOX_PROJECTION_BLEND = 0.2
+
+
+def box_project_images(mat):
+    """Countertop materials map their image from object coordinates with
+    a flat (top-down) projection, which suits the top face but smears one
+    row of pixels up every vertical face - the splash, the front edge and
+    the ends show stripes. Box projection reads each face from its own
+    side; the top face samples exactly as before. Image nodes fed by a UV
+    map are left alone. Safe to call again."""
+    if mat is None or not mat.use_nodes or mat.node_tree is None:
+        return
+    for node in mat.node_tree.nodes:
+        if node.type != 'TEX_IMAGE' or node.projection != 'FLAT':
+            continue
+        if _fed_by_uv(node):
+            continue
+        node.projection = 'BOX'
+        node.projection_blend = BOX_PROJECTION_BLEND
+
+
+def _fed_by_uv(node, depth=0):
+    """True when the node's vector traces back to a UV map (or to the
+    texture coordinate node's UV output)."""
+    sock = node.inputs.get('Vector')
+    if sock is None or not sock.links or depth > 4:
+        return False
+    link = sock.links[0]
+    src = link.from_node
+    if src.type == 'UVMAP':
+        return True
+    if src.type == 'TEX_COORD':
+        return link.from_socket.name == 'UV'
+    return _fed_by_uv(src, depth + 1)
 
 
 def load_negative_material():
