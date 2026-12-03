@@ -1917,6 +1917,57 @@ def _interior_page(context, out, part_obj, opening_obj, bay_obj):
     _footer(out, None)
 
 
+def _box_size_picks(context, drawers):
+    """Box Height / Box Depth picks from the room's drawer box system's
+    standard sizes; Auto is the size picked for the opening."""
+    from ..closets import drawer_boxes_closets as boxes
+    from . import solver_frameless
+    from .operators import ops_front
+    system = solver_frameless._drawer_box_system()
+    heights, depths = boxes.standard_sizes(system)
+    names = [d.name for d in drawers]
+    fronts = ops_front.drawer_box_fronts(names)
+    if not fronts or not heights:
+        return []
+    joined = "\n".join(names)
+    out = []
+    for kind, title, key, sizes, is_h in (
+            ('HEIGHT', "Box Height", solver_frameless.BOX_HEIGHT_KEY,
+             heights, True),
+            ('DEPTH', "Box Depth", solver_frameless.BOX_DEPTH_KEY,
+             depths, False)):
+        picked = {round(float(f.get(key, 0.0) or 0.0), 5) for f in fronts}
+        if len(picked) > 1:
+            current = "Mixed"
+        else:
+            value = next(iter(picked))
+            match = next((v for v in sizes if abs(v - value) < 1e-4), None)
+            current = ("Auto" if match is None
+                       else boxes.size_label(system, match, is_h))
+            if match is None and len(fronts) == 1:
+                tag = next((c.get('hb_drawer_box_size', '')
+                            for c in fronts[0].children
+                            if c.get('IS_DRAWER_BOX')), '')
+                part = (tag.split() + ['', ''])[0 if is_h else 1]
+                if part and system != 'WOOD':
+                    current = "Auto (%s)" % part
+
+        def entries(_context, kind=kind, sizes=sizes, is_h=is_h):
+            rows = [("Auto", 'hb_frameless.set_drawer_box_size',
+                     {'kind': kind, 'value': 0.0, 'opening_names': joined})]
+            rows += [(boxes.size_label(system, v, is_h),
+                      'hb_frameless.set_drawer_box_size',
+                      {'kind': kind, 'value': v, 'opening_names': joined})
+                     for v in sizes]
+            return rows
+        out.append(('pick', ("%s: %s" % (title, current), entries)))
+    warnings = {c.get('hb_box_warning') for f in fronts for c in f.children
+                if c.get('IS_DRAWER_BOX') and c.get('hb_box_warning')}
+    for warning in sorted(warnings):
+        out.append(('label', warning))
+    return out
+
+
 def _drawer_page(context, out, part_obj, drawers):
     """The drawer's size, box construction and slides, its commands and
     what is in it -- the face frame Drawer page, on frameless drawers."""
@@ -1938,6 +1989,7 @@ def _drawer_page(context, out, part_obj, drawers):
         out.append(accessory_place._option_pick(
             'SLIDES', "Slides", options, ops_cabinet.drawer_slides_label,
             drawers))
+    out.extend(_box_size_picks(context, drawers))
     if one:
         out.append(('gap', None))
         out.append(('actions', (

@@ -3041,6 +3041,39 @@ def _style_drawer_box(box_obj, system):
             pass
 
 
+# A height / depth picked for one drawer's box (meters, on the drawer
+# front). Absent or 0 = the size the system picks for the opening.
+BOX_HEIGHT_KEY = 'hb_box_height'
+BOX_DEPTH_KEY = 'hb_box_depth'
+
+
+def _picked_box_size(front_obj, system, box_h, box_d, tag, clear_h, depth):
+    """The box size with this drawer's own height / depth picks applied:
+    (box_h, box_d, tag, warning). A pick that is not one of the system's
+    standard sizes is ignored; one that is bigger than the opening or the
+    cabinet is built as picked and says so in the warning."""
+    from ..closets import drawer_boxes_closets as boxes
+    heights, depths = boxes.standard_sizes(system)
+    pick_h = float(front_obj.get(BOX_HEIGHT_KEY, 0.0) or 0.0)
+    pick_d = float(front_obj.get(BOX_DEPTH_KEY, 0.0) or 0.0)
+    near = inch(0.01)
+    pick_h = next((v for v in heights if abs(v - pick_h) < near), None)
+    pick_d = next((v for v in depths if abs(v - pick_d) < near), None)
+    if pick_h is None and pick_d is None:
+        return box_h, box_d, tag, ''
+    box_h = pick_h if pick_h is not None else box_h
+    box_d = pick_d if pick_d is not None else box_d
+    if system != 'WOOD':
+        tag = "%s %s" % (boxes.size_label(system, box_h, True),
+                         boxes.size_label(system, box_d, False))
+    warning = ''
+    if pick_h is not None and box_h > clear_h + inch(0.001):
+        warning = "Drawer Box Too Tall for the Opening"
+    elif pick_d is not None and box_d > depth + inch(0.001):
+        warning = "Drawer Box Too Deep for the Cabinet"
+    return box_h, box_d, tag, warning
+
+
 def _solve_drawer_box(front_obj, box_obj, insert_obj, length, width,
                       overlays, hidden):
     clear_drivers(box_obj)
@@ -3082,6 +3115,8 @@ def _solve_drawer_box(front_obj, box_obj, insert_obj, length, width,
         sized = boxes.size_box(system, clear_h, depth, wood_h, wood_d)
         if sized is not None:
             box_h, box_d, tag = sized
+            box_h, box_d, tag, picked_warning = _picked_box_size(
+                front_obj, system, box_h, box_d, tag, clear_h, depth)
             gap = boxes.side_gap(system)
             room = max(clear_h, inch(1.0))
             lift = min(boxes.floor_gap(system), max(0.0, room - box_h))
@@ -3090,7 +3125,8 @@ def _solve_drawer_box(front_obj, box_obj, insert_obj, length, width,
             box_obj['hb_drawer_box_type'] = system
             box_obj['hb_drawer_box_size'] = tag
             box_obj['hb_open_height'] = clear_h
-            warning = boxes.box_warning(system, clear_h, depth, wood_d)
+            warning = (picked_warning
+                       or boxes.box_warning(system, clear_h, depth, wood_d))
             if warning:
                 box_obj['hb_box_warning'] = warning
             styled = boxes

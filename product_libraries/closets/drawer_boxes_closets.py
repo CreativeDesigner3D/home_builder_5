@@ -152,6 +152,25 @@ def wood_depth(avail):
     return _band(_WOOD_DEPTHS, avail)
 
 
+def standard_sizes(box_type):
+    """(heights, depths) a box of this system can be ordered in,
+    largest first, or ([], []) when the system has none."""
+    if box_type == 'WOOD':
+        return ([v for v, _m in _WOOD_HEIGHTS], [v for v, _m in _WOOD_DEPTHS])
+    if box_type in ('AVANTECH', 'AVANTECH_ILL', 'METABOX'):
+        _name, heights, _taken = _metal(box_type)
+        return ([v for v, _m in heights], list(_SLIDE_LENGTHS))
+    return ([], [])
+
+
+def size_label(box_type, value, height):
+    """How a standard size reads: H187 / L550 for a steel system,
+    inches for a wood box."""
+    if box_type == 'WOOD':
+        return '%g"' % round(value / inch(1.0), 3)
+    return "%s%d" % ("H" if height else "L", round(value / MM))
+
+
 def size_box(box_type, avail_h, avail_d, wood_h, wood_d):
     """(box_h, box_d, size_tag) for the selected system, or None when
     boxes are off. avail_h is the clear opening the drawer front

@@ -319,12 +319,55 @@ class hb_frameless_OT_toggle_front_lock(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_frameless_OT_set_drawer_box_size(bpy.types.Operator):
+    """Pick the box height or depth for these drawers"""
+    bl_idname = "hb_frameless.set_drawer_box_size"
+    bl_label = "Drawer Box Size"
+    bl_description = ("Build these drawers' boxes at this standard height "
+                      "or depth instead of the size picked for the opening")
+    bl_options = {'UNDO'}
+
+    kind: bpy.props.EnumProperty(items=(('HEIGHT', "Height", ""),
+                                        ('DEPTH', "Depth", "")))  # type: ignore
+    value: bpy.props.FloatProperty(default=0.0)  # type: ignore
+    opening_names: bpy.props.StringProperty()  # type: ignore
+
+    def execute(self, context):
+        key = (solver_frameless.BOX_HEIGHT_KEY if self.kind == 'HEIGHT'
+               else solver_frameless.BOX_DEPTH_KEY)
+        fronts = drawer_box_fronts(self.opening_names.split("\n"))
+        for front in fronts:
+            if self.value > 0.0:
+                front[key] = self.value
+            elif key in front:
+                del front[key]
+        if not fronts:
+            return {'CANCELLED'}
+        solver_frameless.solve_roots(fronts)
+        return {'FINISHED'}
+
+
+def drawer_box_fronts(opening_names):
+    """The drawer fronts with a box under the named openings."""
+    out = []
+    for name in opening_names:
+        opening = bpy.data.objects.get(name)
+        if opening is None:
+            continue
+        for obj in [opening] + list(opening.children_recursive):
+            if (obj.get('IS_DRAWER_FRONT') and obj not in out
+                    and any(c.get('IS_DRAWER_BOX') for c in obj.children)):
+                out.append(obj)
+    return out
+
+
 classes = (
     hb_frameless_OT_door_front_prompts,
     hb_frameless_OT_delete_front,
     hb_frameless_OT_set_front_handle_type,
     hb_frameless_OT_set_front_pull,
     hb_frameless_OT_toggle_front_lock,
+    hb_frameless_OT_set_drawer_box_size,
 )
 
 register, unregister = bpy.utils.register_classes_factory(classes)
