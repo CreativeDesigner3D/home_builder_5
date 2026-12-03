@@ -11802,10 +11802,12 @@ class FaceFrameCabinet(GeoNodeCage):
             # covers instead of stopping at the top of the kick. FLOATING
             # / uppers keep it at the bay bottom (side_bottom_z ==
             # bay_bottom_z there), preserving the old behavior.
+            # The top runs to the top of the end stile, like a FINISHED
+            # side: it is a finished end and gets scribed at the top, so
+            # the cabinet's top scribe does not shorten it (the carcass
+            # side behind it still stops under the scribe).
             bottom_z = solver.side_bottom_z(layout, bay_index, side)
-            top_z = (solver.left_side_top_z(layout)
-                     if side == 'LEFT'
-                     else solver.right_side_top_z(layout))
+            top_z = solver.bay_top_z(layout, bay_index)
             length = top_z - bottom_z
             # Width along cabinet -Y from origin (Mirror Y=True flips
             # +Y to -Y). Strip's front edge sits at the back of the
