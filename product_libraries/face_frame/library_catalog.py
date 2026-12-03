@@ -383,7 +383,26 @@ def _front_style_fields(kind):
         # Drawer fronts of one style can take a different edge than the
         # other drawer fronts in the room.
         fields.append(('enum', 'edge_profile_override', "Edge Profile"))
+    # The edge these fronts actually get, and which setting it comes
+    # from: the cabinet style, its drawer edge, or this style's own.
+    fields.append(('value', _front_edge_used(kind), "Edge Used"))
     return tuple(fields)
+
+
+def _front_edge_used(kind):
+    def text(style):
+        import bpy
+        from .props_hb_face_frame import front_edge_profile_source
+        return front_edge_profile_source(
+            style, _active_cabinet_style(bpy.context), kind == 'DRAWER')
+    return text
+
+
+def _drawer_fronts_own_edge(cs):
+    """Drawer front styles whose own edge profile wins over the
+    cabinet style's, or None when every one follows it."""
+    from .props_hb_face_frame import drawer_fronts_with_own_edge
+    return ", ".join(drawer_fronts_with_own_edge()) or None
 
 
 def _ref_fields(name_attr, image_attr, label, when=None):
@@ -1413,6 +1432,9 @@ _DRAWER_STYLE_FIELDS = (
      "Different Drawer Edge Profile"),
     ('choice', 'ss_drawer_edge_profile', "Drawer Edge Profile",
      {'when': lambda p: p.ss_drawer_edge_profile_differs}),
+    # Drawer front styles with an edge of their own don't follow the
+    # two rows above; name them so a mismatch can be traced.
+    ('value', _drawer_fronts_own_edge, "Own Edge"),
     ('choice', 'ss_drawer_slides', "Drawer Slides"),
     ('choice', 'ss_drawer_box_construction', "Box Construction"),
     ('file', 'ss_drawer_box_brand', "Box Brand Logo"),

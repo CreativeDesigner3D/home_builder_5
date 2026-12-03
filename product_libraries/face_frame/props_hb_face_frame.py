@@ -928,6 +928,42 @@ def front_edge_profile(door_style, cs, drawer=False):
     return style_options.edge_profile_for_series(series, edge, panel)
 
 
+def front_edge_profile_source(door_style, cs, drawer=False):
+    """What front_edge_profile gives and where that comes from, as one
+    line to read: "Bay (this drawer front style)". Three places can set
+    a front's edge -- the cabinet style's Edge Profile, its Drawer Edge
+    Profile, and the front style's own override -- so a front that
+    doesn't match the others says which one it follows."""
+    kind = "drawer front" if drawer else "door"
+    edge = front_edge_profile(door_style, cs, drawer)
+    shown = edge or "Style's own edge"
+    ovr = getattr(door_style, 'edge_profile_override', 'CABINET')
+    if ovr and ovr != 'CABINET':
+        return "%s (set on this %s style)" % (shown, kind)
+    if cs is None:
+        return "%s (no cabinet style)" % shown
+    if drawer and getattr(cs, 'ss_drawer_edge_profile_differs', False):
+        where = "cabinet style Drawer Edge Profile"
+    else:
+        where = "cabinet style Edge Profile"
+    asked = cabinet_style_edge_profile(cs, drawer)
+    if asked is not None and edge is not None and asked.lower() != edge.lower():
+        return "%s (%s asks %s; series not made with it)" % (
+            shown, where, asked)
+    return "%s (%s)" % (shown, where)
+
+
+def drawer_fronts_with_own_edge():
+    """Drawer front styles that set their own edge profile, as
+    "Name: Edge" lines; they ignore the cabinet style's drawer edge."""
+    out = []
+    for ds in getattr(get_style_props(), 'drawer_front_styles', ()):
+        ovr = getattr(ds, 'edge_profile_override', 'CABINET')
+        if ovr and ovr != 'CABINET':
+            out.append("%s: %s" % (ds.name, ovr))
+    return out
+
+
 def _propagate_cabinet_style(self, context):
     """Push this cabinet style's current state to every face frame
     cabinet tagged with STYLE_NAME == self.name, in this room and every
