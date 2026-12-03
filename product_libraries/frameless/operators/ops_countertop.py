@@ -699,7 +699,14 @@ def laminate_ends(obj):
             (lam.get('right', 'FINISHED'), float(lam.get('scribe_right', 0.0)))]
 
 
-def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0)):
+def laminate_back(obj):
+    """'WALL' when a laminate top's back is against a wall, 'FINISHED'
+    when it is a finished edge (a peninsula or island)."""
+    lam = countertop_common._dict(obj.get(countertop_common.LAMINATE_KEY))
+    return lam.get('back', 'WALL')
+
+
+def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
     """Give a laminate wall top its build: the deck and strips of a
     built-up top, the splash and the corner radius. ``ends`` is (kind,
     scribe) for the left and right ends:
@@ -714,8 +721,16 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0)):
     Strips stop the build-up clearance short of a wall or a butted end,
     run to a joined one and on under a finished one, where the front
     corner takes the room's corner radius. ``extra`` is length the
-    left / right ends are cut over the model, for the parts list."""
-    gap = props.countertop_buildup_back_gap
+    left / right ends are cut over the model, for the parts list.
+    ``back`` is 'WALL' or 'FINISHED' (see laminate_back); None keeps the
+    top's own. A finished back is edged like the front: no back splash,
+    the back strip flush under it, and its corners at finished ends take
+    the corner radius too."""
+    if back is None:
+        back = laminate_back(obj)
+    back_was_finished = laminate_back(obj) == 'FINISHED'
+    finished_back = back == 'FINISHED'
+    gap = 0.0 if finished_back else props.countertop_buildup_back_gap
     edge = laminate_edge(props)
     radius = props.countertop_corner_radius
     if radius > 0.0:
@@ -730,22 +745,27 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0)):
         'construction': props.countertop_construction, 'edge': edge,
         'left': ends[0][0], 'right': ends[1][0],
         'scribe_left': ends[0][1], 'scribe_right': ends[1][1],
-        'extra_left': extra[0], 'extra_right': extra[1]}
+        'extra_left': extra[0], 'extra_right': extra[1], 'back': back}
     if props.countertop_construction == 'BUILT_UP':
         spec = dict(BUILDUP_STRIP, deck=BUILDUP_DECK, back_gap=gap,
                     left=inset[0], right=inset[1],
-                    radius_left=radii[0], radius_right=radii[1])
+                    radius_left=radii[0], radius_right=radii[1],
+                    back_finished=finished_back)
         spec['front'] = props.countertop_buildup_front
         spec['middle'] = props.countertop_buildup_middle
         spec['back'] = props.countertop_buildup_back
         obj[countertop_common.BUILDUP_KEY] = spec
     elif countertop_common.BUILDUP_KEY in obj:
         del obj[countertop_common.BUILDUP_KEY]
-    if props.countertop_splash == 'STANDARD':
+    # A finished back has no back splash; it keeps an end splash only
+    # where an end runs into a wall.
+    if props.countertop_splash == 'STANDARD' and not (
+            finished_back and walls[0] < 0.0 and walls[1] < 0.0):
         obj[countertop_common.SPLASH_KEY] = {
             'height': props.countertop_splash_height,
             'thickness': LAMINATE_SPLASH_THICKNESS,
-            'left': walls[0], 'right': walls[1]}
+            'left': walls[0], 'right': walls[1],
+            'back': not finished_back}
     elif countertop_common.SPLASH_KEY in obj:
         del obj[countertop_common.SPLASH_KEY]
     countertop_common.ensure_outline(obj)
@@ -754,9 +774,16 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0)):
     if rect:
         corners = countertop_common.corners_of(obj)
         for i, (x, y) in enumerate(points):
-            if abs(y - rect[2]) > 1e-6:
+            at_back = abs(y - rect[3]) < 1e-6
+            if abs(y - rect[2]) > 1e-6 and not at_back:
+                continue
+            # Back corners are only set while the back is (or was)
+            # finished, so a wall top's back corners stay as drawn.
+            if at_back and not (finished_back or back_was_finished):
                 continue
             r = radii[0] if abs(x - rect[0]) < 1e-6 else radii[1]
+            if at_back and not finished_back:
+                r = 0.0
             extras = tuple(corners[i][3:])
             corners[i] = ((countertop_common.CORNER_RADIUS, r, r) if r > 0.0
                           else countertop_common.SHARP) + extras
@@ -1003,13 +1030,37 @@ def create_island_countertops(context, cabinets, appliances):
             context, group,
             front_overhang(props, group_cabs),
             props.countertop_overhang_sides,
-            props.countertop_overhang_back,
+            island_back_overhang(props),
             props.countertop_thickness,
             'FRAMELESS',
             cabinets=group_cabs)
         if ct:
+            laminate_island_top(ct, props)
             made.append(ct)
     return made
+
+
+def island_back_overhang(props):
+    """An island's back overhang. A laminate island's back is a finished
+    edge, which overhangs at least as far as a finished end."""
+    if uses_laminate_rules(props):
+        return max(props.countertop_overhang_back,
+                   props.countertop_overhang_sides)
+    return props.countertop_overhang_back
+
+
+def laminate_island_top(ct, props):
+    """With the laminate types, an island or peninsula top is built like
+    a wall top with every edge finished: both ends and the back (no
+    trim scribe anywhere; a wall end can be set by reshaping the top)."""
+    if not uses_laminate_rules(props):
+        return
+    countertop_common.ensure_outline(ct)
+    if countertop_common.design_rect(ct) is None:
+        return
+    apply_laminate_build(ct, props, [('FINISHED', 0.0), ('FINISHED', 0.0)],
+                         back='FINISHED')
+    place_field_joints(ct, props)
 
 
 def create_island_countertop(context, cab_obj):
@@ -1030,7 +1081,7 @@ def create_island_countertop(context, cab_obj):
     start_x = -overhang_sides
     end_x = dim_x + overhang_sides
     front_y = -(dim_y + overhang_front)
-    back_y = overhang_back
+    back_y = island_back_overhang(props)
     z_bot = dim_z
     z_top = dim_z + thickness
 
@@ -1063,6 +1114,7 @@ def create_island_countertop(context, cab_obj):
     obj['IS_COUNTERTOP'] = True
     context.scene.collection.objects.link(obj)
     countertop_common.finish(obj, 'FRAMELESS')
+    laminate_island_top(obj, props)
 
     return obj
 
@@ -1314,6 +1366,33 @@ class hb_frameless_OT_countertop_joints(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_frameless_OT_countertop_finished_back(bpy.types.Operator):
+    bl_idname = "hb_frameless.countertop_finished_back"
+    bl_label = "Finished Back"
+    bl_description = ("Finish this laminate countertop's back edge, as on a "
+                      "peninsula or island: edged like the front, no back "
+                      "splash, the build-up flush under it. Click again to "
+                      "put the back against the wall")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = _laminate_top(context)
+        return obj is not None and countertop_common.design_rect(obj) is not None
+
+    def execute(self, context):
+        obj = _laminate_top(context)
+        props = hb_project.get_main_scene().hb_frameless
+        lam = countertop_common._dict(obj.get(countertop_common.LAMINATE_KEY))
+        back = 'WALL' if laminate_back(obj) == 'FINISHED' else 'FINISHED'
+        apply_laminate_build(obj, props, laminate_ends(obj),
+                             (lam.get('extra_left', 0.0),
+                              lam.get('extra_right', 0.0)), back=back)
+        self.report({'INFO'}, "Back edge finished" if back == 'FINISHED'
+                    else "Back against the wall")
+        return {'FINISHED'}
+
+
 class hb_frameless_OT_countertop_parts(bpy.types.Operator):
     bl_idname = "hb_frameless.countertop_parts"
     bl_label = "Countertop Parts"
@@ -1358,6 +1437,7 @@ classes = (
     hb_frameless_OT_remove_countertops,
     hb_frameless_OT_countertop_boolean_cut,
     hb_frameless_OT_countertop_joints,
+    hb_frameless_OT_countertop_finished_back,
     hb_frameless_OT_countertop_parts,
 )
 

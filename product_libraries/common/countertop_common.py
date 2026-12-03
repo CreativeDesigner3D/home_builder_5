@@ -1054,7 +1054,9 @@ def buildup_boxes(rect, spec):
     them. Along the top each strip stops 'left' / 'right' in from that
     end; an end given -1 is finished and gets a strip across under it,
     and the front strip there stops short of a corner radius. The front
-    is the top's -Y side.
+    is the top's -Y side. With 'back_finished' the back is a finished
+    edge too: the back strip runs flush under it ('back_gap' 0) and
+    stops short of the back corner radius like the front one.
     """
     x0, x1, y0, y1 = rect
     front_w = float(spec.get('front', 0.0))
@@ -1071,8 +1073,9 @@ def buildup_boxes(rect, spec):
     fx1 = sx1 - (float(spec.get('radius_right', 0.0)) if right < 0.0 else 0.0)
     front_back = y0 + front_w
     back_front = y1 - back_gap - back_w
+    bx0, bx1 = (fx0, fx1) if spec.get('back_finished') else (sx0, sx1)
     boxes = [('FRONT', fx0, fx1, y0, front_back),
-             ('BACK', sx0, sx1, back_front, y1 - back_gap)]
+             ('BACK', bx0, bx1, back_front, y1 - back_gap)]
     # Across under a finished end, between the front and back strips.
     ix0, ix1 = sx0, sx1
     if left < 0.0:
@@ -1100,7 +1103,9 @@ def splash_boxes(rect, spec):
     (+Y) edge, and one across each end that runs into a wall. 'left' /
     'right' are how far in from that end the wall face is, -1 for an end
     with no wall. The back splash runs wall face to wall face; an end
-    splash runs from the front edge to the back splash."""
+    splash runs from the front edge to the back splash. 'back' False (a
+    finished back) leaves the back splash off, and an end splash then
+    runs the full depth."""
     x0, x1, y0, y1 = rect
     th = float(spec.get('thickness', 0.0))
     left = float(spec.get('left', -1.0))
@@ -1108,11 +1113,13 @@ def splash_boxes(rect, spec):
     g = PIECE_GAP
     bx0 = x0 + max(left, 0.0)
     bx1 = x1 - max(right, 0.0)
-    boxes = [('BACK', bx0, bx1, y1 - th, y1)]
+    has_back = spec.get('back', True)
+    boxes = [('BACK', bx0, bx1, y1 - th, y1)] if has_back else []
+    end_y1 = y1 - th - g if has_back else y1
     if left >= 0.0:
-        boxes.append(('END', bx0, bx0 + th, y0, y1 - th - g))
+        boxes.append(('END', bx0, bx0 + th, y0, end_y1))
     if right >= 0.0:
-        boxes.append(('END', bx1 - th, bx1, y0, y1 - th - g))
+        boxes.append(('END', bx1 - th, bx1, y0, end_y1))
     return boxes
 
 

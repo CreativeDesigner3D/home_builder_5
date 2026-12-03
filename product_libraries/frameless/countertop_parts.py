@@ -4,10 +4,12 @@ Read from the top as it is built (its outline, field joints, build-up
 and splash), so the list always matches the model:
 
 - a laminate slab top is one slab part per piece between field joints,
-  banded 3mm on its front and finished ends;
+  banded 3mm on its front and finished ends (and its back, when the
+  back is finished, as on a peninsula or island);
 - a built-up top is a 3/4" deck and its build-up strips per piece,
   plus the loose laminate that goes over them after: the deck face and,
-  with a self edge, the front edge and each finished end. Laminate
+  with a self edge, the front edge, a finished back edge and each
+  finished end. Laminate
   pieces are cut over in length and width for flush trimming. They are
   not in the room; they are listed so the laminate can be nested and
   ordered;
@@ -57,6 +59,7 @@ def laminate_parts(obj):
     thickness = float(obj.get(cc.THICKNESS_KEY, 0.0))
     built = lam.get('construction') == 'BUILT_UP'
     self_edge = built and lam.get('edge') == 'SELF'
+    finished_back = lam.get('back') == 'FINISHED'
     buildup = cc._dict(obj.get(cc.BUILDUP_KEY))
     splash = cc._dict(obj.get(cc.SPLASH_KEY))
     deck = float(buildup.get('deck', 0.0)) if buildup else 0.0
@@ -84,14 +87,13 @@ def laminate_parts(obj):
         right = lam.get('right') if i == last else 'JOINT'
         finished = [k for k in (left, right) if k in ('FINISHED', 'FRIDGE')]
         tag = f"Top {i + 1}" if last else "Top"
+        band = ("3mm front" + (", 3mm back" if finished_back else "")
+                + (f", 3mm {len(finished)} end" if finished else ""))
         if not built:
-            edges = "3mm front" + (f", 3mm {len(finished)} end" if finished else "")
-            add(tag, SLAB, length, depth, thickness, edges + ", finished face up")
+            add(tag, SLAB, length, depth, thickness, band + ", finished face up")
         else:
             if self_edge:
                 band = ""
-            else:
-                band = "3mm front" + (f", 3mm {len(finished)} end" if finished else "")
             add(tag + " Deck", CORE, length, depth, deck, band)
             if rect:
                 piece = (max(rect[0], a), min(rect[1], b), rect[2], rect[3])
@@ -105,6 +107,9 @@ def laminate_parts(obj):
             if self_edge:
                 add(tag + " Laminate Front Edge", LAMINATE, length + over,
                     thickness + over, laminate=True)
+                if finished_back:
+                    add(tag + " Laminate Back Edge", LAMINATE, length + over,
+                        thickness + over, laminate=True)
                 for _k in finished:
                     add(tag + " Laminate End Edge", LAMINATE, depth + over,
                         thickness + over, laminate=True)
