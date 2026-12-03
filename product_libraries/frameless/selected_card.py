@@ -1843,12 +1843,36 @@ def _stacked_fronts(owner):
         return False
 
 
+def _stack_place(owner):
+    from .operators.ops_opening import stacked_opening_place
+    return stacked_opening_place(owner.id_data)
+
+
+def _in_stack(owner):
+    return _stack_place(owner) is not None
+
+
+def _shelf_below(owner):
+    place = _stack_place(owner)
+    return place is not None and place[1] < place[2]
+
+
+def _shelf_above(owner):
+    place = _stack_place(owner)
+    return place is not None and place[1] > 1
+
+
 def _opening_quick(opening_obj, has_interior):
     actions = [
         ((_act("Edit Opening Sizes", 'hb_frameless.edit_splitter_openings'),
           _in_splitter),
          (_act("Edit Door/Drawer Sizes", 'hb_frameless.edit_front_heights'),
           _stacked_fronts)),
+        ((_act("Remove Shelf Below", 'hb_frameless.remove_opening_shelf',
+               {'side': 'BELOW'}), _shelf_below),
+         (_act("Remove Shelf Above", 'hb_frameless.remove_opening_shelf',
+               {'side': 'ABOVE'}), _shelf_above)),
+        ((_act("Add Shelf", 'hb_frameless.add_opening_shelf'), _in_stack),),
     ]
     if has_interior and hasattr(bpy.types, 'HOME_BUILDER_MT_interior_change'):
         actions.append(((_menu("Change Interior",

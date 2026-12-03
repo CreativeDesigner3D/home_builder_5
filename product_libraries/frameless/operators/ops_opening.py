@@ -2169,6 +2169,263 @@ for _i in range(1, FRONT_HEIGHT_ROWS + 1):
 del _i
 
 
+# ---------------------------------------------------------------------------
+# Fixed shelves between stacked openings: take one out (the two openings
+# become one) or put one in (an opening becomes two).
+# ---------------------------------------------------------------------------
+
+_VSPLIT_TAG = 'IS_FRAMELESS_SPLITTER_VERTICAL_CAGE'
+
+
+def stacked_opening_place(obj):
+    """``(splitter, index, count)`` for the opening of a vertical
+    splitter that ``obj`` sits in (index 1 is the top), or None."""
+    from .. import bay_config
+    o = obj
+    while o is not None:
+        if o.parent is not None and o.parent.get(_VSPLIT_TAG) \
+                and o.get(solver_frameless.PART_ROLE_KEY) == 'OPENING':
+            break
+        o = o.parent
+    if o is None:
+        return None
+    splitter = o.parent
+    openings = {i: ob for (role, i), ob in
+                solver_frameless.split_parts(splitter).items()
+                if role == 'OPENING'}
+    index = next((i for i, ob in openings.items() if ob == o), None)
+    if index is None:
+        return None
+    return splitter, index, len(openings)
+
+
+def _insert_cages(opening_obj):
+    return [c for c in opening_obj.children if c.get('IS_GEONODE_CAGE')]
+
+
+def _is_appliance(cages):
+    return any(c.get('APPLIANCE_NAME') is not None
+               or c.get('IS_APPLIANCE_INSERT') for c in cages)
+
+
+def _delete_tree(obj):
+    for child in list(obj.children):
+        _delete_tree(child)
+    bpy.data.objects.remove(obj, do_unlink=True)
+
+
+_OPENING_SKIP_KEYS = {solver_frameless.PART_ROLE_KEY,
+                      solver_frameless.SPLIT_INDEX_KEY, '_RNA_UI'}
+
+
+def _copy_keys(src, dst, skip=()):
+    for key in list(src.keys()):
+        if key in _OPENING_SKIP_KEYS or key in skip:
+            continue
+        try:
+            dst[key] = src[key]
+        except Exception:
+            pass
+
+
+def _rebuild_stack(context, splitter, plan):
+    """Rebuild a vertical splitter from ``plan``: one entry per new
+    opening, top to bottom, ``(size, equal, old_index or None)``. The
+    old opening's insert (doors, drawers, appliance with everything set
+    on it) moves into the new opening; old openings no entry names lose
+    their insert. Returns the new splitter."""
+    host = splitter.parent
+    old_openings = {i: ob for (role, i), ob in
+                    solver_frameless.split_parts(splitter).items()
+                    if role == 'OPENING'}
+    old_keys = {k: splitter[k] for k in splitter.keys()
+                if k not in ('_RNA_UI',)}
+    new = types_frameless.SplitterVertical()
+    new.splitter_qty = len(plan) - 1
+    new.opening_sizes = [0] * len(plan)
+    new.opening_inserts = [None] * len(plan)
+    new.create()
+    new_obj = new.obj
+    calc = solver_frameless.splitter_calculator(new_obj)
+    for j, (size, equal, _old) in enumerate(plan, start=1):
+        prompt = calc.get_calculator_prompt('Opening %d Height' % j)
+        prompt.equal = equal
+        if not equal:
+            prompt.distance_value = size
+    # Front heights are typed per opening index: carry them to the
+    # opening they now belong to; a merged or new opening starts free.
+    moved_from = {}
+    for j, (_size, _equal, old) in enumerate(plan, start=1):
+        if old is not None:
+            moved_from.setdefault(old, []).append(j)
+    for key, value in old_keys.items():
+        if key.startswith('Front Height '):
+            continue
+        if key in new_obj or not key.startswith('IS_'):
+            try:
+                new_obj[key] = value
+            except Exception:
+                pass
+    for old, targets in moved_from.items():
+        if len(targets) != 1:
+            continue
+        for k_old, k_new in zip(solver_frameless.front_height_keys(old),
+                                solver_frameless.front_height_keys(targets[0])):
+            if k_old in old_keys:
+                new_obj[k_new] = old_keys[k_old]
+    new_openings = {i: ob for (role, i), ob in
+                    solver_frameless.split_parts(new_obj).items()
+                    if role == 'OPENING'}
+    count = len(plan)
+    for j, (_size, _equal, old) in enumerate(plan, start=1):
+        if old is None or old not in old_openings:
+            continue
+        src, dst = old_openings[old], new_openings[j]
+        _copy_keys(src, dst)
+        for cage in _insert_cages(src):
+            cage.parent = dst
+            if not cage.get('IS_FRAMELESS_OPENING_CAGE'):
+                continue
+            cage['FORCE_HALF_OVERLAY_TOP'] = j > 1
+            cage['FORCE_HALF_OVERLAY_BOTTOM'] = j < count
+            if 'Half Overlay Top' in cage:
+                cage['Half Overlay Top'] = j > 1
+            if 'Half Overlay Bottom' in cage:
+                cage['Half Overlay Bottom'] = j < count
+    _delete_tree(splitter)
+    new_obj.parent = host
+    solver_frameless.attach_cage(new_obj, host)
+    cabinet = hb_utils.get_cabinet_bp(host)
+    if cabinet is not None:
+        hb_utils.run_calc_fix(context, cabinet, passes=3)
+        solver_frameless.paint_new_parts(
+            solver_frameless.cabinet_root(new_obj), new_obj)
+    return new_obj
+
+
+def _solved_sizes(splitter):
+    calc = solver_frameless.splitter_calculator(splitter)
+    return [(p.distance_value, p.equal) for p in calc.prompts]
+
+
+def remove_opening_shelf(context, splitter, index):
+    """Take out the fixed shelf under opening ``index`` (1 = top): it
+    and the opening below become one opening, as tall as both plus the
+    shelf. The merged opening keeps the appliance if either holds one,
+    else the upper opening's insert (the lower one's if the upper is
+    empty). Returns the new splitter, or None."""
+    sizes = _solved_sizes(splitter)
+    count = len(sizes)
+    if not 1 <= index < count:
+        return None
+    openings = {i: ob for (role, i), ob in
+                solver_frameless.split_parts(splitter).items()
+                if role == 'OPENING'}
+    upper, lower = openings.get(index), openings.get(index + 1)
+    if upper is None or lower is None:
+        return None
+    keep = index
+    up_cages, low_cages = _insert_cages(upper), _insert_cages(lower)
+    if (_is_appliance(low_cages) and not _is_appliance(up_cages)) \
+            or (not up_cages and low_cages):
+        keep = index + 1
+    thickness = splitter.get('Material Thickness',
+                             context.scene.hb_frameless.default_carcass_part_thickness)
+    merged = sizes[index - 1][0] + sizes[index][0] + thickness
+    plan = []
+    for i, (size, equal) in enumerate(sizes, start=1):
+        if i == index:
+            plan.append([merged, False, keep])
+        elif i == index + 1:
+            continue
+        else:
+            plan.append([size, equal, i])
+    # With every other opening held, the merged one takes what is left.
+    if not any(e for _s, e, _o in plan):
+        plan[index - 1][1] = True
+    return _rebuild_stack(context, splitter, [tuple(p) for p in plan])
+
+
+def add_opening_shelf(context, splitter, index):
+    """Put a fixed shelf into opening ``index`` (1 = top): it becomes two
+    openings sharing its height. The upper keeps what the opening held;
+    the lower one starts open. Returns the new splitter, or None."""
+    sizes = _solved_sizes(splitter)
+    if not 1 <= index <= len(sizes):
+        return None
+    thickness = splitter.get('Material Thickness',
+                             context.scene.hb_frameless.default_carcass_part_thickness)
+    size, equal = sizes[index - 1]
+    half = max((size - thickness) / 2.0, 0.0)
+    plan = []
+    for i, (s, e) in enumerate(sizes, start=1):
+        if i == index:
+            plan.append((half, equal, i))
+            plan.append((half, equal, None))
+        else:
+            plan.append((s, e, i))
+    return _rebuild_stack(context, splitter, plan)
+
+
+class hb_frameless_OT_remove_opening_shelf(bpy.types.Operator):
+    """Take out the fixed shelf between this opening and the next one,
+    making them one larger opening"""
+    bl_idname = "hb_frameless.remove_opening_shelf"
+    bl_label = "Remove Shelf"
+    bl_description = ("Take out the fixed shelf between this opening and the "
+                      "one below (or above), making one larger opening")
+    bl_options = {'UNDO'}
+
+    side: bpy.props.EnumProperty(
+        name="Shelf",
+        items=[('BELOW', "Below", "The shelf under this opening"),
+               ('ABOVE', "Above", "The shelf over this opening")],
+        default='BELOW') # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        place = stacked_opening_place(context.object) if context.object else None
+        return place is not None and place[2] > 1
+
+    def execute(self, context):
+        place = stacked_opening_place(context.object)
+        if place is None:
+            self.report({'WARNING'}, "Pick an opening in a stack of openings")
+            return {'CANCELLED'}
+        splitter, index, count = place
+        if self.side == 'ABOVE':
+            index -= 1
+        if not 1 <= index < count:
+            self.report({'WARNING'}, "There is no shelf %s this opening"
+                        % self.side.lower())
+            return {'CANCELLED'}
+        remove_opening_shelf(context, splitter, index)
+        return {'FINISHED'}
+
+
+class hb_frameless_OT_add_opening_shelf(bpy.types.Operator):
+    """Put a fixed shelf into this opening, making two openings"""
+    bl_idname = "hb_frameless.add_opening_shelf"
+    bl_label = "Add Shelf"
+    bl_description = ("Put a fixed shelf across this opening, making two "
+                      "openings. The lower one starts open")
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None and \
+            stacked_opening_place(context.object) is not None
+
+    def execute(self, context):
+        place = stacked_opening_place(context.object)
+        if place is None:
+            self.report({'WARNING'}, "Pick an opening in a stack of openings")
+            return {'CANCELLED'}
+        splitter, index, _count = place
+        add_opening_shelf(context, splitter, index)
+        return {'FINISHED'}
+
+
 classes = (
     hb_frameless_OT_edit_front_heights,
     hb_frameless_OT_change_bay_opening,
@@ -2177,6 +2434,8 @@ classes = (
     hb_frameless_OT_custom_vertical_splitter,
     hb_frameless_OT_custom_horizontal_splitter,
     hb_frameless_OT_edit_splitter_openings,
+    hb_frameless_OT_remove_opening_shelf,
+    hb_frameless_OT_add_opening_shelf,
 )
 
 register, unregister = bpy.utils.register_classes_factory(classes)

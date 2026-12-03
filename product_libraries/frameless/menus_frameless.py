@@ -298,6 +298,23 @@ def _draw_opening_accessory(layout, context):
     return True
 
 
+def _draw_opening_shelves(layout, context):
+    """Remove the fixed shelf above or below an opening in a stack of
+    openings (one larger opening), or add one (two openings)."""
+    from .operators.ops_opening import stacked_opening_place
+    place = stacked_opening_place(context.object) if context.object else None
+    if place is None:
+        return
+    _splitter, index, count = place
+    if index < count:
+        op = layout.operator("hb_frameless.remove_opening_shelf", text="Remove Shelf Below")
+        op.side = 'BELOW'
+    if index > 1:
+        op = layout.operator("hb_frameless.remove_opening_shelf", text="Remove Shelf Above")
+        op.side = 'ABOVE'
+    layout.operator("hb_frameless.add_opening_shelf", text="Add Shelf")
+
+
 class HOME_BUILDER_MT_opening_commands(bpy.types.Menu):
     bl_label = "Opening Commands"
 
@@ -306,6 +323,7 @@ class HOME_BUILDER_MT_opening_commands(bpy.types.Menu):
         layout.operator("hb_frameless.opening_prompts", text="Opening Prompts")
         layout.operator("hb_frameless.edit_splitter_openings", text="Edit Opening Sizes")
         layout.operator("hb_frameless.edit_front_heights", text="Edit Door/Drawer Sizes")
+        _draw_opening_shelves(layout, context)
         _draw_drawer_interior(layout, context)
         _draw_opening_accessory(layout, context)
         _draw_open_close(layout, context)
