@@ -449,14 +449,24 @@ def rebuild(obj):
     bm.normal_update()
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
 
-    # World-scale UVs from the wall-local X/Z of each corner: the tile
-    # then lays out in real inches however long the run is, and every
-    # splash in the room shares one grout grid.
+    # World-scale UVs, box projected: the room face (and its back) from
+    # the wall-local X/Z of each corner, so the tile lays out in real
+    # inches however long the run is and every splash in the room shares
+    # one grout grid; the top and step edges from X/Y and the ends from
+    # Y/Z, so the thin edges show the surface too instead of one row of
+    # texels stretched across them.
     uv_layer = bm.loops.layers.uv.verify()
     for face in bm.faces:
+        nx, ny, nz = (abs(c) for c in face.normal)
         for loop in face.loops:
             co = loop.vert.co
-            loop[uv_layer].uv = (co.x, co.z)
+            if ny >= nx and ny >= nz:
+                uv = (co.x, co.z)
+            elif nz >= nx:
+                uv = (co.x, co.y)
+            else:
+                uv = (co.y, co.z)
+            loop[uv_layer].uv = uv
 
     bm.to_mesh(obj.data)
     bm.free()
