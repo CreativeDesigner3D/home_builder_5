@@ -528,6 +528,9 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
     fill_mode: bool = True
     cabinet_quantity: int = 1
     auto_quantity: bool = True
+    # Set once a total width is typed: the arrows then change how many
+    # cabinets share that width instead of adding cabinets to it.
+    width_typed: bool = False
     current_gap_width: float = 0
     max_single_cabinet_width: float = 0
     individual_cabinet_width: float = 0
@@ -566,6 +569,7 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         """Set TOTAL width for all cabinets - individual width is total/quantity."""
         self.individual_cabinet_width = width / self.cabinet_quantity
         self.fill_mode = False
+        self.width_typed = True
         self.update_preview_cage()
     
     def apply_typed_value(self):
@@ -598,6 +602,7 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
                 self.array_modifier.count = self.cabinet_quantity
             self.individual_cabinet_width = parsed / self.cabinet_quantity
             self.fill_mode = False
+            self.width_typed = True
             self.update_preview_cage()
             if self.right_offset is not None and self.selected_wall:
                 # Width typed after a right offset: re-anchor to the right.
@@ -1256,13 +1261,17 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         if self.is_blind_corner():
             new_quantity = 1
         if new_quantity != self.cabinet_quantity:
+            total_width = self.individual_cabinet_width * self.cabinet_quantity
             self.cabinet_quantity = new_quantity
             self.array_modifier.count = self.cabinet_quantity
             
             # When position is locked (user set an offset), recalculate width to fill available space
             # Check for either position_locked flag or explicit offset values
             has_offset = self.left_offset is not None or self.right_offset is not None
-            if (self.position_locked or has_offset) and self.current_gap_width > 0:
+            if self.width_typed and not self.fill_mode and total_width > 0:
+                # A typed total width holds; the cabinets share it.
+                self.individual_cabinet_width = total_width / self.cabinet_quantity
+            elif (self.position_locked or has_offset) and self.current_gap_width > 0:
                 self.individual_cabinet_width = self.current_gap_width / self.cabinet_quantity
             
             self.update_preview_cage()
@@ -2547,6 +2556,7 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         self.fill_mode = context.scene.hb_frameless.fill_cabinets
         self.cabinet_quantity = 1
         self.auto_quantity = True
+        self.width_typed = False
         self.cursor_z_tracking = False
         self.cursor_z = 0
         self.cursor_z_product_height = 0
