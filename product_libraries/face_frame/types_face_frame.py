@@ -11791,6 +11791,17 @@ class FaceFrameCabinet(GeoNodeCage):
             wants = condition == 'FLUSH_X' and strip_width > 1e-6
             strip = existing.get(side)
 
+            # A strip made editable (its cutpart GN applied to the mesh)
+            # is the user's: leave it as edited. set_input would raise on
+            # it and abort the recalc before the fronts are restyled.
+            if strip is not None and (
+                    strip.get('IS_MANUAL_PART')
+                    or (strip.type == 'MESH'
+                        and strip.home_builder.mod_name
+                        and strip.home_builder.mod_name not in strip.modifiers)):
+                strip['IS_MANUAL_PART'] = True
+                continue
+
             if not wants:
                 if strip is not None:
                     bpy.data.objects.remove(strip, do_unlink=True)
