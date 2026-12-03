@@ -2205,6 +2205,47 @@ def recalculate_cabinet(obj):
     bay = parts.get('BAY')
     if bay is not None:
         solve_cage_tree(bay)
+        _raise_back_over_appliance(root, parts, bay)
+
+
+def _local_z(obj, ancestor):
+    """Z of ``obj``'s origin in ``ancestor``'s space, from the local
+    transforms (matrix_world is stale mid-solve)."""
+    from mathutils import Matrix
+    m = Matrix.Identity(4)
+    node = obj
+    while node is not None and node is not ancestor:
+        m = node.matrix_parent_inverse @ node.matrix_basis @ m
+        node = node.parent
+    return m.translation.z
+
+
+def _raise_back_over_appliance(root, parts, bay):
+    """A refrigerator housed in the bottom opening of the bay leaves the
+    back open behind it: the back starts at the top of that opening, under
+    the divider over the fridge, like the face frame refrigerator cabinet's
+    raised back."""
+    back = parts.get('BACK')
+    if back is None or not back.get('CABINET_PART'):
+        return
+    bay_bottom = _local_z(bay, root)
+    top = None
+    for obj in bay.children_recursive:
+        if obj.get('APPLIANCE_OPENING') != 'REFRIGERATOR':
+            continue
+        z0 = _local_z(obj, root)
+        if abs(z0 - bay_bottom) > 1e-4:
+            continue
+        top = max(top or 0.0, z0 + cage_dims(obj)[2])
+    if top is None:
+        return
+    part = GeoNodeCutpart(back)
+    z0 = back.location.z
+    z1 = z0 + part.get_input('Length')
+    if top <= z0 + 1e-6 or top >= z1 - 1e-6:
+        return
+    back.location.z = top
+    part.set_input('Length', z1 - top)
 
 
 # ---------------------------------------------------------------------------
