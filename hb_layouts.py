@@ -2088,7 +2088,8 @@ class ElevationView(LayoutView):
         if self._file_panel_face(obj):
             pass
         elif not self._is_cage(obj) and not self._is_helper(obj):
-            if hb_utils.is_hidden_interior_part(obj):
+            if (hb_utils.is_hidden_interior_part(obj)
+                    and hb_utils.interior_part_behind_front(obj)):
                 if obj.name not in dashed_col.objects:
                     dashed_col.objects.link(obj)
             else:
@@ -3077,14 +3078,7 @@ class MultiView(LayoutView):
             shelves vanish. Walk up to the opening cage; default to
             occluded when none is found (e.g. frameless, which has no
             face-frame opening cage -- preserves prior behavior)."""
-            p = o.parent
-            while p is not None:
-                if p.get('IS_FACE_FRAME_OPENING_CAGE'):
-                    ffo = getattr(p, 'face_frame_opening', None)
-                    ft = getattr(ffo, 'front_type', 'NONE') if ffo else 'NONE'
-                    return ft != 'NONE'
-                p = p.parent
-            return True
+            return hb_utils.interior_part_behind_front(o)
 
         def visit(o):
             if (not is_cage_object(o) and not is_helper_object(o)

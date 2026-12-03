@@ -169,6 +169,22 @@ def is_hidden_interior_part(obj):
         return False
 
 
+def interior_part_behind_front(obj):
+    """Whether an interior part is hidden behind a real front. A face
+    frame opening with no front (open shelving) leaves its shelves and
+    nosing in view, so drawings must show them as visible lines. Walks
+    up to the opening cage; defaults to True when none is found
+    (frameless, closets), which keeps their behavior unchanged."""
+    p = obj.parent if obj is not None else None
+    while p is not None:
+        if p.get('IS_FACE_FRAME_OPENING_CAGE'):
+            ffo = getattr(p, 'face_frame_opening', None)
+            ft = getattr(ffo, 'front_type', 'NONE') if ffo else 'NONE'
+            return ft != 'NONE'
+        p = p.parent
+    return True
+
+
 def get_interior_part_bp(obj):
     """Check if object is an interior part."""
     if obj is None:
