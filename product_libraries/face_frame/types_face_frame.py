@@ -10808,6 +10808,9 @@ class FaceFrameCabinet(GeoNodeCage):
                 width = (width + ext_l + ext_r - ret_l - ret_r + bl + br)
             elif side == 'LEFT':
                 eb = cab.left_side_finished_extend_back
+                # Covering a finished back it captures, the panel runs on
+                # back to the back's outer face.
+                eb += self._paneled_end_back_capture(cab, layout, 'LEFT')[1]
                 location = (location[0], location[1] + eb, location[2])
                 width = width + eb
                 # Mitered angled joint: the panel runs to the FF FRONT
@@ -10819,7 +10822,9 @@ class FaceFrameCabinet(GeoNodeCage):
                     'LEFT', ext_bl, location, rotation_z, width,
                     self._back_ext_canonical_depth(layout, 'LEFT'))
             else:  # RIGHT
-                width = width + cab.right_side_finished_extend_back
+                width = (width + cab.right_side_finished_extend_back
+                         + self._paneled_end_back_capture(
+                             cab, layout, 'RIGHT')[1])
                 if self._panel_miter_angles(layout, 'RIGHT')[0]:
                     # Front-anchored: the origin moves forward to the
                     # FF front plane and the width grows to match.
@@ -11001,9 +11006,15 @@ class FaceFrameCabinet(GeoNodeCage):
         # back that spans the whole cabinet moves; split backs stay put.
         void = (self._finished_back_void_offset(cab, layout)
                 if at_left and at_right else 0.0)
-        existing.location = (segment['x'] - ext_l + ret_l,
+        # A paneled end takes the back in behind its stile.
+        cap_l = (self._paneled_end_back_capture(cab, layout, 'LEFT')[0]
+                 if at_left else 0.0)
+        cap_r = (self._paneled_end_back_capture(cab, layout, 'RIGHT')[0]
+                 if at_right else 0.0)
+        existing.location = (segment['x'] - ext_l + ret_l + cap_l,
                              segment['y'] + thickness + void, bottom_z)
-        width = segment['width'] + ext_l + ext_r - ret_l - ret_r
+        width = (segment['width'] + ext_l + ext_r - ret_l - ret_r
+                 - cap_l - cap_r)
         part.set_input('Length',    layout.dim_z - bottom_z)
         part.set_input('Width', width)
         part.set_input('Thickness', thickness)
@@ -11218,6 +11229,50 @@ class FaceFrameCabinet(GeoNodeCage):
                 or extend <= 0.0 or width <= 0.0):
             return 0.0
         return width
+
+    def _paneled_end_back_capture(self, cab, layout, side):
+        """``(trim, grow)`` where a paneled end takes the FINISHED back in
+        behind its stile, else ``(0.0, 0.0)``.
+
+        A paneled end with a finished back keeps the back inside: the
+        back stops at the panel's inner face (``trim``, the panel's own
+        thickness) and the panel runs back past the carcass by ``grow``
+        so its back edge lands flush with the back's outer face. A plain
+        finished end keeps the back applied across it as before. Only a
+        square cabinet whose end has no return closeout and no back
+        overhang at that end, and whose back stretch reaching that end
+        is FINISHED.
+        """
+        if layout.is_angled or not layout.bays:
+            return 0.0, 0.0
+        if side == 'LEFT':
+            condition = cab.left_finished_end_condition
+            ext = cab.back_finished_extend_left
+            eb = cab.left_side_finished_extend_back
+        else:
+            condition = cab.right_finished_end_condition
+            ext = cab.back_finished_extend_right
+            eb = cab.right_side_finished_extend_back
+        if condition != 'PANELED' or abs(ext) > 1e-9:
+            return 0.0, 0.0
+        if self._finished_side_return_width(cab, layout, side) > 0.0:
+            return 0.0, 0.0
+        last = len(layout.bays) - 1
+        segment = None
+        for seg in solver.applied_back_segments(layout):
+            if (seg['start_bay'] == 0 if side == 'LEFT'
+                    else seg['end_bay'] == last):
+                segment = seg
+                break
+        if segment is None or segment['condition'] != 'FINISHED':
+            return 0.0, 0.0
+        thickness = solver.finished_back_thickness(cab, 'FINISHED')
+        whole = segment['start_bay'] == 0 and segment['end_bay'] == last
+        void = self._finished_back_void_offset(cab, layout) if whole else 0.0
+        trim = (solver.left_scribe_offset(layout) if side == 'LEFT'
+                else solver.right_scribe_offset(layout))
+        grow = max(segment['y'] + void + thickness - max(eb, 0.0), 0.0)
+        return trim, grow
 
     def _finished_back_void_offset(self, cab, layout):
         """How far the finished / paneled / textured back moves off the
