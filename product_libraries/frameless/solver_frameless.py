@@ -1838,6 +1838,31 @@ def _solve_angled_back(root, parts, p, dim_x, dim_y, dim_z):
                       mod_name=ANGLED_BACK_CUT_MOD_NAME)
 
 
+def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1):
+    """A corner's two backs, between the bottom (z0) and the top (z1).
+
+    With a captured back (a tongue), both backs stand in by the Back
+    Inset. The left wing's back runs from the rear of the case to the
+    left side, into a groove there, and sits between the bottom and the
+    top. The right wing's back is captured on all four edges: in grooves
+    in the bottom, the top and the right side, and in the face of the
+    left back. Without a tongue the two backs butt, flush with the rear.
+    """
+    t = p.tongue
+    ins = p.back_inset if t > 0.0 else 0.0
+    height = z1 - z0
+    part = parts.get('LEFT_BACK')
+    if part is not None:
+        set_part(part, (ins, 0.0, z0), length=height,
+                 width=dim_y - p.lt + t, thickness=p.lbk)
+    part = parts.get('RIGHT_BACK')
+    if part is not None:
+        x0 = ins + p.lbk - t
+        set_part(part, (x0, -ins, z0 - t),
+                 length=dim_x - p.rt + t - x0, width=height + t * 2.0,
+                 thickness=p.rbk)
+
+
 def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
     mt, tkh = p.mt, p.tkh
     ld = float(prompt(root, 'Left Depth', dim_y))
@@ -1868,15 +1893,7 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
             set_part(part, (loc[0], loc[1], tkh), length=dim_z - tkh,
                      width=width, thickness=t)
 
-    part = parts.get('LEFT_BACK')
-    if part is not None:
-        set_part(part, (0.0, 0.0, tkh + bt), length=dim_z - tkh - bt - tt,
-                 width=dim_y - lt, thickness=p.lbk)
-
-    part = parts.get('RIGHT_BACK')
-    if part is not None:
-        set_part(part, (p.lbk, 0.0, tkh + bt), length=dim_x - p.lbk - rt,
-                 width=dim_z - tkh - bt - tt, thickness=p.rbk)
+    _set_corner_backs(parts, p, dim_x, dim_y, tkh + bt, dim_z - tt)
 
     part = parts.get('BOTTOM')
     if part is not None:
@@ -1939,15 +1956,7 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
     if part is not None:
         set_part(part, (dim_x, 0.0, 0.0), length=dim_z, width=rd, thickness=rt)
 
-    part = parts.get('LEFT_BACK')
-    if part is not None:
-        set_part(part, (0.0, 0.0, bt), length=dim_z - bt - tt,
-                 width=dim_y - lt, thickness=p.lbk)
-
-    part = parts.get('RIGHT_BACK')
-    if part is not None:
-        set_part(part, (p.lbk, 0.0, bt), length=dim_x - p.lbk - rt,
-                 width=dim_z - bt - tt, thickness=p.rbk)
+    _set_corner_backs(parts, p, dim_x, dim_y, bt, dim_z - tt)
 
     part = parts.get('BOTTOM')
     if part is not None:
