@@ -12737,6 +12737,33 @@ class Face_Frame_Opening_Props(PropertyGroup):
         update=_update_cabinet_dim,
     )  # type: ignore
 
+    # ---- Hardware type / decorative hardware spec ----
+    # What the hardware on this front is, for counts and hardware
+    # schedules (right-click a front -> Hardware Type...). AUTO reads it
+    # from the pull model (a model named as a knob counts as a knob).
+    # A DECORATIVE front carries a free-text spec the shop orders from;
+    # none of these change the geometry, so no update callback.
+    hardware_kind: EnumProperty(
+        name="Hardware Type",
+        items=[
+            ('AUTO', "From Pull Model", "Pull or knob, read from the pull model on this front"),
+            ('PULL', "Pull", "Count as a pull"),
+            ('KNOB', "Knob", "Count as a knob"),
+            ('DECORATIVE', "Decorative", "Decorative hardware with its own manufacturer, SKU and drilling"),
+        ],
+        default='AUTO',
+    )  # type: ignore
+    hardware_manufacturer: StringProperty(
+        name="Manufacturer", default="")  # type: ignore
+    hardware_sku: StringProperty(
+        name="SKU", default="")  # type: ignore
+    hardware_description: StringProperty(
+        name="Description", default="")  # type: ignore
+    hardware_drilling: StringProperty(
+        name="Drilling Centers",
+        description="Drilling centers / boring notes for this hardware (free text)",
+        default="")  # type: ignore
+
     # ---- Drawer box size overrides ----
     # Per-axis overrides for the drawer box behind this opening's drawer
     # / pullout front (right-click the box -> Drawer Box Size...). The

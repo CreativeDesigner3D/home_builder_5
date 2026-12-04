@@ -2798,6 +2798,8 @@ _FRONT_PROPS = (
     'inset_panel_type', 'is_tilt_out',
     'pull_override', 'pull_override_category', 'false_front_pull',
     'pull_location_override',
+    'hardware_kind', 'hardware_manufacturer', 'hardware_sku',
+    'hardware_description', 'hardware_drilling',
     'hinge_side', 'door_mechanism', 'bifold_fold_side', 'bifold_pull',
     'lift_up_servo',
     'door_look_divisions', 'door_look_direction', 'door_look_top_height',

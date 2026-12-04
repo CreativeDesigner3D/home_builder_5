@@ -4957,6 +4957,110 @@ class hb_face_frame_OT_set_front_pull(bpy.types.Operator):
         return {'FINISHED'}
 
 
+_HARDWARE_SPEC_FIELDS = ('hardware_manufacturer', 'hardware_sku',
+                         'hardware_description', 'hardware_drilling')
+
+
+_HARDWARE_KIND_ITEMS = [
+    ('AUTO', "From Pull Model", "Pull or knob, read from the pull model on this front"),
+    ('PULL', "Pull", "Count as a pull"),
+    ('KNOB', "Knob", "Count as a knob"),
+    ('DECORATIVE', "Decorative", "Decorative hardware with its own manufacturer, SKU and drilling"),
+]
+
+
+class hb_face_frame_OT_set_front_hardware_type(bpy.types.Operator):
+    """Say what the hardware on the selected fronts is - pull, knob or
+    decorative - and, for decorative hardware, the manufacturer, SKU,
+    description and drilling centers the shop orders and bores from.
+    Stored per opening so it survives recalcs; the geometry does not
+    change."""
+    bl_idname = "hb_face_frame.set_front_hardware_type"
+    bl_label = "Hardware Type"
+    bl_description = ("Set the hardware type (pull / knob / decorative) "
+                      "and decorative hardware details on the selected "
+                      "fronts")
+    bl_options = {'UNDO'}
+
+    kind: bpy.props.EnumProperty(
+        name="Type", items=_HARDWARE_KIND_ITEMS,
+        default='AUTO')  # type: ignore
+    manufacturer: StringProperty(name="Manufacturer", default="")  # type: ignore
+    sku: StringProperty(name="SKU", default="")  # type: ignore
+    description: StringProperty(name="Description", default="")  # type: ignore
+    drilling: StringProperty(name="Drilling Centers", default="")  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return (obj is not None
+                and obj.get('hb_part_role') in _ROLES_WITH_PULL)
+
+    def _target_openings(self, context):
+        from . import ops_cabinet
+        openings = {}
+        skipped = 0
+        for obj in context.selected_objects:
+            if obj.get('hb_part_role') not in _ROLES_WITH_PULL:
+                continue
+            opening = ops_cabinet._find_owning_opening(obj)
+            if opening is None:
+                skipped += 1
+                continue
+            openings[opening.name] = opening
+        return list(openings.values()), skipped
+
+    def invoke(self, context, event):
+        from . import ops_cabinet
+        opening = ops_cabinet._find_owning_opening(context.active_object)
+        if opening is not None:
+            op = opening.face_frame_opening
+            self.kind = op.hardware_kind
+            self.manufacturer = op.hardware_manufacturer
+            self.sku = op.hardware_sku
+            self.description = op.hardware_description
+            self.drilling = op.hardware_drilling
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def draw(self, context):
+        col = self.layout.column()
+        col.prop(self, 'kind', text="Type")
+        if self.kind == 'DECORATIVE':
+            col.separator()
+            col.prop(self, 'manufacturer')
+            col.prop(self, 'sku')
+            col.prop(self, 'description')
+            col.prop(self, 'drilling')
+
+    def execute(self, context):
+        openings, skipped = self._target_openings(context)
+        if not openings:
+            self.report({'WARNING'},
+                        "No fronts with openings selected"
+                        + (" (corner and appliance panel fronts are not "
+                           "supported yet)" if skipped else ""))
+            return {'CANCELLED'}
+        decorative = self.kind == 'DECORATIVE'
+        values = (self.manufacturer, self.sku, self.description,
+                  self.drilling)
+        for opening in openings:
+            op = opening.face_frame_opening
+            op.hardware_kind = self.kind
+            # Only a decorative front keeps a spec; switching back to a
+            # pull or knob clears it so a stale SKU is never counted.
+            for attr, value in zip(_HARDWARE_SPEC_FIELDS, values):
+                setattr(op, attr, value.strip() if decorative else "")
+        label = next(l for i, l, _d in _HARDWARE_KIND_ITEMS
+                     if i == self.kind)
+        msg = f"{len(openings)} opening(s): hardware {label.lower()}"
+        if decorative and self.sku.strip():
+            msg += f" ({self.sku.strip()})"
+        if skipped:
+            msg += f"; {skipped} front(s) skipped"
+        self.report({'INFO'}, msg)
+        return {'FINISHED'}
+
+
 _PULL_LOCATION_ITEMS = [
     ('AUTO', "Automatic", "Cabinet-type rule (base: top, upper: bottom, tall: by door height)"),
     ('TOP', "Top of Door", "Base-style: measured down from the top of the door"),
@@ -5336,6 +5440,7 @@ class hb_face_frame_OT_apply_finished_bottom_to_room(bpy.types.Operator):
 classes = (
     hb_face_frame_OT_set_front_pull,
     hb_face_frame_OT_set_pull_location,
+    hb_face_frame_OT_set_front_hardware_type,
     hb_face_frame_OT_set_finished_bottom,
     hb_face_frame_OT_apply_finished_bottom_to_room,
     hb_face_frame_OT_set_part_width,

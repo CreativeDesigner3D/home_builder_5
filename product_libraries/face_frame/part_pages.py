@@ -530,6 +530,8 @@ def _front_page(context, part_obj, root):
         out.extend(options_panel.field_blocks(
             context, selected_card.front_fields(), op))
     actions = [_act("Set Pull", 'hb_face_frame.set_front_pull')]
+    actions.append(_act("Hardware Type",
+                        'hb_face_frame.set_front_hardware_type'))
     styled = ops.has_door_style_modifier(part_obj)
     if styled:
         actions.append(_act("Door Frame", 'hb_face_frame.set_door_frame'))
