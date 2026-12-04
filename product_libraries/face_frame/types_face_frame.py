@@ -528,6 +528,10 @@ PART_ROLE_ADA_FALSE_DOOR = 'ADA_FALSE_DOOR'
 # (a false front or a working drawer) with a band stile between each
 # pair. Each part carries ADA_BAY_KEY ('front_0', 'stile_0', 'box_0').
 PART_ROLE_ADA_BAND_STILE = 'ADA_BAND_STILE'
+# Face Frame + Access Panels angled front: a mid stile over each
+# partition and a removable slab panel over each bay's opening.
+PART_ROLE_ADA_ANGLED_FF_MID_STILE = 'ADA_ANGLED_FF_MID_STILE'
+PART_ROLE_ADA_ACCESS_PANEL = 'ADA_ACCESS_PANEL'
 ADA_BAY_KEY = 'hb_ada_bay_key'
 ADA_ANGLED_FF_ROLES = (PART_ROLE_ADA_ANGLED_FF_LEFT_STILE,
                        PART_ROLE_ADA_ANGLED_FF_RIGHT_STILE,
@@ -9726,6 +9730,7 @@ class FaceFrameCabinet(GeoNodeCage):
         cab = self.obj.face_frame_cabinet
         specs = {}
         bay_band = 0.0
+        keyed = {}
         if self.obj.get(ADA_SINK_TAG) and self._has_carcass():
             fft = cab.face_frame_thickness
             band = min(cab.ada_side_front_height, layout.dim_z)
@@ -9758,6 +9763,17 @@ class FaceFrameCabinet(GeoNodeCage):
                         specs.update(self._ada_false_door_specs(
                             layout, basis, up, face, wall_run, floor_z,
                             rake, fft, t))
+                    elif (cab.ada_angled_front_construction
+                          == 'ACCESS_PANELS'):
+                        frame = self._ada_false_door_specs(
+                            layout, basis, up, face, wall_run, floor_z,
+                            rake, fft, t)
+                        frame.pop(PART_ROLE_ADA_FALSE_DOOR, None)
+                        specs.update(frame)
+                        if len(frame) > 1:
+                            keyed.update(self._ada_access_panel_specs(
+                                layout, basis, up, face, wall_run,
+                                floor_z, rake, fft, t))
                     else:
                         # Face on the rake line, stock behind it in the box.
                         origin = (Vector((x_lo, -wall_run, floor_z))
@@ -9831,9 +9847,60 @@ class FaceFrameCabinet(GeoNodeCage):
             if not self._build_ada_front_from_style(obj, construction):
                 self._build_ada_front_mesh(obj, construction, width, height,
                                            thickness)
-        self._reconcile_ada_bay_fronts(layout, bay_band, shape)
+        self._reconcile_ada_bay_fronts(layout, bay_band, shape, keyed)
 
-    def _reconcile_ada_bay_fronts(self, layout, band, shape):
+    def _ada_access_panel_specs(self, layout, basis, up, face, wall_run,
+                                floor_z, rake, fft, door_t):
+        """Keyed specs for the Face Frame + Access Panels angled front's
+        own parts: a mid stile over each partition (the cabinet's mid
+        stile width, centred on the partition) and a slab panel over each
+        bay's opening, sized and set off the frame like a door so it can
+        come off for the plumbing."""
+        cab = self.obj.face_frame_cabinet
+        stile, top_rail, bottom_rail = self._ada_frame_member_widths()
+        base = Vector((0.0, -wall_run, floor_z))
+        across = Vector((1.0, 0.0, 0.0))
+        open_h = rake - top_rail - bottom_rail
+        out = {}
+        edges = [stile]
+        for i in range(layout.bay_count - 1):
+            ms = (layout.mid_stiles[i]['width']
+                  if i < len(layout.mid_stiles) else 0.0)
+            cx = (solver.bay_x_position(layout, i)
+                  + layout.bays[i]['width'] + ms / 2.0)
+            msw = ms or cab.bay_mid_stile_width
+            x0 = cx - msw / 2.0
+            out['amid_%d' % i] = (
+                PART_ROLE_ADA_ANGLED_FF_MID_STILE, 'Angled Frame Mid Stile',
+                'SLAB', basis, base + across * x0 + up * bottom_rail,
+                msw, open_h, fft)
+            edges += [x0, x0 + msw]
+        edges.append(layout.dim_x - stile)
+        standoff = (fft + solver.DOOR_TO_FRAME_GAP
+                    - cab.default_door_inset_amount)
+        ovl_t = cab.default_top_overlay
+        ovl_b = cab.default_bottom_overlay
+        half_gap = solver.DOOR_TO_FRAME_GAP
+        for i in range(0, len(edges) - 1, 2):
+            x0, x1 = edges[i], edges[i + 1]
+            # Overlay onto the end stiles; meet halfway (less a reveal)
+            # on a mid stile.
+            ovl_l = (cab.default_left_overlay if i == 0
+                     else (edges[i] - edges[i - 1]) / 2.0 - half_gap)
+            ovl_r = (cab.default_right_overlay if i + 2 == len(edges)
+                     else (edges[i + 2] - edges[i + 1]) / 2.0 - half_gap)
+            w = x1 - x0 + ovl_l + ovl_r
+            h = open_h + ovl_t + ovl_b
+            if w <= 0.0 or h <= 0.0 or open_h <= 0.0:
+                continue
+            origin = (base + face * standoff + across * (x0 - ovl_l)
+                      + up * (bottom_rail - ovl_b))
+            out['apanel_%d' % (i // 2)] = (
+                PART_ROLE_ADA_ACCESS_PANEL, 'Access Panel', 'SLAB', basis,
+                origin, w, h, door_t)
+        return out
+
+    def _reconcile_ada_bay_fronts(self, layout, band, shape, keyed=None):
         """One front per sink bay in the band across the top, a band
         stile between each pair, and a drawer box behind a bay set to a
         working drawer. A false front is fixed and comes off on Kiku
@@ -9842,9 +9909,9 @@ class FaceFrameCabinet(GeoNodeCage):
         only with more than one bay; a single bay keeps the one band."""
         cab = self.obj.face_frame_cabinet
         want = {}
+        fft = cab.face_frame_thickness
+        y = -layout.dim_y + fft
         if band > 0.0:
-            fft = cab.face_frame_thickness
-            y = -layout.dim_y + fft
             z0 = layout.dim_z - band
             bays = sorted([c for c in self.obj.children
                            if c.get(TAG_BAY_CAGE)],
@@ -9861,6 +9928,8 @@ class FaceFrameCabinet(GeoNodeCage):
                         want['stile_%d' % i] = ('STILE', x + w, sw)
                 if kind == 'DRAWER':
                     want['box_%d' % i] = ('BOX', x, w)
+        for key, spec in (keyed or {}).items():
+            want[key] = ('SPEC', spec, None)
 
         existing = {}
         for child in list(self.obj.children):
@@ -9881,6 +9950,9 @@ class FaceFrameCabinet(GeoNodeCage):
                         (1.0, 0.0, 0.0)))
         for key, (kind, x, w) in want.items():
             obj = existing.get(key)
+            if kind == 'SPEC':
+                self._place_ada_keyed_part(obj, key, *x)
+                continue
             if kind == 'BOX':
                 self._place_ada_drawer_box(obj, key, layout, band, shape,
                                            x, w, y)
@@ -9928,6 +10000,37 @@ class FaceFrameCabinet(GeoNodeCage):
                 self._create_pull_for_front(
                     SimpleNamespace(obj=obj), PART_ROLE_DRAWER_FRONT,
                     {'part_dims': (band, w, fft)})
+
+    def _place_ada_keyed_part(self, obj, key, role, name, construction,
+                              basis, origin, width, height, thickness):
+        """One keyed accessible-sink part from a full spec (angled frame
+        mid stiles, access panels): built like the role-keyed fronts."""
+        if obj is None:
+            part = CabinetPart()
+            part.create(name)
+            part.obj.parent = self.obj
+            part.obj['CABINET_PART'] = True
+            part.obj[ADA_BAY_KEY] = key
+            part.set_input('Mirror Y', True)
+            obj = part.obj
+        obj['hb_part_role'] = role
+        part = CabinetPart(obj)
+        part.set_input('Length', height)
+        part.set_input('Width', width)
+        part.set_input('Thickness', thickness)
+        for mod in obj.modifiers:
+            if mod.type == 'NODES':
+                mod.show_viewport = False
+                mod.show_render = False
+        if obj.data.users > 1:
+            obj.data = obj.data.copy()
+        obj.matrix_basis = Matrix.Translation(origin) @ basis.to_4x4()
+        if role == PART_ROLE_ADA_ACCESS_PANEL:
+            # Comes off for the plumbing: read downstream as a fixed
+            # panel held on removable fasteners, not a door.
+            obj['HB_REMOVABLE_PANEL'] = True
+        self._build_ada_front_mesh(obj, construction, width, height,
+                                   thickness)
 
     def _place_ada_drawer_box(self, obj, key, layout, band, shape, x, w,
                               front_back_y):
@@ -18646,10 +18749,17 @@ class ADASinkCabinet(SinkFaceFrameCabinet):
         """One more sink bay, open underneath like the rest: no bottom,
         and a partition between it and its neighbour."""
         new_bay = super().insert_bay(anchor_index, direction)
-        if new_bay is not None and not new_bay.face_frame_bay.remove_bottom:
-            with suspend_recalc():
-                new_bay.face_frame_bay.remove_bottom = True
-            recalculate_face_frame_cabinet(self.obj)
+        if new_bay is None:
+            return None
+        cab = self.obj.face_frame_cabinet
+        with suspend_recalc():
+            new_bay.face_frame_bay.remove_bottom = True
+            # A one-piece angled front would run through the partitions:
+            # several bays close the rake with a face frame and an
+            # access panel per bay instead.
+            if cab.ada_angled_front_construction in ('SLAB', 'FRAME'):
+                cab.ada_angled_front_construction = 'ACCESS_PANELS'
+        recalculate_face_frame_cabinet(self.obj)
         return new_bay
 
 

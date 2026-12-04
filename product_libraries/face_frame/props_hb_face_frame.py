@@ -10249,6 +10249,9 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
             ('FALSE_DOOR', "Face Frame + False Door",
              "A face frame over the raked edges with a false door from "
              "the door style applied over it"),
+            ('ACCESS_PANELS', "Face Frame + Access Panels",
+             "A face frame over the raked edges with a mid stile over each "
+             "partition and a removable slab panel over each bay"),
         ],
         default='SLAB', update=_update_cabinet_dim,
     )  # type: ignore
