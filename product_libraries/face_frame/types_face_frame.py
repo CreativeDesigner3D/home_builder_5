@@ -15808,6 +15808,14 @@ class FaceFrameCabinet(GeoNodeCage):
         elif loc_override == 'TALL':
             x = min(scene_props.pull_vertical_location_tall + vert_half,
                     length - scene_props.pull_vertical_location_base - vert_half)
+        elif loc_override in ('CUSTOM_TOP', 'CUSTOM_BOTTOM'):
+            dist = getattr(op_props, 'pull_location_distance', None)
+            if dist is None:
+                dist = scene_props.pull_vertical_location_base
+            if loc_override == 'CUSTOM_TOP':
+                x = length - dist - vert_half
+            else:
+                x = dist + vert_half
         elif is_flip:
             # Flip door: pull centered on the UNHINGED edge. TOP hinge
             # (flip up) -> unhinged edge is the bottom, so the pull sits

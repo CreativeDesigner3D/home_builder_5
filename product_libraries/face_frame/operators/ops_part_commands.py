@@ -5067,7 +5067,10 @@ _PULL_LOCATION_ITEMS = [
     ('MIDDLE', "Middle of Door", "Centered on the door height"),
     ('BOTTOM', "Bottom of Door", "Upper-style: measured up from the bottom of the door"),
     ('TALL', "Tall Reach Height", "Tall-style: the tall vertical offset up from the door bottom"),
+    ('CUSTOM_TOP', "Custom from Top", "A typed distance down from the top of the door to the pull"),
+    ('CUSTOM_BOTTOM', "Custom from Bottom", "A typed distance up from the bottom of the door to the pull"),
 ]
+_CUSTOM_PULL_LOCATIONS = ('CUSTOM_TOP', 'CUSTOM_BOTTOM')
 
 
 def _find_owning_corner_section(obj):
@@ -5107,15 +5110,58 @@ class hb_face_frame_OT_set_pull_location(bpy.types.Operator):
         name="Location", items=_PULL_LOCATION_ITEMS,
         default='AUTO')  # type: ignore
 
+    # Custom from Top / Bottom: door edge to the nearest end of the
+    # pull. Negative = not given; seeded from the picked door.
+    distance: bpy.props.FloatProperty(
+        name="Distance",
+        description="Distance from the door edge to the nearest end of the pull",
+        default=-1.0, subtype='DISTANCE', unit='LENGTH')  # type: ignore
+
     @classmethod
     def poll(cls, context):
         obj = context.active_object
         return (obj is not None
                 and obj.get('hb_part_role') in ('DOOR', 'PULLOUT_FRONT'))
 
+    def _seed_distance(self, context):
+        """The picked door's own custom distance, or the scene offset
+        the matching built-in choice uses."""
+        from . import ops_cabinet
+        obj = context.active_object
+        opening = ops_cabinet._find_owning_opening(obj) if obj else None
+        props = opening.face_frame_opening if opening is not None else None
+        if props is None and obj is not None:
+            section = _find_owning_corner_section(obj)
+            if section is not None:
+                props = section[0].face_frame_cabinet.corner_sections[section[1]]
+        if (props is not None
+                and props.pull_location_override in _CUSTOM_PULL_LOCATIONS):
+            return props.pull_location_distance
+        scene_props = context.scene.hb_face_frame
+        if self.location == 'CUSTOM_BOTTOM':
+            return scene_props.pull_vertical_location_upper
+        return scene_props.pull_vertical_location_base
+
+    def invoke(self, context, event):
+        if self.location in _CUSTOM_PULL_LOCATIONS:
+            if self.distance < 0.0:
+                self.distance = self._seed_distance(context)
+            return context.window_manager.invoke_props_dialog(self)
+        return self.execute(context)
+
+    def draw(self, context):
+        label = ("Down from the top of the door"
+                 if self.location == 'CUSTOM_TOP'
+                 else "Up from the bottom of the door")
+        self.layout.label(text=label)
+        self.layout.prop(self, "distance")
+
     def execute(self, context):
         from . import ops_cabinet
         from .. import appliance_panels
+        custom = self.location in _CUSTOM_PULL_LOCATIONS
+        if custom and self.distance < 0.0:
+            self.distance = self._seed_distance(context)
         openings = {}
         # Corner cabinets have no opening cages - their per-front
         # settings live on the matching corner_sections entry, keyed by
@@ -5141,8 +5187,16 @@ class hb_face_frame_OT_set_pull_location(bpy.types.Operator):
                 continue
             sections[section[0].name, section[1]] = section
         # Appliance panel doors keep theirs on the panel run's face.
-        panels = appliance_panels.set_front_pull_location(
-            context.selected_objects, self.location)
+        # Custom distances are for cabinet doors; panel doors and loose
+        # door parts keep the built-in choices.
+        panels = 0
+        if custom:
+            skipped += len(door_parts) + len(
+                appliance_panels.front_sections(context.selected_objects))
+            door_parts = []
+        else:
+            panels = appliance_panels.set_front_pull_location(
+                context.selected_objects, self.location)
         for obj in door_parts:
             obj['DOOR_PART_PULL_LOCATION'] = self.location
             types_face_frame.position_door_part_pull(obj)
@@ -5151,10 +5205,14 @@ class hb_face_frame_OT_set_pull_location(bpy.types.Operator):
             return {'CANCELLED'}
         with types_face_frame.suspend_recalc():
             for opening in openings.values():
+                if custom:
+                    opening.face_frame_opening.pull_location_distance = self.distance
                 opening.face_frame_opening.pull_location_override = self.location
             for root, index in sections.values():
-                root.face_frame_cabinet.corner_sections[
-                    index].pull_location_override = self.location
+                section = root.face_frame_cabinet.corner_sections[index]
+                if custom:
+                    section.pull_location_distance = self.distance
+                section.pull_location_override = self.location
         label = next(l for i, l, _d in _PULL_LOCATION_ITEMS
                      if i == self.location)
         count = len(openings) + len(sections)

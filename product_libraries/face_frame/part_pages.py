@@ -551,6 +551,11 @@ def _front_page(context, part_obj, root):
     out.extend(_rows(actions))
     if role in ('DOOR', 'PULLOUT_FRONT'):
         out.append(('pick', ("Pull Location", _pull_locations)))
+        if opening is not None and opening.face_frame_opening                 .pull_location_override in ('CUSTOM_TOP', 'CUSTOM_BOTTOM'):
+            out.extend(options_panel.field_blocks(
+                context, (('distance', 'pull_location_distance',
+                           "Pull Distance"),),
+                opening.face_frame_opening))
     if role == types_face_frame.PART_ROLE_DOOR:
         from . import door_vents
         out.extend(options_panel.field_blocks(

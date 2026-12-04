@@ -8454,8 +8454,18 @@ class Face_Frame_Corner_Section(PropertyGroup):
             ('MIDDLE', "Middle of Door", "Centered on the door height"),
             ('BOTTOM', "Bottom of Door", "Upper-style: measured up from the bottom of the door"),
             ('TALL', "Tall Reach Height", "Tall-style: the tall vertical offset up from the door bottom"),
+            ('CUSTOM_TOP', "Custom from Top", "A typed distance down from the top of the door to the pull"),
+            ('CUSTOM_BOTTOM', "Custom from Bottom", "A typed distance up from the bottom of the door to the pull"),
         ],
         default='AUTO',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    # The distance for the Custom from Top / Bottom pull locations:
+    # door edge to the nearest end of the pull, like the scene offsets.
+    pull_location_distance: FloatProperty(
+        name="Pull Distance",
+        description="Distance from the door edge to the nearest end of the pull",
+        default=0.0762, min=0.0, subtype='DISTANCE', unit='LENGTH',
         update=_update_cabinet_dim,
     )  # type: ignore
 
@@ -12732,8 +12742,18 @@ class Face_Frame_Opening_Props(PropertyGroup):
             ('MIDDLE', "Middle of Door", "Centered on the door height"),
             ('BOTTOM', "Bottom of Door", "Upper-style: measured up from the bottom of the door"),
             ('TALL', "Tall Reach Height", "Tall-style: the tall vertical offset up from the door bottom"),
+            ('CUSTOM_TOP', "Custom from Top", "A typed distance down from the top of the door to the pull"),
+            ('CUSTOM_BOTTOM', "Custom from Bottom", "A typed distance up from the bottom of the door to the pull"),
         ],
         default='AUTO',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    # The distance for the Custom from Top / Bottom pull locations:
+    # door edge to the nearest end of the pull, like the scene offsets.
+    pull_location_distance: FloatProperty(
+        name="Pull Distance",
+        description="Distance from the door edge to the nearest end of the pull",
+        default=0.0762, min=0.0, subtype='DISTANCE', unit='LENGTH',
         update=_update_cabinet_dim,
     )  # type: ignore
 

@@ -1072,7 +1072,8 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         if not (0 <= index < len(sections)):
             return None
         return SimpleNamespace(
-            pull_location_override=sections[index].pull_location_override)
+            pull_location_override=sections[index].pull_location_override,
+            pull_location_distance=sections[index].pull_location_distance)
 
     def _refresh_door_pull(self, door_obj, length, width, thickness,
                            width_sign=-1.0, edge='CORNER'):
