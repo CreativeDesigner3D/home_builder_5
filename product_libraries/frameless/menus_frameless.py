@@ -154,6 +154,7 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
             layout.operator("hb_frameless.create_cabinet_group", text="Create Cabinet Group")
         
         layout.separator()
+        layout.operator("home_builder.split_off_room", text="Split Off to New Room")
         layout.operator("hb_frameless.delete_cabinet", text="Delete Cabinet")
 
 

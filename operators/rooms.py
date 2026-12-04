@@ -842,6 +842,321 @@ class home_builder_OT_unlink_room(bpy.types.Operator):
         return {'FINISHED'}
 
 
+
+# =============================================================================
+# SPLIT OFF TO NEW ROOM
+# =============================================================================
+
+def _scene_collection_tree(scene):
+    """The scene's root collection and every collection under it."""
+    found = []
+    stack = [scene.collection]
+    while stack:
+        col = stack.pop()
+        if col in found:
+            continue
+        found.append(col)
+        stack.extend(col.children)
+    return found
+
+
+def _is_room_product(obj):
+    return (hb_utils.is_product_root(obj, _EXTRA_PRODUCT_TAGS)
+            or bool(obj.get('IS_CAGE_GROUP')))
+
+
+def _wall_of(obj):
+    """The wall an object stands on, or None."""
+    cur = obj.parent
+    while cur is not None:
+        if cur.get('IS_WALL_BP'):
+            return cur
+        cur = cur.parent
+    return None
+
+
+def _product_unit(obj):
+    """The topmost product an object belongs to, below any wall: a
+    cabinet, or the cabinet group holding it. None for walls and for
+    anything that is not part of a product."""
+    unit = None
+    cur = obj
+    while cur is not None and not cur.get('IS_WALL_BP'):
+        if _is_room_product(cur):
+            unit = cur
+        cur = cur.parent
+    return unit
+
+
+def _wall_products(wall):
+    """Products standing on a wall (its direct product children)."""
+    return [c for c in wall.children if _is_room_product(c)]
+
+
+def _descendants(obj):
+    out = []
+    stack = list(obj.children)
+    while stack:
+        child = stack.pop()
+        out.append(child)
+        stack.extend(child.children)
+    return out
+
+
+def _wall_own_objects(wall):
+    """A wall plus what belongs to the wall itself (its end point,
+    openings, windows), without the products standing on it or the
+    drawing annotations hanging off it."""
+    out = [wall]
+    stack = list(wall.children)
+    while stack:
+        child = stack.pop()
+        if _is_room_product(child) or is_2d_annotation(child):
+            continue
+        out.append(child)
+        stack.extend(child.children)
+    return out
+
+
+def _wall_neighbors(wall):
+    from ..hb_types import GeoNodeWall
+    gw = GeoNodeWall(wall)
+    found = []
+    for side in ('left', 'right'):
+        try:
+            nb = gw.get_connected_wall(side, include_loop_seam=True)
+        except Exception:
+            nb = None
+        if nb is not None and nb.obj is not None and nb.obj is not wall:
+            found.append(nb.obj)
+    return found
+
+
+def plan_room_split(scene, picked):
+    """Work out what moves into a new room for the picked objects.
+
+    Returns (move, share, units, walls_moved, walls_shared):
+      move  - objects that leave ``scene`` for the new room
+      share - objects shown in both rooms (walls still carrying
+              products that stay, and return walls the rest of the
+              room still joins)
+
+    Products move, never copy, so nothing is counted twice. A picked
+    wall brings every product on it. A wall the picked products stand
+    on moves when nothing else stands on it, otherwise it is shared.
+    The walls joined to those walls come along as returns, so the
+    ends still draw with their thickness: a bare return whose other
+    neighbors all move goes too, any other return is shared.
+    """
+    in_scene = set(scene.objects)
+    units = set()
+    host_walls = set()
+    for obj in picked:
+        if obj not in in_scene or _under_2d_annotation(obj):
+            continue
+        if obj.get('IS_WALL_BP'):
+            host_walls.add(obj)
+            units.update(p for p in _wall_products(obj) if p in in_scene)
+            continue
+        unit = _product_unit(obj)
+        if unit is None:
+            continue
+        units.add(unit)
+        wall = _wall_of(unit)
+        if wall is not None and wall in in_scene:
+            host_walls.add(wall)
+
+    walls_moved = set()
+    walls_shared = set()
+    for wall in host_walls:
+        if all(p in units for p in _wall_products(wall)):
+            walls_moved.add(wall)
+        else:
+            walls_shared.add(wall)
+
+    returns = set()
+    for wall in host_walls:
+        for nb in _wall_neighbors(wall):
+            if nb in in_scene and nb not in host_walls:
+                returns.add(nb)
+    for wall in returns:
+        bare = not _wall_products(wall)
+        if bare and all(nb in walls_moved for nb in _wall_neighbors(wall)):
+            walls_moved.add(wall)
+        else:
+            walls_shared.add(wall)
+
+    move = set()
+    for unit in units:
+        move.add(unit)
+        move.update(_descendants(unit))
+    for wall in walls_moved:
+        move.add(wall)
+        move.update(_descendants(wall))
+    share = set()
+    for wall in walls_shared:
+        share.update(_wall_own_objects(wall))
+        # Drawing annotations a moved product left on a shared wall
+        # (they are named after the product) go with it.
+        prefixes = tuple(u.name + "_" for u in units if _wall_of(u) is wall)
+        if prefixes:
+            for child in wall.children:
+                if is_2d_annotation(child) and child.name.startswith(prefixes):
+                    move.add(child)
+                    move.update(_descendants(child))
+    share -= move
+
+    # Profiles a moved moulding sweeps (a curve's bevel / taper object
+    # sits at the top level, not under the cabinet): move them when only
+    # moving curves use them, share them otherwise.
+    users = {}
+    for obj in in_scene:
+        data = obj.data if obj.type == 'CURVE' else None
+        if data is None:
+            continue
+        for ref in (data.bevel_object, data.taper_object):
+            if ref is not None and ref in in_scene:
+                users.setdefault(ref, set()).add(obj)
+    for ref, curve_users in users.items():
+        if ref in move or not (curve_users & move):
+            continue
+        if curve_users <= move:
+            move.add(ref)
+        else:
+            share.add(ref)
+
+    move &= in_scene
+    share &= in_scene
+    return move, share, units, walls_moved, walls_shared
+
+
+def _copy_room_settings(source, target):
+    """Seed a new room with the room-level settings of the room it came
+    from (ceiling height and the sizes derived from it, units, snapping).
+    Project-wide data stays on the main scene."""
+    hb_src, hb_dst = source.home_builder, target.home_builder
+    for prop in hb_src.bl_rna.properties:
+        ident = prop.identifier
+        if ident in ('rna_type', 'name', 'room_name', 'sort_order'):
+            continue
+        if prop.is_readonly or prop.type in ('POINTER', 'COLLECTION'):
+            continue
+        try:
+            setattr(hb_dst, ident, getattr(hb_src, ident))
+        except Exception:
+            pass
+    try:
+        target.hb_face_frame.top_drawer_opening_height = (
+            source.hb_face_frame.top_drawer_opening_height)
+    except Exception:
+        pass
+    target.unit_settings.system = source.unit_settings.system
+    target.unit_settings.scale_length = source.unit_settings.scale_length
+    target.unit_settings.length_unit = source.unit_settings.length_unit
+    ts_src, ts_dst = source.tool_settings, target.tool_settings
+    for ident in ('snap_elements', 'use_snap', 'snap_target',
+                  'use_snap_grid_absolute', 'use_snap_align_rotation',
+                  'use_snap_backface_culling'):
+        try:
+            setattr(ts_dst, ident, getattr(ts_src, ident))
+        except Exception:
+            pass
+
+
+def split_off_room(context, source, picked, name):
+    """Move the picked products (with their walls and returns) out of
+    ``source`` into a new room scene. Returns (new_scene, plan)."""
+    plan = plan_room_split(source, picked)
+    move, share, units = plan[0], plan[1], plan[2]
+    if not units and not plan[3]:
+        return None, plan
+
+    new_scene = bpy.data.scenes.new(name)
+    new_scene['IS_ROOM_SCENE'] = True
+    _copy_room_settings(source, new_scene)
+    if not source.get('IS_LAYOUT_VIEW') and not source.get('IS_ROOM_SCENE'):
+        source['IS_ROOM_SCENE'] = True
+
+    rooms = [s for s in hb_project.get_room_scenes() if s is not new_scene]
+    orders = [s.home_builder.sort_order for s in rooms]
+    new_scene.home_builder.sort_order = (max(orders) + 1) if orders else 0
+
+    own = _scene_collection_tree(source)
+    dest = new_scene.collection
+    for obj in move | share:
+        if obj.name not in dest.objects:
+            dest.objects.link(obj)
+    # Link first, unlink after: a source collection is often an object's
+    # only link, and dropping it first would remove the object.
+    for obj in move:
+        for col in list(obj.users_collection):
+            if col in own:
+                col.objects.unlink(obj)
+    return new_scene, plan
+
+
+class home_builder_OT_split_off_room(bpy.types.Operator):
+    bl_idname = "home_builder.split_off_room"
+    bl_label = "Split Off to New Room"
+    bl_description = ("Move the selected cabinets into a new room, with the "
+                      "walls they stand on and the return walls joined to "
+                      "those walls, so a section can be drawn on its own")
+    bl_options = {'UNDO'}
+
+    room_name: bpy.props.StringProperty(
+        name="Room Name",
+        description="Name for the new room",
+        default="Room"
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        scene = context.scene
+        if scene is None or not hb_project.is_room_scene(scene):
+            return False
+        if scene.get('IS_HOUSE_SCENE') or scene.get('IS_ROOM_VIEW'):
+            cls.poll_message_set("Not available in a house project yet")
+            return False
+        return bool(context.selected_objects)
+
+    def invoke(self, context, event):
+        existing = [s for s in bpy.data.scenes if s.get('IS_ROOM_SCENE')]
+        self.room_name = f"Room {len(existing) + 1}"
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        self.layout.prop(self, "room_name")
+
+    def execute(self, context):
+        source = context.scene
+        if hb_utils.is_room_scene(source) and context.window is not None:
+            try:
+                hb_utils.save_view_state(source)
+            except Exception:
+                pass
+        new_scene, plan = split_off_room(
+            context, source, list(context.selected_objects),
+            self.room_name or "Room")
+        if new_scene is None:
+            self.report({'WARNING'}, "Select the cabinets or walls to split off")
+            return {'CANCELLED'}
+        units, moved_walls, shared_walls = plan[2], plan[3], plan[4]
+
+        if context.window is not None:
+            context.window.scene = new_scene
+            try:
+                hb_utils.set_plan_view()
+                hb_utils.save_view_state(new_scene)
+            except Exception:
+                pass
+
+        self.report({'INFO'},
+                    f"Split off {len(units)} product(s) into {new_scene.name}: "
+                    f"{len(moved_walls)} wall(s) moved, "
+                    f"{len(shared_walls)} shared with {source.name}")
+        return {'FINISHED'}
+
+
 # =============================================================================
 # REGISTRATION
 # =============================================================================
@@ -852,6 +1167,7 @@ classes = (
     home_builder_OT_delete_room,
     home_builder_OT_rename_room,
     home_builder_OT_duplicate_room,
+    home_builder_OT_split_off_room,
     home_builder_OT_move_room_scene,
     home_builder_OT_toggle_link_room,
     home_builder_OT_toggle_linked_room_category,

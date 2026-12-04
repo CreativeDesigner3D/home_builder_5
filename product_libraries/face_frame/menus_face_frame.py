@@ -294,6 +294,8 @@ class HOME_BUILDER_MT_face_frame_cabinet_commands(bpy.types.Menu):
             layout.prop(_ex_root.face_frame_cabinet, 'existing_cabinet')
 
         layout.separator()
+        layout.operator("home_builder.split_off_room",
+                        text="Split Off to New Room", icon='SCENE_DATA')
         layout.operator("hb_face_frame.delete_cabinet",
                         text="Delete Cabinet", icon='X')
 
@@ -318,6 +320,8 @@ class HOME_BUILDER_MT_face_frame_cabinet_group_commands(bpy.types.Menu):
         layout.separator()
         layout.operator("hb_face_frame.ungroup_cabinet",
                         text="Ungroup Cabinet", icon='GROUP')
+        layout.operator("home_builder.split_off_room",
+                        text="Split Off to New Room", icon='SCENE_DATA')
 
 
 class HOME_BUILDER_MT_face_frame_bay_back_type(bpy.types.Menu):
