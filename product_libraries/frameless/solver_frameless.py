@@ -2304,6 +2304,44 @@ def recalculate_cabinet(obj):
     if bay is not None:
         solve_cage_tree(bay)
         _raise_back_over_appliance(root, parts, bay)
+        _sync_cooktop_annotation(root, bay)
+
+
+COOKTOP_ANNOTATION_ROLE = 'APPLIANCE_ANNOTATION'
+
+
+def _sync_cooktop_annotation(root, bay):
+    """A cooktop base shows the COOKTOP square and word over its bay in
+    plan and elevation, the same annotation a face frame cooktop bay
+    carries; any other cabinet has none."""
+    from ...hb_types import GeoNodeRectangle
+    current = [c for c in bay.children
+               if c.get(PART_ROLE_KEY) == COOKTOP_ANNOTATION_ROLE]
+    if not root.get('IS_COOKTOP_CABINET'):
+        for obj in current:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        return
+    for obj in current[1:]:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    dim_x, dim_y, dim_z = cage_dims(bay)
+    margin = min(inch(2.0), dim_x * 0.25)
+    if current:
+        rect = GeoNodeRectangle(current[0])
+    else:
+        rect = GeoNodeRectangle()
+        rect.create("Cooktop Annotation")
+        rect.obj.parent = bay
+        rect.obj[PART_ROLE_KEY] = COOKTOP_ANNOTATION_ROLE
+        rect.obj['IS_2D_ANNOTATION'] = True
+        rect.obj['APPLIANCE_ANNOTATION'] = True
+        rect.obj['IS_COOKTOP_ANNOTATION'] = True
+        rect.set_input('Line Thickness', inch(0.05))
+        rect.set_input('Text', 'COOKTOP')
+        rect.set_input('Text Size', inch(2.0))
+        rect.set_input('Text Y Offset', inch(-4.0))
+    rect.obj.location = (margin, dim_y / 4.0, dim_z + inch(0.5))
+    rect.set_input('Dim X', dim_x - margin * 2.0)
+    rect.set_input('Dim Y', dim_y / 2.0)
 
 
 def _local_z(obj, ancestor):
