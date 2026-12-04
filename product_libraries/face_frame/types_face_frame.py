@@ -9644,9 +9644,17 @@ class FaceFrameCabinet(GeoNodeCage):
         bm.free()
         cutter_obj.location = (0.0, 0.0, 0.0)
 
+    def _iter_ada_cut_targets(self):
+        """The wedge targets plus the mid divisions: on a multi-bay
+        accessible sink the partitions rake with the sides."""
+        yield from self._iter_wedge_cut_targets()
+        for child in self.obj.children:
+            if child.get('hb_part_role') == PART_ROLE_MID_DIVISION:
+                yield child
+
     def _apply_ada_cuts(self, cutter_obj):
         """Point every carcass part the rake meets at the cutter."""
-        for part in self._iter_wedge_cut_targets():
+        for part in self._iter_ada_cut_targets():
             mod = part.modifiers.get(ADA_CUT_MOD_NAME)
             if mod is None:
                 mod = part.modifiers.new(name=ADA_CUT_MOD_NAME,
@@ -9658,7 +9666,7 @@ class FaceFrameCabinet(GeoNodeCage):
 
     def _cleanup_ada_cutter_and_cuts(self):
         """Reverse of the two above. No-op with nothing to undo."""
-        for part in self._iter_wedge_cut_targets():
+        for part in self._iter_ada_cut_targets():
             mod = part.modifiers.get(ADA_CUT_MOD_NAME)
             if mod is not None:
                 part.modifiers.remove(mod)
@@ -9774,7 +9782,9 @@ class FaceFrameCabinet(GeoNodeCage):
                     bpy.data.objects.remove(child, do_unlink=True)
                     if mesh is not None and mesh.users == 0:
                         bpy.data.meshes.remove(mesh)
-            elif role == PART_ROLE_TOP_RAIL:
+            elif role in (PART_ROLE_TOP_RAIL, PART_ROLE_MID_STILE):
+                # The band stands in for the top rail, and a mid stile
+                # under it would hang into the knee space.
                 hide = PART_ROLE_ADA_FRONT in specs
                 if hide or child.get('hb_ada_hidden'):
                     child.hide_viewport = hide
@@ -18490,6 +18500,16 @@ class ADASinkCabinet(SinkFaceFrameCabinet):
                 # front, and a door here would swing into the knee space.
                 opening.face_frame_opening.front_type = 'NONE'
         self.recalculate()
+
+    def insert_bay(self, anchor_index, direction):
+        """One more sink bay, open underneath like the rest: no bottom,
+        and a partition between it and its neighbour."""
+        new_bay = super().insert_bay(anchor_index, direction)
+        if new_bay is not None and not new_bay.face_frame_bay.remove_bottom:
+            with suspend_recalc():
+                new_bay.face_frame_bay.remove_bottom = True
+            recalculate_face_frame_cabinet(self.obj)
+        return new_bay
 
 
 class UpperFaceFrameCabinet(FaceFrameCabinet):

@@ -3587,8 +3587,13 @@ def _void_gap(layout, gap_index):
     """
     bay_a = layout.bays[gap_index]
     bay_b = layout.bays[gap_index + 1]
-    return bool(bay_a.get('remove_carcass') or bay_b.get('remove_carcass')
-                or bay_a.get('remove_bottom') or bay_b.get('remove_bottom'))
+    if bay_a.get('remove_carcass') or bay_b.get('remove_carcass'):
+        return True
+    # A floating cabinet hangs above open air: a bay without a bottom
+    # holds no floor-standing appliance, so its division stays in the box.
+    if layout.toe_kick_type == 'FLOATING':
+        return False
+    return bool(bay_a.get('remove_bottom') or bay_b.get('remove_bottom'))
 
 
 def _segment_x_bounds(layout, start, end):

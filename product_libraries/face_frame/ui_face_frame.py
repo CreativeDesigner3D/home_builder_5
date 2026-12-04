@@ -622,6 +622,20 @@ def draw_ada_sink_options(layout, root):
     sub.prop(cab, 'ada_side_front_run', text="Band At Front")
     sub.prop(cab, 'ada_side_front_height', text="Band Height")
 
+    # Sink bays: one per sink, a partition between each pair.
+    bays = [c for c in root.children
+            if c.get(types_face_frame.TAG_BAY_CAGE)]
+    row = box.row(align=True)
+    row.label(text="Sink Bays: %d" % len(bays))
+    sub = row.row(align=True)
+    # Deleting the only bay deletes the cabinet.
+    sub.enabled = len(bays) > 1
+    op = sub.operator('hb_face_frame.delete_bay', text="", icon='REMOVE')
+    op.bay_index = max(len(bays) - 1, 0)
+    op = row.operator('hb_face_frame.insert_bay', text="", icon='ADD')
+    op.bay_index = max(len(bays) - 1, 0)
+    op.direction = 'AFTER'
+
     col = box.column(align=True)
     col.prop(cab, 'ada_front_construction', text="Front")
     sub = col.row(align=True)
