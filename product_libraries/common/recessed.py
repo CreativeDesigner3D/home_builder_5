@@ -298,6 +298,36 @@ def remove_orphans():
     return count
 
 
+def plan_notches(wall, thickness):
+    """[(x0, x1, reach)] along ``wall``: where recessed cabinets go into
+    it, how far back from the room face, for drawing the wall in plan.
+    Overlapping openings (a stacked base and upper) merge, keeping the
+    deeper reach."""
+    from . import countertop_common as ct
+    spans = []
+    for child in wall.children:
+        if OWNER_KEY not in child or not cutters.is_cutter(child):
+            continue
+        if not any(m.show_viewport for _h, m in cutters.hosts_of(child)):
+            continue
+        xs = [p[0] for p in ct.outline_of(child)]
+        if not xs:
+            continue
+        reach = min(-float(child.get(ct.TOP_KEY, 0.0)), thickness)
+        if reach > 0.0:
+            spans.append([min(xs), max(xs), reach])
+    spans.sort()
+    merged = []
+    for span in spans:
+        if merged and span[0] <= merged[-1][1] + 1e-6:
+            last = merged[-1]
+            last[1] = max(last[1], span[1])
+            last[2] = max(last[2], span[2])
+        else:
+            merged.append(span)
+    return [tuple(m) for m in merged]
+
+
 # ---------------------------------------------------------------------------
 # Keeping openings matched
 # ---------------------------------------------------------------------------

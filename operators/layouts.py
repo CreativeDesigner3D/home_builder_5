@@ -4234,9 +4234,18 @@ class home_builder_layouts_OT_generate_2d_plan(bpy.types.Operator):
                 p.z = base_z
                 return p
 
+            # Recessed cabinets set into the wall: the wall is drawn
+            # around them (a notch, or a gap where they go right through).
+            from ..product_libraries.common import recessed
+            notches = [] if arc else recessed.plan_notches(wall_obj, thickness)
+
             # Create quad for each solid segment, the wall's ends as built,
             # straight at openings
             for seg_start, seg_end in segments:
+                if notches and _add_notched_segment(
+                        bm, plan_point, seg_start, seg_end, length, thickness,
+                        ext, notches):
+                    continue
                 x0_inside = x0_outside = seg_start
                 x1_inside = x1_outside = seg_end
 
@@ -4281,6 +4290,75 @@ class home_builder_layouts_OT_generate_2d_plan(bpy.types.Operator):
 
         return obj
 
+
+
+def _add_notched_segment(bm, plan_point, seg_start, seg_end, length,
+                         thickness, ext, notches):
+    """Add a straight wall segment with recess notches in its room face.
+    Each run of wall between through-cuts becomes one face, so the
+    outline goes around the notches with no seams across the wall.
+    False when no notch touches the segment (the caller adds the plain
+    quad)."""
+    eps = 1e-5
+    inside = [(max(a, seg_start), min(b, seg_end), r) for a, b, r in notches
+              if b > seg_start + eps and a < seg_end - eps]
+    if not inside:
+        return False
+    runs = []
+    start = seg_start
+    partial = []
+    for a, b, r in inside:
+        if r >= thickness - eps:
+            if a > start + eps:
+                runs.append((start, a, partial))
+            partial = []
+            start = b
+        else:
+            partial.append((a, b, r))
+    if seg_end > start + eps:
+        runs.append((start, seg_end, partial))
+
+    for run_start, run_end, cuts in runs:
+        x0_in = x0_out = run_start
+        x1_in = x1_out = run_end
+        if abs(run_start) < 0.001:
+            x0_in, x0_out = ext['back'][0], ext['front'][0]
+        if abs(run_end - length) < 0.001:
+            x1_in, x1_out = ext['back'][1], ext['front'][1]
+        inner = []
+        x = run_start
+        for a, b, r in cuts:
+            if a <= run_start + eps:
+                inner.append((x0_in, r))
+            else:
+                inner.append((x0_in if not inner else x, 0.0))
+                inner.append((a, 0.0))
+                inner.append((a, r))
+            if b >= run_end - eps:
+                inner.append((x1_in, r))
+                x = None
+                break
+            inner.append((b, r))
+            inner.append((b, 0.0))
+            x = b
+        if x is not None:
+            if not inner:
+                inner.append((x0_in, 0.0))
+            inner.append((x1_in, 0.0))
+        points = inner + [(x1_out, thickness), (x0_out, thickness)]
+        clean = []
+        for p in points:
+            if not clean or (abs(p[0] - clean[-1][0]) > eps
+                             or abs(p[1] - clean[-1][1]) > eps):
+                clean.append(p)
+        if len(clean) > 2 and (abs(clean[0][0] - clean[-1][0]) <= eps
+                               and abs(clean[0][1] - clean[-1][1]) <= eps):
+            clean.pop()
+        if len(clean) < 3:
+            continue
+        verts = [bm.verts.new(plan_point(px, py)) for px, py in clean]
+        bm.faces.new(verts)
+    return True
 
 
 def _meters_to_room_dim(value):
