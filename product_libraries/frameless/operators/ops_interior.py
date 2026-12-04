@@ -216,6 +216,23 @@ def pullout_size_limits(entry):
     return (min_w, max_w), (min_h, max_h)
 
 
+def pullout_too_small(opening, entry):
+    """Why the pullout product ``entry`` can't go in ``opening`` (it is
+    below the product's minimum opening width or height), or ''. An
+    opening larger than a ranged unit's maximum is only flagged."""
+    if not entry:
+        return ''
+    dim_x, _dim_y, dim_z = solver_frameless.cage_dims(opening)
+    size = (dim_x / units.inch(1.0), dim_z / units.inch(1.0))
+    for label, value, (low, _high) in zip(
+            ("wide", "high"), size, pullout_size_limits(entry)):
+        if low is not None and value + 1e-6 < low:
+            return '%s needs a %g" %s opening; this one is %g"' % (
+                entry.get('name', entry.get('code', '')), low, label,
+                round(value, 3))
+    return ''
+
+
 def _draw_pullout_fit(layout, opening, entry):
     """The opening's size beside what the picked product takes, with a
     warning on the side that is out of range."""
@@ -292,8 +309,17 @@ class hb_frameless_OT_pullout_model(bpy.types.Operator):
         if opening is None:
             return {'CANCELLED'}
         props = opening.face_frame_opening
-        props.pullout_accessory_code = ('' if self.clear or self.product == 'NONE'
-                                        else self.product)
+        code = '' if self.clear or self.product == 'NONE' else self.product
+        if code:
+            # Refused, not just flagged, as in the face frame picker.
+            from .... import accessory_registry
+            why = pullout_too_small(opening, accessory_registry.lookup(
+                _ff_ops()._PULLOUT_HOST, code))
+            if why:
+                self.report({'ERROR'},
+                            why + ". Widen the opening or pick another model")
+                return {'CANCELLED'}
+        props.pullout_accessory_code = code
         hb_utils.run_calc_fix(context, opening)
         return {'FINISHED'}
 
@@ -1948,14 +1974,18 @@ class hb_frameless_OT_add_opening_accessory(bpy.types.Operator):
             return
         box.label(text="Accessory: %s" % entry.get('name', self.product))
         mw = entry.get('min_opening_w')
+        ow = solver_frameless.cage_dims(host)[0] / inch(1)
+        box.label(text="Opening: %g\" wide" % round(ow, 3))
         if mw is None:
             box.label(text="Minimum opening width: not specified")
             return
-        box.label(text="Minimum opening width: %g\"" % mw)
-        ow = solver_frameless.cage_dims(host)[0] / inch(1)
+        row = box.row()
         if ow + 1e-6 < mw:
-            box.label(text="Opening is %g\" wide - below the minimum" % round(ow, 3),
+            row.alert = True
+            row.label(text="Needs a %g\" opening - this one is too small" % mw,
                       icon='ERROR')
+        else:
+            row.label(text="Minimum opening width: %g\"" % mw, icon='CHECKMARK')
 
     def execute(self, context):
         host = _accessory_host_obj(self, context)
@@ -1965,7 +1995,8 @@ class hb_frameless_OT_add_opening_accessory(bpy.types.Operator):
         if self.product in ('NONE', ''):
             self.report({'WARNING'}, "No accessory selected")
             return {'CANCELLED'}
-        ok, message = place_catalog_accessory(context, host, self.product)
+        ok, message = place_catalog_accessory(context, host, self.product,
+                                              check_size=True)
         self.report({'INFO'} if ok else {'WARNING'}, message)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
@@ -2043,7 +2074,7 @@ def _convert_to_pullout(context, host):
     return _find_pullout(container)
 
 
-def place_catalog_accessory(context, host, code):
+def place_catalog_accessory(context, host, code, check_size=False):
     """Put catalog product ``code`` in the door or open opening (or
     division section) ``host``: (ok, message).
 
@@ -2058,6 +2089,15 @@ def place_catalog_accessory(context, host, code):
     if entry is None:
         return False, "That accessory doesn't go in this opening"
     name = entry.get('name', code)
+    mw = entry.get('min_opening_w')
+    if check_size and mw:
+        # The carcass opening has to take the product's minimum width,
+        # as the face frame pickers check it against the frame opening.
+        ow = solver_frameless.cage_dims(host)[0] / inch(1)
+        if ow + 1e-6 < mw:
+            return False, ('%s needs a %g" opening; this one is %g". Widen '
+                           'the opening or pick another accessory'
+                           % (name, mw, round(ow, 3)))
     if (entry.get('host') == interior_items.PULLOUT_ACCESSORY_HOST
             and not host.get('IS_FRAMELESS_INTERIOR_SECTION')):
         pullout = _convert_to_pullout(context, host)
