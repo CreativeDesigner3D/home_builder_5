@@ -961,20 +961,36 @@ def y_span_at(points, x):
     return (min(ys), max(ys)) if ys else None
 
 
-DRAWBOLT_INSET = 3.5 * 0.0254
-DRAWBOLT_MAX_SPACING = 6.5 * 0.0254
+_DB_IN = 0.0254
 
 
 def drawbolt_offsets(depth):
     """Where the drawbolts go across a joint ``depth`` deep, measured
-    from its front: 3-1/2" in from front and back, the rest evenly
-    between, never more than 6-1/2" apart."""
-    usable = depth - 2.0 * DRAWBOLT_INSET
-    if usable <= 1e-6:
+    from its front, from the shop's spacing table (looked up at the
+    table row at or below the depth):
+
+    - under 7": one drawbolt, centered
+    - 7" to 11-1/2": two, 2" in from front and back
+    - 11-1/2" and deeper (rows every 3"): 3-1/2" in from the front,
+      then 6" on center, the last one 2" from the back (3" after the
+      one before it on the odd rows)
+    """
+    d = depth / _DB_IN
+    if d < 7.0 - 1e-6:
         return [depth / 2.0]
-    count = int(math.ceil(usable / DRAWBOLT_MAX_SPACING - 1e-9)) + 1
-    step = usable / (count - 1)
-    return [DRAWBOLT_INSET + step * i for i in range(count)]
+    if d < 11.5 - 1e-6:
+        row = min(float(math.floor(d + 1e-6)), 10.0)
+        return [2.0 * _DB_IN, (row - 2.0) * _DB_IN]
+    row = 11.5 + 3.0 * math.floor((d - 11.5) / 3.0 + 1e-6)
+    last = row - 2.0
+    offs = []
+    x = 3.5
+    while x <= last + 1e-6:
+        offs.append(x)
+        x += 6.0
+    if last - offs[-1] > 1e-6:
+        offs.append(last)
+    return [o * _DB_IN for o in offs]
 
 
 def drawbolts(obj):
