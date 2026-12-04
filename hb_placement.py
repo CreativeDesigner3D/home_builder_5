@@ -791,6 +791,11 @@ class PlacementMixin:
             # Skip helper objects
             if child.get('obj_x'):
                 continue
+            # Drawing-only children (return-wall fills and labels) are not
+            # in the room, and neither is anything no longer linked to a
+            # collection; counting them stopped placement at an old wall end.
+            if child.get('IS_2D_ANNOTATION') or not child.users_collection:
+                continue
             # Skip the object(s) being placed
             if child in excluded:
                 continue
