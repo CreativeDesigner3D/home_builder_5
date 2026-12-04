@@ -1483,6 +1483,190 @@ def ensure_dimension_leader_extras(ng):
     _invalidate_input_cache(ng)
 
 
+DIMENSION_TEXT_GAP_NODE = 'Additional Text Gap'
+# Clearance between the additional text and the dimension line, per
+# unit of Text Size.
+DIMENSION_TEXT_GAP_PAD = 0.15
+
+
+def ensure_dimension_text_gap(ng):
+    """Open the dimension line around the additional text too.
+
+    The gap in the line is sized from the measured value only, so
+    additional text that sits on the line (moved along it with its
+    offsets, or several lines of it) had the line drawn through it.
+    Adds, per arm, a step that pulls the arm's end back to clear every
+    additional-text glyph the line passes through, plus a clearance of
+    DIMENSION_TEXT_GAP_PAD x Text Size: the start arm ends before the
+    nearest such glyph, the end arm starts after the farthest. Arms only
+    ever get shorter, and text set fully off the line (or no additional
+    text) leaves the line exactly as before. Idempotent versioning
+    fixup; leaves an unexpected topology alone.
+    """
+    if ng is None or ng.nodes.get(DIMENSION_TEXT_GAP_NODE):
+        return
+    arm_a = ng.nodes.get('Instance on Points.002')
+    arm_b = ng.nodes.get('Instance on Points.003')
+    pts = ng.nodes.get('Reroute.012')
+    place = ng.nodes.get('Instance on Points.006')
+    extra = ng.nodes.get('Transform.001')
+    fill = ng.nodes.get('Fill Curve')
+    if not all((arm_a, arm_b, pts, place, extra, fill)):
+        return
+    if not (place.inputs['Points'].links and place.inputs['Rotation'].links
+            and place.inputs['Selection'].links):
+        return
+    gi = next((n for n in ng.nodes if n.type == 'GROUP_INPUT'), None)
+    if gi is None or 'Text Size' not in gi.outputs \
+            or 'Line Thickness' not in gi.outputs:
+        return
+    x0 = place.location.x
+    y0 = place.location.y - 900
+    L = ng.links.new
+
+    def node(kind, dx, dy, **attrs):
+        n = ng.nodes.new(kind)
+        n.location = (x0 + dx, y0 + dy)
+        for k, v in attrs.items():
+            setattr(n, k, v)
+        return n
+
+    def vmath(op, dx, dy, a=None, b=None):
+        n = node('ShaderNodeVectorMath', dx, dy, operation=op)
+        if a is not None:
+            L(a, n.inputs[0])
+        if b is not None:
+            L(b, n.inputs[1])
+        return n
+
+    def math(op, dx, dy, a=None, b=None):
+        n = node('ShaderNodeMath', dx, dy, operation=op)
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L(v, n.inputs[i])
+        return n
+
+    # The dimension line: its start point, direction and in-plane normal.
+    p0 = node('GeometryNodeSampleIndex', 0, 0, data_type='FLOAT_VECTOR',
+              domain='POINT')
+    L(pts.outputs[0], p0.inputs['Geometry'])
+    pos = node('GeometryNodeInputPosition', -200, -100)
+    L(pos.outputs[0], p0.inputs['Value'])
+    p0.inputs['Index'].default_value = 0
+    p2 = node('GeometryNodeSampleIndex', 0, -200, data_type='FLOAT_VECTOR',
+              domain='POINT')
+    L(pts.outputs[0], p2.inputs['Geometry'])
+    L(pos.outputs[0], p2.inputs['Value'])
+    p2.inputs['Index'].default_value = 2
+    span = vmath('SUBTRACT', 200, -100, p2.outputs[0], p0.outputs[0])
+    length = vmath('LENGTH', 400, -250, span.outputs[0])
+    direction = vmath('NORMALIZE', 400, -100, span.outputs[0])
+    normal = vmath('CROSS_PRODUCT', 600, -100)
+    normal.inputs[0].default_value = (0.0, 0.0, 1.0)
+    L(direction.outputs[0], normal.inputs[1])
+    rel = vmath('SUBTRACT', 400, 100, pos.outputs[0], p0.outputs[0])
+    along = vmath('DOT_PRODUCT', 800, 100, rel.outputs[0],
+                  direction.outputs[0])
+    across = vmath('DOT_PRODUCT', 800, -50, rel.outputs[0],
+                   normal.outputs[0])
+
+    # The additional text alone, filled and placed like the value.
+    fill2 = node('GeometryNodeFillCurve', 0, 400)
+    for sock in fill.inputs:
+        if sock.links or not hasattr(sock, 'default_value'):
+            continue
+        try:
+            fill2.inputs[sock.identifier].default_value = sock.default_value
+        except (KeyError, AttributeError, TypeError):
+            pass
+    if hasattr(fill, 'mode'):
+        fill2.mode = fill.mode
+    L(extra.outputs['Geometry'], fill2.inputs['Curve'])
+    inst = node('GeometryNodeInstanceOnPoints', 200, 400)
+    L(place.inputs['Points'].links[0].from_socket, inst.inputs['Points'])
+    L(place.inputs['Selection'].links[0].from_socket,
+      inst.inputs['Selection'])
+    L(place.inputs['Rotation'].links[0].from_socket,
+      inst.inputs['Rotation'])
+    L(fill2.outputs['Mesh'], inst.inputs['Instance'])
+    text = node('GeometryNodeRealizeInstances', 400, 400)
+    L(inst.outputs['Instances'], text.inputs['Geometry'])
+
+    # Glyphs the line runs through: each island's span across the line
+    # straddles it (within one line thickness).
+    island = node('GeometryNodeInputMeshIsland', 600, 300)
+    span_across = node('GeometryNodeFieldMinAndMax', 1000, 300)
+    span_across.data_type = 'FLOAT'
+    span_across.domain = 'POINT'
+    L(across.outputs['Value'], span_across.inputs['Value'])
+    L(island.outputs['Island Index'], span_across.inputs['Group Index'])
+    neg = math('MULTIPLY', 1000, 100, gi.outputs['Line Thickness'], -1.0)
+    below = math('LESS_THAN', 1200, 350, span_across.outputs['Min'],
+                 gi.outputs['Line Thickness'])
+    above = math('GREATER_THAN', 1200, 200, span_across.outputs['Max'],
+                 neg.outputs[0])
+    hit = math('MULTIPLY', 1400, 300, below.outputs[0], above.outputs[0])
+    hit_bool = node('FunctionNodeCompare', 1600, 300, data_type='FLOAT',
+                    operation='GREATER_THAN')
+    L(hit.outputs[0], hit_bool.inputs['A'])
+    hit_bool.inputs['B'].default_value = 0.5
+    stat_t = node('GeometryNodeAttributeStatistic', 1800, 400,
+                  data_type='FLOAT', domain='POINT')
+    L(text.outputs['Geometry'], stat_t.inputs['Geometry'])
+    L(hit_bool.outputs['Result'], stat_t.inputs['Selection'])
+    L(along.outputs['Value'], stat_t.inputs['Attribute'])
+    stat_any = node('GeometryNodeAttributeStatistic', 1800, 150,
+                    data_type='FLOAT', domain='POINT')
+    L(text.outputs['Geometry'], stat_any.inputs['Geometry'])
+    L(hit.outputs[0], stat_any.inputs['Attribute'])
+
+    pad = math('MULTIPLY', 1800, -100, gi.outputs['Text Size'],
+               DIMENSION_TEXT_GAP_PAD)
+    # Start arm ends at max(first glyph - pad, 0); end arm starts at
+    # min(last glyph + pad, line length).
+    stop = math('SUBTRACT', 2000, 400, stat_t.outputs['Min'], pad.outputs[0])
+    stop = math('MAXIMUM', 2200, 400, stop.outputs[0], 0.0)
+    start = math('ADD', 2000, 200, stat_t.outputs['Max'], pad.outputs[0])
+    start = math('MINIMUM', 2200, 200, start.outputs[0],
+                 length.outputs['Value'])
+
+    for i, (arm, sign) in enumerate(((arm_a, 1.0), (arm_b, -1.0))):
+        y = -400 - 300 * i
+        consumers = [lk.to_socket for lk in arm.outputs['Instances'].links]
+        real = node('GeometryNodeRealizeInstances', 2000, y)
+        L(arm.outputs['Instances'], real.inputs['Geometry'])
+        if sign > 0:
+            # pull back = max(0, t - stop), toward the start
+            over = math('SUBTRACT', 2200, y, along.outputs['Value'],
+                        stop.outputs[0])
+        else:
+            # push on = max(0, start - t), toward the end
+            over = math('SUBTRACT', 2200, y, start.outputs[0],
+                        along.outputs['Value'])
+        over = math('MAXIMUM', 2400, y, over.outputs[0], 0.0)
+        gate = math('MULTIPLY', 2600, y, over.outputs[0],
+                    stat_any.outputs['Max'])
+        amount = math('MULTIPLY', 2800, y, gate.outputs[0], -sign)
+        move = vmath('SCALE', 3000, y, direction.outputs[0])
+        L(amount.outputs[0], move.inputs['Scale'])
+        sp = node('GeometryNodeSetPosition', 3200, y)
+        L(real.outputs['Geometry'], sp.inputs['Geometry'])
+        L(move.outputs[0], sp.inputs['Offset'])
+        if i == 0:
+            sp.name = sp.label = DIMENSION_TEXT_GAP_NODE
+        else:
+            sp.name = sp.label = DIMENSION_TEXT_GAP_NODE + ' End'
+        for sock in consumers:
+            for lk in list(sock.links):
+                if lk.from_node == arm:
+                    ng.links.remove(lk)
+            L(sp.outputs['Geometry'], sock)
+
+
 class GeoNodeDimension(GeoNodeObject):
 
     @staticmethod
@@ -1515,6 +1699,7 @@ class GeoNodeDimension(GeoNodeObject):
         # vertical dims too (no-op once patched; see the function docs).
         ensure_dimension_text_offset_basis(
             bpy.data.node_groups.get('GeoNodeDimension'))
+        ensure_dimension_text_gap(dimension_node_group(self.obj))
         self.obj['IS_2D_ANNOTATION'] = True
         self.obj['IS_DIMENSION'] = True  
         self.obj['MENU_ID'] = 'HOME_BUILDER_MT_dimension_commands'  # right-click commands (ui/menus.py)
