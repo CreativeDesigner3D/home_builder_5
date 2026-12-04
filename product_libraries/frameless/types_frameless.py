@@ -2091,6 +2091,42 @@ def _add_angled_face_door(cabinet):
     door.obj[solver_frameless.PART_ROLE_KEY] = 'DIAGONAL_DOOR'
 
 
+def add_corner_opening(root_obj, swing=None):
+    """Give a diagonal corner a bay holding a door, in place of the
+    fixed diagonal door: the bay turns onto the angled face, so Change
+    Bay / Opening and the other bay commands work on it like on any
+    cabinet. An old diagonal door is removed and its swing kept.
+    Returns the bay, or None when the cabinet is not a diagonal corner
+    or already has one."""
+    if root_obj.get('CORNER_TYPE') != 'DIAGONAL':
+        return None
+    if any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root_obj.children):
+        return None
+    if swing is None:
+        swing = int(root_obj.get('Door Swing', 0))
+    # The old door's reveals carry over, so the upgraded door lands
+    # where it was.
+    reveals = {key: root_obj[src] for key, src in (
+        ('Top Reveal', 'Top Reveal'), ('Bottom Reveal', 'Bottom Reveal'),
+        ('Left Reveal', 'Outer Reveal'), ('Right Reveal', 'Outer Reveal'))
+        if src in root_obj}
+    for child in list(root_obj.children):
+        if child.get(solver_frameless.PART_ROLE_KEY) == 'DIAGONAL_DOOR':
+            for obj in list(child.children_recursive) + [child]:
+                bpy.data.objects.remove(obj, do_unlink=True)
+    cabinet = CornerCabinet(root_obj)
+    bay = cabinet._add_carcass_bay()
+    doors = Doors()
+    doors.door_pull_location = 'Tall' if root_obj.get('CABINET_TYPE') == 'TALL' else 'Base'
+    cabinet.add_cage_to_bay(doors)
+    doors.obj['Door Swing'] = min(max(swing, 0), 1)
+    for key, value in reveals.items():
+        if key in doors.obj:
+            doors.obj[key] = value
+    solver_frameless.recalculate_cabinet(root_obj)
+    return bay.obj
+
+
 class CornerCabinet(Cabinet):
     """Base class for corner cabinets.
     
@@ -2313,8 +2349,7 @@ class DiagonalCornerBaseCabinet(CornerCabinet):
         self.obj['CABINET_TYPE'] = 'BASE'
         self.obj['CORNER_TYPE'] = 'DIAGONAL'
         self.obj['IS_CORNER_CABINET'] = True
-        self.add_diagonal_door()
-        solver_frameless.recalculate_cabinet(self.obj)
+        add_corner_opening(self.obj, swing=0)
 
     def add_corner_modifier(self, part):
         """Diagonal uses CPM_CHAMFER to cut a 45 degree angle; the solver
@@ -2380,8 +2415,7 @@ class DiagonalCornerTallCabinet(CornerCabinet):
         self.obj['CABINET_TYPE'] = 'TALL'
         self.obj['CORNER_TYPE'] = 'DIAGONAL'
         self.obj['IS_CORNER_CABINET'] = True
-        self.add_diagonal_door()
-        solver_frameless.recalculate_cabinet(self.obj)
+        add_corner_opening(self.obj, swing=0)
 
     def add_corner_modifier(self, part):
         chamfer = part.add_part_modifier('CPM_CHAMFER', 'Chamfer')

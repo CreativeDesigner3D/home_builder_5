@@ -1604,7 +1604,42 @@ class hb_frameless_OT_finish_interior(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
+    """Swap a diagonal corner's fixed door for a bay with a door in it,
+    so Change Bay / Opening and the other bay commands work on it"""
+    bl_idname = "hb_frameless.add_corner_opening"
+    bl_label = "Make Corner Opening Editable"
+    bl_description = ("Give this diagonal corner a bay, so its door can be "
+                      "changed to other openings (doors, shelves, open)")
+    bl_options = {'UNDO'}
+
+    @staticmethod
+    def _targets(context):
+        roots = []
+        for obj in context.selected_objects or [context.active_object]:
+            root = solver_frameless.cabinet_root(obj) if obj else None
+            if (root is not None and root not in roots
+                    and root.get('CORNER_TYPE') == 'DIAGONAL'
+                    and not any(c.get('IS_FRAMELESS_BAY_CAGE')
+                                for c in root.children)):
+                roots.append(root)
+        return roots
+
+    @classmethod
+    def poll(cls, context):
+        return bool(cls._targets(context))
+
+    def execute(self, context):
+        done = 0
+        for root in self._targets(context):
+            if types_frameless.add_corner_opening(root) is not None:
+                done += 1
+        self.report({'INFO'}, f"{done} corner cabinet(s) now have an editable opening")
+        return {'FINISHED'}
+
+
 classes = (
+    hb_frameless_OT_add_corner_opening,
     hb_frameless_OT_adjust_multiple_cabinet_widths,
     hb_frameless_OT_equalize_cabinet_widths,
     hb_frameless_OT_cabinet_prompts,

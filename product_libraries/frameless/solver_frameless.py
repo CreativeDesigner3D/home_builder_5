@@ -1947,6 +1947,87 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
         _solve_diagonal_toe_kick(root, parts, p, dim_x, dim_y)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
+        _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
+
+
+def _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z):
+    """A diagonal corner's bay: turned square to the angled face, so
+    every front built in it lands on the face like the single diagonal
+    door did. Its width runs between the two side boards (the fronts
+    overlay them less the reveal), its depth to the inside corner.
+    Shelves in it are laid back over the whole corner (see
+    _corner_shelf)."""
+    bay = parts.get('BAY')
+    if bay is None:
+        return
+    frame = _diagonal_frame(root, dim_x, dim_y)
+    if frame is None:
+        return
+    (ax, ay), u, n, face = frame
+    bottom_t = 0.0 if p.rb else p.bt
+    z0 = p.tkh + bottom_t
+    # The inside corner, at the inner faces of the two backs.
+    ins = corner_back_inset() if p.tongue > 0.0 else 0.0
+    cx, cy = ins + p.lbk, -(ins + p.rbk)
+    depth = max((ax - cx) * n[0] + (ay - cy) * n[1], 0.0)
+    bay.rotation_euler = (0.0, 0.0, math.atan2(u[1], u[0]))
+    set_cage(bay, (ax + u[0] * p.lt, ay + u[1] * p.lt, z0),
+             dim_x=max(face - p.lt - p.rt, 0.0), dim_y=depth,
+             dim_z=dim_z - z0 - p.tt)
+
+
+def diagonal_corner_root(obj):
+    """The diagonal corner cabinet ``obj`` sits in, when it has a bay."""
+    root = cabinet_root(obj)
+    if (root is None or root.get('CORNER_TYPE') != 'DIAGONAL'
+            or carcass_kind(root) != 'CORNER_BASE'):
+        return None
+    return root
+
+
+def _root_matrix(obj, root):
+    """``obj``'s placement in ``root``'s space from the local
+    transforms (matrix_world is stale mid-solve)."""
+    m = Matrix.Identity(4)
+    node = obj
+    while node is not None and node is not root:
+        m = node.matrix_parent_inverse @ node.matrix_basis @ m
+        node = node.parent
+    return m
+
+
+CORNER_SHELF_CUT_MOD = 'Corner Shelf Cut'
+
+
+def _corner_shelf(root, interior_obj, shelf, z):
+    """Lay a shelf solved in a diagonal corner's turned bay back over
+    the whole corner, between the side boards and the backs, and cut it
+    along the angled face like the bottom: a shelf the shape of the
+    corner, not a strip behind the door."""
+    dim_x, dim_y, dim_z = cage_dims(root)
+    p = _Prompts(root)
+    p.board_thicknesses(root, carcass_parts(root), 'CORNER_BASE', dim_y)
+    clip = float(prompt(interior_obj, 'Shelf Clip Gap', inch(0.0625)))
+    ins = corner_back_inset() if p.tongue > 0.0 else 0.0
+    x0, x1 = ins + p.lbk + clip, dim_x - p.rt - clip
+    y0, y1 = -dim_y + p.lt + clip, -(ins + p.rbk)
+    parent = _root_matrix(interior_obj, root) @ shelf.matrix_parent_inverse
+    world_z = (parent @ Vector((0.0, 0.0, z))).z
+    want = Matrix.Translation((x0, y0, world_z))
+    shelf.matrix_basis = parent.inverted() @ want
+    cut = GeoNodeCutpart(shelf)
+    cut.set_input('Length', max(x1 - x0, 0.0))
+    cut.set_input('Width', max(y1 - y0, 0.0))
+    cutter = next((c for c in root.children
+                   if c.get(PART_ROLE_KEY) == ANGLED_CUTTER_ROLE), None)
+    if cutter is None:
+        return
+    mod = shelf.modifiers.get(CORNER_SHELF_CUT_MOD)
+    if mod is None:
+        mod = shelf.modifiers.new(name=CORNER_SHELF_CUT_MOD, type='BOOLEAN')
+        mod.operation = 'DIFFERENCE'
+    if mod.object is not cutter:
+        mod.object = cutter
 
 
 def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
@@ -2808,6 +2889,9 @@ def _solve_shelves(interior_obj):
              length=dim_x - clip_gap * 2.0 - pocket_l - pocket_r,
              width=dim_y - setback, thickness=mt, visible=qty > 0)
     set_array(shelf, SHELF_ARRAY_MOD, qty, spacing + mt)
+    corner = diagonal_corner_root(interior_obj)
+    if corner is not None:
+        _corner_shelf(corner, interior_obj, shelf, spacing)
 
 
 def _solve_section_parts(section_obj):

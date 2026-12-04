@@ -130,6 +130,13 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
                 obj.get('IS_APPLIED_END_' + s) for s in ('LEFT', 'RIGHT', 'BACK')):
             layout.operator("hb_frameless.applied_end_prompts", text="End Panel Options...")
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
+        root = obj
+        while root is not None and root.get('CORNER_TYPE') is None:
+            root = root.parent
+        if (root is not None and root.get('CORNER_TYPE') == 'DIAGONAL'
+                and not any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root.children)):
+            layout.operator("hb_frameless.add_corner_opening",
+                            text="Make Corner Opening Editable")
         layout.operator("hb_frameless.adjust_multiple_cabinet_widths", text="Adjust Cabinet Sizes")
         layout.operator("hb_frameless.equalize_cabinet_widths", text="Equal Widths")
         layout.operator("hb_frameless.duplicate_cabinet", text="Duplicate Cabinet",
@@ -362,6 +369,11 @@ class HOME_BUILDER_MT_door_front_commands(bpy.types.Menu):
 
     def draw(self, context):
         layout = self.layout
+        if (context.object is not None
+                and context.object.get('hb_part_role') == 'DIAGONAL_DOOR'):
+            layout.operator("hb_frameless.add_corner_opening",
+                            text="Make Corner Opening Editable")
+            layout.separator()
         layout.operator("hb_frameless.door_front_prompts", text="Front Prompts")
         layout.operator_menu_enum("hb_frameless.set_front_handle_type",
                                   "handle_type", text="Handle")
