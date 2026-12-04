@@ -2914,6 +2914,14 @@ class Frameless_Scene_Props(PropertyGroup):
                               unit='LENGTH',
                        update=update_back_tongue_length)# type: ignore
 
+    corner_back_inset: FloatProperty(name="Corner Back Inset",
+                                     description="How far the captured backs of corner cabinets (pie cut and diagonal) "
+                                                 "stand in from the back of the case. Straight cabinets use Back Inset",
+                                     default=units.inch(.25),
+                                     min=0.0,
+                                     unit='LENGTH',
+                       update=update_back_tongue_length)# type: ignore
+
     default_toe_kick_height: FloatProperty(name="Default Toe Kick Height",
                                                  description="",
                                                  default=units.inch(4),
@@ -3545,6 +3553,8 @@ class Frameless_Scene_Props(PropertyGroup):
         row.prop(self,'back_tongue_length',text="Back Tongue")
         row = size_box.row()
         row.prop(self,'back_inset',text="Back Inset")
+        row = size_box.row()
+        row.prop(self,'corner_back_inset',text="Corner Back Inset")
         size_box = layout.box()
         row = size_box.row()
         row.label(text="Finished Ends:")

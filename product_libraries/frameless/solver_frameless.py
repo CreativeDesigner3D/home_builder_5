@@ -117,6 +117,14 @@ def back_inset():
     return max(float(getattr(props, 'back_inset', 0.0)), 0.0)
 
 
+def corner_back_inset():
+    """How far a corner cabinet's captured backs stand in from the back
+    of the case. Corners carry their own setting because shops commonly
+    set corner backs deeper than straight cabinets."""
+    props = getattr(bpy.context.scene, 'hb_frameless', None)
+    return max(float(getattr(props, 'corner_back_inset', 0.0)), 0.0)
+
+
 # ---------------------------------------------------------------------------
 # Shared part writers
 # ---------------------------------------------------------------------------
@@ -1841,15 +1849,15 @@ def _solve_angled_back(root, parts, p, dim_x, dim_y, dim_z):
 def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1):
     """A corner's two backs, between the bottom (z0) and the top (z1).
 
-    With a captured back (a tongue), both backs stand in by the Back
-    Inset. The left wing's back runs from the rear of the case to the
+    With a captured back (a tongue), both backs stand in by the Corner
+    Back Inset. The left wing's back runs from the rear of the case to the
     left side, into a groove there, and sits between the bottom and the
     top. The right wing's back is captured on all four edges: in grooves
     in the bottom, the top and the right side, and in the face of the
     left back. Without a tongue the two backs butt, flush with the rear.
     """
     t = p.tongue
-    ins = p.back_inset if t > 0.0 else 0.0
+    ins = corner_back_inset() if t > 0.0 else 0.0
     height = z1 - z0
     part = parts.get('LEFT_BACK')
     if part is not None:
