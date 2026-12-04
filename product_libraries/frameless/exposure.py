@@ -395,16 +395,19 @@ def recalc_scene(scene=None, context=None):
         return []
     from .operators import ops_finished_ends
     scan = Scan(scene)
-    # With no walls drawn there is no telling what a back faces.
-    sides = SIDES + ('BACK',) if scan.walls else SIDES
     wanted = []
     for cab_obj, mw, box in scan.cabinets:
-        for side in sides:
+        for side in SIDES + ('BACK',):
             if is_manual(cab_obj, side):
                 continue
+            state = side_exposure(cab_obj, side, scan)
+            # With no walls drawn an open back may still face one that
+            # was never drawn; only a back another cabinet stands
+            # against (an island's back row) is settled.
+            if side == 'BACK' and not scan.walls and state == 'EXPOSED':
+                continue
             wanted.append((cab_obj, side,
-                           target_condition(side_exposure(cab_obj, side, scan),
-                                            defaults[side])))
+                           target_condition(state, defaults[side])))
         if takes_auto_top(cab_obj):
             _clear_guessed_top(cab_obj)
             if not is_manual(cab_obj, 'TOP'):

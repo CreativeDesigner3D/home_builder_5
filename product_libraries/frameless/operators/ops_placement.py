@@ -609,6 +609,27 @@ def back_row_gap(run, cursor_along, exclude=()):
     return origin, axis, gap_start, gap_end
 
 
+def join_island_group(group, objs):
+    """Parent free-standing ``objs`` into ``group`` where they stand and
+    fit the group's cage around them."""
+    if group is None:
+        return
+    from ...common import cabinet_groups
+    joined = False
+    for obj in objs:
+        if obj is None or obj.parent is not None:
+            continue
+        world = hb_utils.world_matrix(obj)
+        group_world = hb_utils.world_matrix(group)
+        obj.parent = group
+        obj.matrix_parent_inverse.identity()
+        obj.matrix_basis = group_world.inverted_safe() @ world
+        joined = True
+    if joined:
+        hb_utils.note_parent_change()
+        cabinet_groups.refit_cabinet_group(group)
+
+
 def _on_back_of(cab, hit_location):
     local = cab.matrix_world.inverted() @ Vector(hit_location)
     return local.y > -units.inch(0.5)
@@ -2433,6 +2454,12 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
                         math.atan2(axis.y, axis.x) + math.pi)
         self.current_gap_width = gap
         self.island_filled = self.fill_mode
+        # A run wrapped in a cabinet group: the back row joins it, so
+        # the island stays one group (one island to draw and finish).
+        from ...common import cabinet_groups
+        group = cabinet_groups.group_of(first)
+        self.island_back_group = (group if group is not None
+                                  and group.parent is None else None)
         return True
 
     def set_position_free(self):
@@ -2877,6 +2904,7 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         if typing_allows_movement:
             self.free_standing = False
             self.facing_aisle = None
+            self.island_back_group = None
             target = self.facing_target()
             if self.island_back_target() is not None:
                 self.set_position_free()
@@ -2909,6 +2937,8 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
             # Create the real cabinets (on wall or floor)
             self.placed_fillers = []
             cabinets = self.create_final_cabinets(context)
+            join_island_group(getattr(self, 'island_back_group', None),
+                              [c.obj for c in cabinets])
             for filler in self.placed_fillers:
                 bpy.ops.hb_frameless.assign_cabinet_style(cabinet_name=filler.obj.name)
                 hb_utils.run_calc_fix(context, filler.obj)
