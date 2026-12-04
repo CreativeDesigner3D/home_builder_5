@@ -120,6 +120,16 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")
 
 
+def solver_frameless_root(obj):
+    """The frameless base cabinet ``obj`` belongs to, or None."""
+    from . import solver_frameless
+    root = solver_frameless.cabinet_root(obj)
+    if (root is None or solver_frameless.carcass_kind(root) != 'BASE'
+            or root.get('CABINET_TYPE', 'BASE') != 'BASE'):
+        return None
+    return root
+
+
 class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
     bl_label = "Cabinet Commands"
 
@@ -137,6 +147,17 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
                 and not any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root.children)):
             layout.operator("hb_frameless.add_corner_opening",
                             text="Make Corner Opening Editable")
+        if (root is None and obj is not None):
+            from .operators import ops_cabinet as _oc
+            base = solver_frameless_root(obj)
+            if base is not None:
+                use = _oc.base_appliance(base)
+                for kind, text in (('SINK', "Make Sink Base"),
+                                   ('COOKTOP', "Make Cooktop Base"),
+                                   ('STANDARD', "Make Standard Base")):
+                    if kind != use:
+                        layout.operator("hb_frameless.set_base_appliance",
+                                        text=text).kind = kind
         layout.operator("hb_frameless.adjust_multiple_cabinet_widths", text="Adjust Cabinet Sizes")
         layout.operator("hb_frameless.equalize_cabinet_widths", text="Equal Widths")
         layout.operator("hb_frameless.duplicate_cabinet", text="Duplicate Cabinet",

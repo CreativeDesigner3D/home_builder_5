@@ -292,7 +292,7 @@ class BaseCabinet(Cabinet):
         doors.door_pull_location = "Base"
         self.add_cage_to_bay(doors)
 
-    def add_sink_front(self):
+    def add_sink_front(self, shelves=False, flag='IS_SINK_CABINET'):
         """A false front where a drawer would be, doors below: the sink
         bowl takes the space behind the false front."""
         props = bpy.context.scene.hb_frameless
@@ -301,14 +301,14 @@ class BaseCabinet(Cabinet):
         front.half_overlay_bottom = True
         doors = Doors()
         doors.half_overlay_top = True
-        doors.seed_shelves = False
+        doors.seed_shelves = shelves
 
         split = SplitterVertical()
         split.splitter_qty = 1
         split.opening_sizes = [FrontHeight(props.top_drawer_front_height), 0]
         split.opening_inserts = [front, doors]
         self.add_cage_to_bay(split)
-        self.obj['IS_SINK_CABINET'] = True
+        self.obj[flag] = True
         # A sink base is built for the bowl whatever the room default:
         # apron top, and the solver hangs the sink model in the bay.
         self.obj['Base Top Construction'] = solver_frameless.TOP_SINK

@@ -2565,7 +2565,8 @@ def _sink_split_board(splitter_obj, opening_above):
     if splitter_obj.get(INTERIOR_SPLITTER_VERTICAL_TAG):
         return False
     root = cabinet_root(splitter_obj)
-    if root is None or not root.get('IS_SINK_CABINET'):
+    if root is None or not (root.get('IS_SINK_CABINET')
+                            or root.get('IS_COOKTOP_CABINET')):
         return False
     if opening_above is None:
         return False

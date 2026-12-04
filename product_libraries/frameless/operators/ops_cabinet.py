@@ -1638,7 +1638,91 @@ class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
         return {'FINISHED'}
 
 
+BASE_APPLIANCE_KEYS = {'SINK': 'IS_SINK_CABINET', 'COOKTOP': 'IS_COOKTOP_CABINET'}
+
+
+def set_base_appliance(root, kind):
+    """Make a frameless base a sink base, a cooktop base, or a standard
+    base again. A sink or cooktop gets a false front where the top
+    drawer would be and doors below (a cooktop keeps a shelf), on the
+    sink top construction: a sub front, no front stretcher in the way.
+    A standard base goes back to the room's top construction with a
+    drawer over doors."""
+    bay = next((c for c in root.children if c.get('IS_FRAMELESS_BAY_CAGE')), None)
+    if bay is None:
+        return False
+    for child in list(bay.children):
+        for obj in list(child.children_recursive) + [child]:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    for key in BASE_APPLIANCE_KEYS.values():
+        if key in root:
+            del root[key]
+    cabinet = types_frameless.BaseCabinet.__new__(types_frameless.BaseCabinet)
+    types_frameless.Cabinet.__init__(cabinet, root)
+    if kind in BASE_APPLIANCE_KEYS:
+        cabinet.add_sink_front(shelves=(kind == 'COOKTOP'),
+                               flag=BASE_APPLIANCE_KEYS[kind])
+    else:
+        scene_props = bpy.context.scene.hb_frameless
+        root['Base Top Construction'] = {'Full Top': 0, 'Stretchers': 1}.get(
+            scene_props.base_top_construction, 1)
+        wide = types_frameless.GeoNodeCage(root).get_input('Dim X') > units.inch(24.0) + 1e-6
+        with bpy.context.temp_override(active_object=bay, object=bay,
+                                       selected_objects=[bay]):
+            bpy.ops.hb_frameless.change_bay_opening(
+                opening_type='1_DRAWER_2_DOOR' if wide else 'DOOR_DRAWER')
+    solver_frameless.recalculate_cabinet(root)
+    return True
+
+
+def base_appliance(root):
+    """'SINK', 'COOKTOP' or 'STANDARD' for a frameless base."""
+    for kind, key in BASE_APPLIANCE_KEYS.items():
+        if root.get(key):
+            return kind
+    return 'STANDARD'
+
+
+class hb_frameless_OT_set_base_appliance(bpy.types.Operator):
+    """Make the selected frameless base cabinets sink bases, cooktop
+    bases, or standard bases"""
+    bl_idname = "hb_frameless.set_base_appliance"
+    bl_label = "Set Base Cabinet Use"
+    bl_description = ("Make the selected base cabinets a sink base, a "
+                      "cooktop base, or a standard base again")
+    bl_options = {'UNDO'}
+
+    kind: bpy.props.EnumProperty(
+        name="Use",
+        items=[('SINK', "Sink Base", "False front over doors, open for the bowl"),
+               ('COOKTOP', "Cooktop Base", "False front over doors with a shelf"),
+               ('STANDARD', "Standard Base", "A drawer over doors")],
+        default='COOKTOP')  # type: ignore
+
+    @staticmethod
+    def _roots(context):
+        roots = []
+        for obj in context.selected_objects or [context.active_object]:
+            root = solver_frameless.cabinet_root(obj) if obj else None
+            if (root is not None and root not in roots
+                    and solver_frameless.carcass_kind(root) == 'BASE'
+                    and root.get('CABINET_TYPE', 'BASE') == 'BASE'):
+                roots.append(root)
+        return roots
+
+    @classmethod
+    def poll(cls, context):
+        return bool(cls._roots(context))
+
+    def execute(self, context):
+        done = sum(1 for root in self._roots(context)
+                   if set_base_appliance(root, self.kind))
+        self.report({'INFO'}, f"{done} cabinet(s) set to {self.kind.title()} Base")
+        return {'FINISHED'}
+
+
 classes = (
+    hb_frameless_OT_set_base_appliance,
     hb_frameless_OT_add_corner_opening,
     hb_frameless_OT_adjust_multiple_cabinet_widths,
     hb_frameless_OT_equalize_cabinet_widths,
