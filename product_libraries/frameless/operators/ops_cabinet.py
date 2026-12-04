@@ -1604,6 +1604,143 @@ class hb_frameless_OT_finish_interior(bpy.types.Operator):
         return {'FINISHED'}
 
 
+_CORNER_CLASSES = {
+    ('BASE', 'DIAGONAL'): 'DiagonalCornerBaseCabinet',
+    ('BASE', 'PIECUT'): 'PieCutCornerBaseCabinet',
+    ('TALL', 'DIAGONAL'): 'DiagonalCornerTallCabinet',
+    ('TALL', 'PIECUT'): 'PieCutCornerTallCabinet',
+    ('UPPER', 'DIAGONAL'): 'DiagonalCornerUpperCabinet',
+    ('UPPER', 'PIECUT'): 'PieCutCornerUpperCabinet',
+}
+# Keys a rebuilt corner keeps from the one it replaces even when the new
+# class does not write them: the unit's identity and its style.
+_CORNER_KEEP_KEYS = ('SPACES_UUID', 'SPACES_UNIT_SEQ', 'SPACES_UNIT_NUMBER',
+                     'CABINET_STYLE_INDEX', 'CABINET_STYLE_NAME')
+# Keys that say what the cabinet is: the new class's own stand.
+_CORNER_OWN_KEYS = ('CORNER_TYPE', 'CARCASS', 'CABINET_TYPE', 'MENU_ID',
+                    'IS_GEONODE_CAGE', 'IS_FRAMELESS_CABINET_CAGE',
+                    'IS_CORNER_CABINET', 'Door Swing')
+
+
+def _corner_roots(context):
+    roots = []
+    for obj in context.selected_objects or [context.active_object]:
+        root = solver_frameless.cabinet_root(obj) if obj else None
+        if (root is not None and root not in roots
+                and (root.get('CABINET_TYPE'), root.get('CORNER_TYPE'))
+                in _CORNER_CLASSES):
+            roots.append(root)
+    return roots
+
+
+def change_corner_style(context, root, corner_type):
+    """Rebuild a frameless corner cabinet as the other corner style
+    (DIAGONAL or PIECUT) in its place: same wall, position, size and
+    settings, unit identity and styles kept. Returns the new root, or
+    None when nothing changed."""
+    cabinet_type = root.get('CABINET_TYPE')
+    if root.get('CORNER_TYPE') == corner_type:
+        return None
+    cls_name = _CORNER_CLASSES.get((cabinet_type, corner_type))
+    if cls_name is None:
+        return None
+    old = hb_types.GeoNodeCage(root)
+    dims = [old.get_input(n) for n in ('Dim X', 'Dim Y', 'Dim Z')]
+    door_style = next((int(o.get('DOOR_STYLE_INDEX'))
+                       for o in root.children_recursive
+                       if (o.get('IS_DOOR_FRONT') or o.get('IS_DRAWER_FRONT'))
+                       and o.get('DOOR_STYLE_INDEX') is not None), None)
+    keep = {k: root[k] for k in root.keys()
+            if k not in _CORNER_OWN_KEYS
+            and isinstance(root[k], (int, float, str, bool))}
+    name = root.name
+    parent = root.parent
+    parent_inverse = root.matrix_parent_inverse.copy()
+    basis = root.matrix_basis.copy()
+    collections = list(root.users_collection)
+
+    cabinet = getattr(types_frameless, cls_name)()
+    cabinet.create(name)
+    new = cabinet.obj
+    for coll in collections:
+        if new.name not in coll.objects:
+            coll.objects.link(new)
+    for coll in list(new.users_collection):
+        if coll not in collections:
+            coll.objects.unlink(new)
+    new.parent = parent
+    new.matrix_parent_inverse = parent_inverse
+    new.matrix_basis = basis
+    for key, value in keep.items():
+        if key in new or key in _CORNER_KEEP_KEYS:
+            new[key] = value
+    for i, n in enumerate(('Dim X', 'Dim Y', 'Dim Z')):
+        if dims[i]:
+            cabinet.set_input(n, dims[i])
+    # Parts of the new carcass link where the new root did; bring them
+    # into the old cabinet's collections too.
+    for obj in new.children_recursive:
+        for coll in collections:
+            if obj.name not in coll.objects:
+                coll.objects.link(obj)
+
+    hb_utils.delete_obj_and_children(root)
+    new.name = name
+
+    main_props = hb_project.get_main_scene().hb_frameless
+    style_index = int(new.get('CABINET_STYLE_INDEX', 0))
+    if main_props.cabinet_styles:
+        if style_index >= len(main_props.cabinet_styles):
+            style_index = 0
+        main_props.cabinet_styles[style_index].assign_style_to_cabinet(new)
+    if door_style is not None and door_style < len(main_props.door_styles):
+        style = main_props.door_styles[door_style]
+        for obj in new.children_recursive:
+            if obj.get('IS_DOOR_FRONT') or obj.get('IS_DRAWER_FRONT'):
+                obj['DOOR_STYLE_INDEX'] = door_style
+                style.assign_style_to_front(obj)
+    solver_frameless.recalculate_cabinet(new)
+    hb_utils.note_parent_change()
+    return new
+
+
+class hb_frameless_OT_change_corner_style(bpy.types.Operator):
+    bl_idname = "hb_frameless.change_corner_style"
+    bl_label = "Change Corner Style"
+    bl_description = ("Rebuild this corner cabinet as a diagonal or a pie-cut "
+                      "(L-shaped) corner, keeping its place, size and styles")
+    bl_options = {'UNDO'}
+
+    corner_type: bpy.props.EnumProperty(
+        name="Corner Style",
+        items=[('DIAGONAL', "Diagonal", "One angled front across the corner"),
+               ('PIECUT', "Pie Cut", "L-shaped, two fronts at 90 degrees")],
+        default='PIECUT')  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_corner_roots(context))
+
+    def execute(self, context):
+        made = []
+        for root in _corner_roots(context):
+            new = change_corner_style(context, root, self.corner_type)
+            if new is not None:
+                made.append(new)
+        if not made:
+            self.report({'INFO'}, "Already that corner style")
+            return {'CANCELLED'}
+        # The old roots are gone: clear the selection from the view layer.
+        for obj in context.view_layer.objects:
+            if obj.select_get():
+                obj.select_set(False)
+        for new in made:
+            new.select_set(True)
+        context.view_layer.objects.active = made[-1]
+        self.report({'INFO'}, f"Changed {len(made)} corner cabinet(s)")
+        return {'FINISHED'}
+
+
 class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
     """Swap a diagonal corner's fixed door for a bay with a door in it,
     so Change Bay / Opening and the other bay commands work on it"""
@@ -2038,6 +2175,7 @@ classes = (
     hb_frameless_OT_add_angled_corner_filler,
     hb_frameless_OT_add_pipe_chase,
     hb_frameless_OT_remove_pipe_chase,
+    hb_frameless_OT_change_corner_style,
     hb_frameless_OT_add_corner_opening,
     hb_frameless_OT_adjust_multiple_cabinet_widths,
     hb_frameless_OT_equalize_cabinet_widths,

@@ -169,6 +169,12 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
                 and not any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root.children)):
             layout.operator("hb_frameless.add_corner_opening",
                             text="Make Corner Opening Editable")
+        if root is not None and root.get('CORNER_TYPE') in ('DIAGONAL', 'PIECUT'):
+            other = 'PIECUT' if root.get('CORNER_TYPE') == 'DIAGONAL' else 'DIAGONAL'
+            op = layout.operator("hb_frameless.change_corner_style",
+                                 text=("Change to Pie Cut Corner" if other == 'PIECUT'
+                                       else "Change to Diagonal Corner"))
+            op.corner_type = other
         if (root is None and obj is not None):
             from .operators import ops_cabinet as _oc
             base = solver_frameless_root(obj)
