@@ -310,6 +310,11 @@ def _flip_up(owner):
     return any(c.get('IS_FLIP_UP_DOOR') for c in owner.id_data.children)
 
 
+def _false_front(owner):
+    return any(c.get('IS_DRAWER_FRONT') and c.get('False Front', False)
+               for c in owner.id_data.children)
+
+
 def _drawer_look_on(owner):
     from . import drawer_look
     return drawer_look.count(owner.id_data) > 0
@@ -970,6 +975,7 @@ def _register_schemas():
         'lift_mechanism': P.index_enum('Lift Mechanism', (
             "Stay Lift", "Bi-Fold Lift", "Up and Over", "Vertical Lift")),
         'inset_front': P.flag('Inset Front'),
+        'tilt_out': P.flag('Tilt Out'),
         'half_overlay_top': _half_overlay('Top'),
         'half_overlay_bottom': _half_overlay('Bottom'),
         'half_overlay_left': _half_overlay('Left'),
@@ -1136,6 +1142,7 @@ OPENING_FIELDS = (
     ('enum', 'door_swing', "Hinge Side", {'when': _door}),
     ('enum', 'door_mechanism', "Mechanism", {'when': _door}),
     ('enum', 'lift_mechanism', "Lift", {'when': _flip_up}),
+    ('bool', 'tilt_out', "Tilt-Out", {'when': _false_front}),
     ('distance', 'front_height', "Front Height",
      {'when': _in_stack, 'action': _front_height_chip}),
     ('gap', None, None),

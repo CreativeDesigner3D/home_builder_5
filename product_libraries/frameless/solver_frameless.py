@@ -3385,6 +3385,11 @@ def paint_new_parts(root, top):
 # it set is left exactly as the solver always placed it.
 OPEN_KEY = 'Open Amount'
 DOOR_MAX_SWING = math.radians(90.0)
+# A sink false front made a tilt-out (Tilt Out on its opening): it tips
+# forward on its bottom edge, the tray hanging behind it.
+TILT_OUT_KEY = 'Tilt Out'
+TILT_OUT_FRONT_TAG = 'IS_TILT_OUT_FRONT'
+TILT_OUT_MAX = math.radians(20.0)
 # Clearance a drawer keeps at full extension.
 DRAWER_OPEN_CLEARANCE = inch(1.0)
 # Rotation every door front is built with (length up, thickness forward).
@@ -3402,6 +3407,13 @@ def _open_front(front_obj, role, amount, thickness, length, travel,
     face of the hinge edge, which keeps every point of the door on its
     own side of that line; a flip-up door swings up on its top edge."""
     x, y, z = front_obj.location
+    if front_obj.get(TILT_OUT_FRONT_TAG):
+        # Tips forward on the front face of its bottom edge.
+        rot = Matrix.Rotation(amount * TILT_OUT_MAX, 3, 'X')
+        pivot = Vector((x, y - thickness, z))
+        front_obj.rotation_euler = (rot @ Euler(_FRONT_ROTATION).to_matrix()).to_euler('XYZ')
+        front_obj.location = pivot + rot @ Vector((0.0, thickness, 0.0))
+        return
     if front_obj.get('IS_DRAWER_FRONT') or front_obj.get('IS_PULLOUT_FRONT'):
         front_obj.location.y = y - amount * travel
         return
@@ -3470,6 +3482,10 @@ def solve_insert_parts(insert_obj):
         role = _front_role(child)
         clear_drivers(child)
         child[PART_ROLE_KEY] = role
+        if child.get('False Front', False) and child.get('IS_DRAWER_FRONT'):
+            child[TILT_OUT_FRONT_TAG] = bool(insert_obj.get(TILT_OUT_KEY, False))
+            # Closed square again: a tilt opened earlier leaves its angle.
+            child.rotation_euler = _FRONT_ROTATION
         length = dim_z + top + bottom
         if role == 'LEFT_DOOR':
             width = (dim_x + left + right - gap) / 2.0 if swing == SWING_DOUBLE else dim_x + left + right
@@ -3541,7 +3557,10 @@ def solve_insert_parts(insert_obj):
                     angle_front(upper, angled)
                     GeoNodeCutpart(upper).set_input('Width', width)
 
-        false_front = bool(child.get('False Front', False))
+        # A tilt-out opens like a drawer: it carries a pull, per the
+        # front's handle settings.
+        false_front = (bool(child.get('False Front', False))
+                       and not child.get(TILT_OUT_FRONT_TAG))
         from . import edge_pulls
         front_hidden = (false_front if (child.get('IS_DRAWER_FRONT') or child.get('IS_PULLOUT_FRONT'))
                         else child.hide_viewport)
