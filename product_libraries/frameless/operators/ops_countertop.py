@@ -1119,6 +1119,95 @@ def create_island_countertop(context, cab_obj):
     return obj
 
 
+
+def _line_cross(p0, d0, p1, d1):
+    """Where two plan lines (point, direction) cross, or None."""
+    den = d0[0] * d1[1] - d0[1] * d1[0]
+    if abs(den) < 1e-9:
+        return None
+    t = ((p1[0] - p0[0]) * d1[1] - (p1[1] - p0[1]) * d1[0]) / den
+    return (p0[0] + d0[0] * t, p0[1] + d0[1] * t)
+
+
+def _angled_corner_turn(wall_a, wall_b):
+    ua = wall_a.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))
+    ub = wall_b.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))
+    return math.atan2(-(ua.x * ub.y - ua.y * ub.x), ua.x * ub.x + ua.y * ub.y)
+
+
+def _has_angled_filler(wall_obj):
+    return any(c.get('IS_ANGLED_CORNER_FILLER') and c.get('CABINET_TYPE') == 'BASE'
+               for c in wall_obj.children)
+
+
+def _end_points(obj, right):
+    """(front, back) indices of the two outline corners at a top's right
+    (or left) end, or None when the end is not a straight square end."""
+    points = countertop_common.outline_of(obj)
+    if len(points) < 4:
+        return None
+    order = sorted(range(len(points)), key=lambda i: points[i][0],
+                   reverse=right)
+    i, j = order[0], order[1]
+    if abs(points[i][0] - points[j][0]) > 1e-6:
+        return None
+    return (i, j) if points[i][1] < points[j][1] else (j, i)
+
+
+def _replace_end(obj, ends, front, back):
+    points = list(countertop_common.outline_of(obj))
+    points[ends[0]] = front
+    points[ends[1]] = back
+    countertop_common.set_outline(obj, points, countertop_common.corners_of(obj))
+    countertop_common.rebuild(obj)
+
+
+def miter_angled_corners(run):
+    """Where a run turns an angled wall corner closed with an angled
+    corner filler, the two tops meeting there are cut on one line, from
+    where their front edges cross to where their back edges cross.
+
+    ``run`` is [(wall, [tops left to right])]."""
+    for (wall_a, tops_a), (wall_b, tops_b) in zip(run, run[1:]):
+        if not tops_a or not tops_b:
+            continue
+        turn = _angled_corner_turn(wall_a, wall_b)
+        if not math.radians(5.0) < turn < math.radians(85.0):
+            continue
+        if not _has_angled_filler(wall_a):
+            continue
+        a, b = tops_a[-1], tops_b[0]
+        if not (countertop_common.ensure_outline(a)
+                and countertop_common.ensure_outline(b)):
+            continue
+        ends_a, ends_b = _end_points(a, True), _end_points(b, False)
+        if ends_a is None or ends_b is None:
+            continue
+        pa, pb = countertop_common.outline_of(a), countertop_common.outline_of(b)
+        ma = countertop_common.world_matrix(a)
+        mb = countertop_common.world_matrix(b)
+        b_in_a = ma.inverted() @ mb
+        a_in_b = b_in_a.inverted()
+        dir_b = (b_in_a.to_3x3() @ Vector((1.0, 0.0, 0.0)))
+        dir_b = (dir_b.x, dir_b.y)
+
+        def b_line(y):
+            p = b_in_a @ Vector((0.0, y, 0.0))
+            return (p.x, p.y)
+        front = _line_cross((0.0, pa[ends_a[0]][1]), (1.0, 0.0),
+                            b_line(pb[ends_b[0]][1]), dir_b)
+        back = _line_cross((0.0, pa[ends_a[1]][1]), (1.0, 0.0),
+                           b_line(pb[ends_b[1]][1]), dir_b)
+        if front is None or back is None:
+            continue
+        _replace_end(a, ends_a, front, back)
+        fb = a_in_b @ Vector((front[0], front[1], 0.0))
+        bb = a_in_b @ Vector((back[0], back[1], 0.0))
+        _replace_end(b, ends_b, (fb.x, fb.y), (bb.x, bb.y))
+        for top in (a, b):
+            countertop_common.apply_world_uvs(top)
+
+
 class hb_frameless_OT_add_countertops(bpy.types.Operator):
     bl_idname = "hb_frameless.add_countertops"
     bl_label = "Add Countertops"
@@ -1178,6 +1267,7 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
                         ct_count += 1
                         wall_tops.append(ct)
                 run_tops.append((wall_obj, wall_tops))
+            miter_angled_corners(run_tops)
             if uses_laminate_rules(props):
                 join_corner_tops(props, run_tops)
                 for _wall, tops in run_tops:
