@@ -10200,19 +10200,28 @@ class FaceFrameCabinet(GeoNodeCage):
         cab = self.obj.face_frame_cabinet
         want = (cab.paneled_top_rail and not self.obj.get(ADA_SINK_TAG)
                 and self._has_carcass())
+        def rail_key(part):
+            # Corner cabinets' rails carry no segment key; their face
+            # frame side tells them apart.
+            return (part.get('hb_segment_start_bay'),
+                    part.get('hb_face_frame_side'))
+
         rails = {}
         found = []
         for child in list(self.obj.children):
             role = child.get('hb_part_role')
             if role == PART_ROLE_TOP_RAIL:
-                rails[child.get('hb_segment_start_bay')] = child
+                # Only rails laid face-out (90 degrees about X) take a
+                # panel; a corner's arm rails stay plain.
+                if abs(child.rotation_euler.x - math.radians(90)) < 1e-4:
+                    rails[rail_key(child)] = child
             elif role == PART_ROLE_PANELED_TOP_RAIL:
                 found.append(child)
         # Matched only once every rail is known: children come in no set
         # order, and deleting a panel loses its Set Door Frame edits.
         panels = {}
         for child in found:
-            key = child.get('hb_segment_start_bay')
+            key = rail_key(child)
             if key in panels or not want or key not in rails:
                 _remove_part_with_mesh(child)
             else:
@@ -10240,7 +10249,10 @@ class FaceFrameCabinet(GeoNodeCage):
                         part.obj.parent = self.obj
                         part.obj['hb_part_role'] = PART_ROLE_PANELED_TOP_RAIL
                         part.obj['CABINET_PART'] = True
-                        part.obj['hb_segment_start_bay'] = key
+                        if key[0] is not None:
+                            part.obj['hb_segment_start_bay'] = key[0]
+                        if key[1] is not None:
+                            part.obj['hb_face_frame_side'] = key[1]
                         part.obj['MENU_ID'] = (
                             'HOME_BUILDER_MT_face_frame_part_commands')
                         panel = part.obj
@@ -10260,6 +10272,10 @@ class FaceFrameCabinet(GeoNodeCage):
                                       (1.0, 0.0, 0.0, -width),
                                       (0.0, 0.0, 1.0, -thickness),
                                       (0.0, 0.0, 0.0, 1.0)))
+                    if not rail_part.get_input('Mirror Y'):
+                        # A rail whose width grows up from its origin
+                        # (the diagonal corner's): start from its top.
+                        to_rail = Matrix.Translation((0.0, width, 0.0)) @ to_rail
                     panel.matrix_basis = rail.matrix_basis @ to_rail
                     if self._build_paneled_top_rail_mesh(panel, length,
                                                          width, thickness):
@@ -10291,6 +10307,23 @@ class FaceFrameCabinet(GeoNodeCage):
         """
         from . import applied_panel_sizing
         from .props_hb_face_frame import get_style_props
+        # The cabinet's stiles are the panel's stiles: the panel only adds
+        # top and bottom rails between them. Unlocked, the part carries
+        # zero side stiles as its own stamps; a Set Door Frame lock (the
+        # part is its own store) takes over every side.
+        locked = bool(panel.get('HB_FRAME_FRAME_LOCKED', False))
+        if not locked:
+            panel['HB_FRAME_OVR_LEFT_STILE'] = 0.0
+            panel['HB_FRAME_OVR_RIGHT_STILE'] = 0.0
+            for key in ('HB_FRAME_OVR_TOP_RAIL', 'HB_FRAME_OVR_BOTTOM_RAIL'):
+                panel.pop(key, None)
+        frame = {
+            'left_stile_width': panel.get('HB_FRAME_OVR_LEFT_STILE', 0.0),
+            'right_stile_width': panel.get('HB_FRAME_OVR_RIGHT_STILE', 0.0),
+            'top_rail_width': panel.get('HB_FRAME_OVR_TOP_RAIL') if locked else None,
+            'bottom_rail_width': (panel.get('HB_FRAME_OVR_BOTTOM_RAIL')
+                                  if locked else None),
+        }
         # A door style assigned to this rail itself (paint / Assign Door
         # Style) is kept on the part, which survives recalcs, and wins
         # over the cabinet's own door style.
@@ -10309,15 +10342,18 @@ class FaceFrameCabinet(GeoNodeCage):
             return 'HB_DOOR_FRAME' in panel
         if 'DOOR_STYLE_NAME' in panel:
             del panel['DOOR_STYLE_NAME']
-        self._build_ada_front_mesh(panel, 'FRAME', length, width, thickness)
+        self._build_ada_front_mesh(panel, 'FRAME', length, width, thickness,
+                                   frame=frame)
         return not panel.get('HB_STATIC_SLAB')
 
     def _build_ada_front_mesh(self, obj, construction, width, height,
-                              thickness):
+                              thickness, frame=None):
         """Slab, or stiles and rails around a panel from the cabinet's
         door style (a 2-1/4" square frame with no 5-piece door style).
         Rails narrow to keep a 1" panel on a short band; a front too
-        small for any frame builds as a slab."""
+        small for any frame builds as a slab. frame overrides the
+        per-side widths (left/right_stile_width, top/bottom_rail_width;
+        None keeps the default)."""
         from ..common import door_builder
         from . import applied_panel_sizing
         from .props_hb_face_frame import get_style_props
@@ -10350,6 +10386,9 @@ class FaceFrameCabinet(GeoNodeCage):
             if (kwargs.get('member_section') is None
                     and info['rail_width'] > rail_fit):
                 info['rail_width'] = max(rail_fit, inch(0.5))
+            if frame and kwargs.get('member_section') is None:
+                info.update({k: v for k, v in frame.items()
+                             if v is not None})
             min_w, min_h = door_builder.layout_min_size(info)
             if width <= min_w or height <= min_h:
                 info['door_type'] = 'SLAB'
@@ -10378,11 +10417,12 @@ class FaceFrameCabinet(GeoNodeCage):
             if 'HB_DOOR_FRAME' in obj:
                 del obj['HB_DOOR_FRAME']
         else:
+            lsw, rsw, _msw, trw, brw, _mrw = door_builder._frame_widths(info)
             obj['HB_DOOR_FRAME'] = {
-                'left_stile': info['stile_width'],
-                'right_stile': info['stile_width'],
-                'top_rail': info['rail_width'],
-                'bottom_rail': info['rail_width'],
+                'left_stile': lsw,
+                'right_stile': rsw,
+                'top_rail': trw,
+                'bottom_rail': brw,
                 'add_mid_rail': False,
                 'mid_center': True,
                 'mid_loc': 0.0,

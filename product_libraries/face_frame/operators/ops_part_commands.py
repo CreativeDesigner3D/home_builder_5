@@ -1755,6 +1755,16 @@ def _reapply_front_style(front_obj):
     style by DOOR_STYLE_NAME in the role-correct pool."""
     name = front_obj.get('DOOR_STYLE_NAME')
     if not name:
+        if (front_obj.get('hb_part_role') == 'PANELED_TOP_RAIL'
+                and front_obj.parent is not None):
+            # No stiles-and-rails style to rebuild through: the plain
+            # frame comes from the cabinet's paneled rail builder.
+            try:
+                from .. import types_face_frame
+                types_face_frame.FaceFrameCabinet(
+                    front_obj.parent)._reconcile_paneled_top_rails()
+            except Exception:
+                pass
         return
     from .. import props_hb_face_frame as _props
     ff = _props.get_style_props()

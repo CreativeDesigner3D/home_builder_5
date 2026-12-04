@@ -1275,6 +1275,10 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         elif cab_props.corner_type == 'PIE_CUT_DRAWER':
             self._recalculate_pie_cut_drawer()
 
+        # Paneled top rail over the diagonal face's rail (the builder
+        # leaves the arm rails of the other corner shapes plain).
+        self._reconcile_paneled_top_rails()
+
         # Rotating susan model for the interior option (pie cut and
         # diagonal); replaced on every recalc.
         corner_accessory_models.reconcile_corner_susan(
