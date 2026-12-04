@@ -3241,20 +3241,31 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
     if detail:
         add_ff_widths(detail, floor_y - first, lambda x: floor_y, -1)
         t += 1
-    if lower:
-        pts = _chain([v for it in lower for v in (it.x0, it.x1)], 0.0, length)
-        add_h(pts, floor_y - first - t * tier, lambda x: floor_y, -1, lower,
-              item_of=item_between(lower))
-        t += 1
     # The overall of the products themselves, then the wall's length
     # under it (the two differ by the gaps at the wall's ends).
     # A run filling the wall says it once, as OA.
     products = [it for it in items if it.kind != 'OPENING']
     oa = ((min(it.x0 for it in products), max(it.x1 for it in products))
           if products else None)
-    if oa is not None:
-        add_h(list(oa), floor_y - first - t * tier, lambda x: floor_y, -1,
-              [], read_only=True)
+    pts = (_chain([v for it in lower for v in (it.x0, it.x1)], 0.0, length)
+           if lower else [])
+    # One product as wide as the overall is said once: as OA (still
+    # typed into for the product's width) when it is the whole chain,
+    # else in the chain between its gaps, with no OA under it.
+    same = oa is not None and any(
+        abs(a - oa[0]) <= MERGE and abs(b - oa[1]) <= MERGE
+        for a, b in zip(pts, pts[1:]))
+    if pts and not (same and len(pts) == 2):
+        add_h(pts, floor_y - first - t * tier, lambda x: floor_y, -1, lower,
+              item_of=item_between(lower))
+        t += 1
+    if oa is not None and not (same and len(pts) > 2):
+        if same:
+            add_h(list(oa), floor_y - first - t * tier, lambda x: floor_y,
+                  -1, lower, item_of=item_between(lower))
+        else:
+            add_h(list(oa), floor_y - first - t * tier, lambda x: floor_y,
+                  -1, [], read_only=True)
         dims[-1]['tag'] = "OA"
         t += 1
     if oa is None or abs(oa[0]) > MERGE or abs(oa[1] - length) > MERGE:
