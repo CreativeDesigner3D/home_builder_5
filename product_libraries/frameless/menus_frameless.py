@@ -91,6 +91,19 @@ class HOME_BUILDER_MT_finish_condition(bpy.types.Menu):
             _draw_bottom_finish(layout, 'BOTTOM', "Bottom:")
 
 
+def _draw_pipe_chase(layout, context):
+    from .operators import ops_cabinet
+    root = ops_cabinet._chase_root(context)
+    if root is None:
+        return
+    from . import pipe_chase
+    if pipe_chase.spec(root) is None:
+        layout.operator("hb_frameless.add_pipe_chase", text="Add Pipe Chase...")
+    else:
+        layout.operator("hb_frameless.add_pipe_chase", text="Edit Pipe Chase...")
+        layout.operator("hb_frameless.remove_pipe_chase", text="Remove Pipe Chase")
+
+
 def _draw_cutouts(layout, obj):
     """Add / Edit / Remove hole-or-route cutouts on a parametric part;
     the cutout tool is shared with the face frame library."""
@@ -125,6 +138,7 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
             layout.separator()
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")
+        _draw_pipe_chase(layout, context)
         _draw_cutouts(layout, obj)
 
 
@@ -177,6 +191,7 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
         layout.separator()
         layout.menu("HOME_BUILDER_MT_finish_condition", text="Finish Condition")
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")
+        _draw_pipe_chase(layout, context)
         
         # Show "Create Cabinet Group" if multiple cabinets are selected
         selected_cabinets = set()

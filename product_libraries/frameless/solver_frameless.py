@@ -2305,6 +2305,11 @@ def recalculate_cabinet(obj):
         solve_cage_tree(bay)
         _raise_back_over_appliance(root, parts, bay)
         _sync_cooktop_annotation(root, bay)
+    try:
+        from . import pipe_chase
+        pipe_chase.apply(root)
+    except Exception:
+        traceback.print_exc()
 
 
 COOKTOP_ANNOTATION_ROLE = 'APPLIANCE_ANNOTATION'

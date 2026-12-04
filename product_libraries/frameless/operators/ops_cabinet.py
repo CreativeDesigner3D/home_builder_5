@@ -1721,8 +1721,136 @@ class hb_frameless_OT_set_base_appliance(bpy.types.Operator):
         return {'FINISHED'}
 
 
+
+def _chase_root(context):
+    obj = context.active_object
+    root = solver_frameless.cabinet_root(obj) if obj else None
+    if root is None or not solver_frameless.is_solved_cabinet(root):
+        return None
+    if solver_frameless.carcass_kind(root) not in solver_frameless.STRAIGHT_KINDS:
+        return None
+    return root
+
+
+class hb_frameless_OT_add_pipe_chase(bpy.types.Operator):
+    """Notch the cabinet's back corner (or back middle) for a pipe chase
+    and close the opening with cover panels"""
+    bl_idname = "hb_frameless.add_pipe_chase"
+    bl_label = "Pipe Chase"
+    bl_description = ("Notch the cabinet's back corner (or back middle) for "
+                      "a pipe chase and cover the opening with panels")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    location: bpy.props.EnumProperty(
+        name="Location", items=lambda self, context: _chase_locations())  # type: ignore
+    chase_width: bpy.props.FloatProperty(
+        name="Width", description="Size of the notch along the cabinet back",
+        default=units.inch(6.0), unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    chase_depth: bpy.props.FloatProperty(
+        name="Depth", description="Size of the notch into the cabinet, "
+        "measured from the back",
+        default=units.inch(4.0), unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    chase_offset: bpy.props.FloatProperty(
+        name="Offset", description="Back Middle only: distance from the "
+        "chosen cabinet edge to the near edge of the notch",
+        default=0.0, unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    chase_offset_from: bpy.props.EnumProperty(
+        name="Offset From",
+        items=[('LEFT', "Left", "Measure from the cabinet's left edge"),
+               ('RIGHT', "Right", "Measure from the cabinet's right edge")],
+        default='LEFT')  # type: ignore
+    chase_height: bpy.props.FloatProperty(
+        name="Height", description="Vertical size of the notch; 0 runs "
+        "the chase the full cabinet height",
+        default=0.0, unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    chase_z_offset: bpy.props.FloatProperty(
+        name="Bottom Offset", description="Distance from the cabinet bottom "
+        "to the bottom of a partial-height notch",
+        default=0.0, unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    notch_side: bpy.props.BoolProperty(
+        name="Notch Side Panel", description="Corner chases only: also "
+        "notch the side panel (pipe runs past the cabinet side)",
+        default=False)  # type: ignore
+
+    _FIELDS = (('location', 'location'), ('chase_width', 'width'),
+               ('chase_depth', 'depth'), ('chase_offset', 'offset'),
+               ('chase_offset_from', 'offset_from'),
+               ('chase_height', 'height'), ('chase_z_offset', 'z_offset'),
+               ('notch_side', 'notch_side'))
+
+    @classmethod
+    def poll(cls, context):
+        return _chase_root(context) is not None
+
+    def invoke(self, context, event):
+        from .. import pipe_chase
+        root = _chase_root(context)
+        current = pipe_chase.spec(root)
+        if current is not None:
+            for prop, key in self._FIELDS:
+                setattr(self, prop, current[key])
+        else:
+            width = hb_types.GeoNodeCage(root).get_input('Dim X')
+            self.chase_offset = max(0.0, (width - self.chase_width) / 2.0)
+        return context.window_manager.invoke_props_dialog(self, width=380)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, 'location')
+        layout.prop(self, 'chase_width')
+        layout.prop(self, 'chase_depth')
+        row = layout.row()
+        row.prop(self, 'chase_height')
+        if self.chase_height > 0.0:
+            row.prop(self, 'chase_z_offset')
+        if self.location == 'BACK_MIDDLE':
+            row = layout.row()
+            row.prop(self, 'chase_offset')
+            row.prop(self, 'chase_offset_from', text="From")
+        else:
+            layout.prop(self, 'notch_side')
+
+    def execute(self, context):
+        from .. import pipe_chase
+        root = _chase_root(context)
+        if root is None:
+            return {'CANCELLED'}
+        pipe_chase.set_spec(root, {key: getattr(self, prop)
+                                   for prop, key in self._FIELDS})
+        solver_frameless.recalculate_cabinet(root)
+        return {'FINISHED'}
+
+
+def _chase_locations():
+    from .. import pipe_chase
+    return pipe_chase.LOCATIONS
+
+
+class hb_frameless_OT_remove_pipe_chase(bpy.types.Operator):
+    bl_idname = "hb_frameless.remove_pipe_chase"
+    bl_label = "Remove Pipe Chase"
+    bl_description = "Remove the pipe chase notch and cover panels"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        from .. import pipe_chase
+        root = _chase_root(context)
+        return root is not None and pipe_chase.spec(root) is not None
+
+    def execute(self, context):
+        from .. import pipe_chase
+        root = _chase_root(context)
+        pipe_chase.clear_spec(root)
+        pipe_chase.cleanup(root)
+        solver_frameless.recalculate_cabinet(root)
+        return {'FINISHED'}
+
+
 classes = (
     hb_frameless_OT_set_base_appliance,
+    hb_frameless_OT_add_pipe_chase,
+    hb_frameless_OT_remove_pipe_chase,
     hb_frameless_OT_add_corner_opening,
     hb_frameless_OT_adjust_multiple_cabinet_widths,
     hb_frameless_OT_equalize_cabinet_widths,
