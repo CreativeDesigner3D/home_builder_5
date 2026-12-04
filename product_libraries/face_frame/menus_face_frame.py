@@ -208,6 +208,8 @@ class HOME_BUILDER_MT_face_frame_cabinet_commands(bpy.types.Menu):
                         text="Join Cabinets", icon='AUTOMERGE_ON')
         layout.operator("hb_face_frame.equalize_bays",
                         text="Equalize Bays", icon='ALIGN_JUSTIFY')
+        from ..common import recessed
+        recessed.draw_menu_item(layout, context)
 
         # Show "Create Cabinet Group" whenever at least one cabinet is in
         # the selection. A single-cabinet group is allowed on purpose: the

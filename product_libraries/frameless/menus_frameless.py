@@ -199,6 +199,8 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
         layout.menu("HOME_BUILDER_MT_finish_condition", text="Finish Condition")
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")
         _draw_pipe_chase(layout, context)
+        from ..common import recessed
+        recessed.draw_menu_item(layout, context)
         
         # Show "Create Cabinet Group" if multiple cabinets are selected
         selected_cabinets = set()
