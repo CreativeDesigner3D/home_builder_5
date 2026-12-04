@@ -524,6 +524,11 @@ PART_ROLE_ADA_ANGLED_FF_RIGHT_STILE = 'ADA_ANGLED_FF_RIGHT_STILE'
 PART_ROLE_ADA_ANGLED_FF_TOP_RAIL = 'ADA_ANGLED_FF_TOP_RAIL'
 PART_ROLE_ADA_ANGLED_FF_BOTTOM_RAIL = 'ADA_ANGLED_FF_BOTTOM_RAIL'
 PART_ROLE_ADA_FALSE_DOOR = 'ADA_FALSE_DOOR'
+# Several sink bays: the band across the top becomes one front per bay
+# (a false front or a working drawer) with a band stile between each
+# pair. Each part carries ADA_BAY_KEY ('front_0', 'stile_0', 'box_0').
+PART_ROLE_ADA_BAND_STILE = 'ADA_BAND_STILE'
+ADA_BAY_KEY = 'hb_ada_bay_key'
 ADA_ANGLED_FF_ROLES = (PART_ROLE_ADA_ANGLED_FF_LEFT_STILE,
                        PART_ROLE_ADA_ANGLED_FF_RIGHT_STILE,
                        PART_ROLE_ADA_ANGLED_FF_TOP_RAIL,
@@ -9720,10 +9725,13 @@ class FaceFrameCabinet(GeoNodeCage):
         """
         cab = self.obj.face_frame_cabinet
         specs = {}
+        bay_band = 0.0
         if self.obj.get(ADA_SINK_TAG) and self._has_carcass():
             fft = cab.face_frame_thickness
             band = min(cab.ada_side_front_height, layout.dim_z)
-            if band > 0.0 and layout.dim_x > 0.0:
+            if band > 0.0 and layout.dim_x > 0.0 and layout.bay_count > 1:
+                bay_band = band
+            elif band > 0.0 and layout.dim_x > 0.0:
                 # Height up the part's X, width along its -Y, face at
                 # +Z: door_builder's front-cutpart space.
                 basis = Matrix(((0.0, -1.0, 0.0),
@@ -9785,7 +9793,7 @@ class FaceFrameCabinet(GeoNodeCage):
             elif role in (PART_ROLE_TOP_RAIL, PART_ROLE_MID_STILE):
                 # The band stands in for the top rail, and a mid stile
                 # under it would hang into the knee space.
-                hide = PART_ROLE_ADA_FRONT in specs
+                hide = PART_ROLE_ADA_FRONT in specs or bay_band > 0.0
                 if hide or child.get('hb_ada_hidden'):
                     child.hide_viewport = hide
                     child.hide_render = hide
@@ -9823,6 +9831,139 @@ class FaceFrameCabinet(GeoNodeCage):
             if not self._build_ada_front_from_style(obj, construction):
                 self._build_ada_front_mesh(obj, construction, width, height,
                                            thickness)
+        self._reconcile_ada_bay_fronts(layout, bay_band, shape)
+
+    def _reconcile_ada_bay_fronts(self, layout, band, shape):
+        """One front per sink bay in the band across the top, a band
+        stile between each pair, and a drawer box behind a bay set to a
+        working drawer. A false front is fixed and comes off on Kiku
+        catches (published as HB_KIKU_CATCH); a drawer gets a pull and a
+        box that clears the band's underside and the stretchers. Built
+        only with more than one bay; a single bay keeps the one band."""
+        cab = self.obj.face_frame_cabinet
+        want = {}
+        if band > 0.0:
+            fft = cab.face_frame_thickness
+            y = -layout.dim_y + fft
+            z0 = layout.dim_z - band
+            bays = sorted([c for c in self.obj.children
+                           if c.get(TAG_BAY_CAGE)],
+                          key=lambda c: c.get('hb_bay_index', 0))
+            for i in range(layout.bay_count):
+                x = solver.bay_x_position(layout, i)
+                w = layout.bays[i]['width']
+                kind = (bays[i].face_frame_bay.ada_front_kind
+                        if i < len(bays) else 'FALSE_FRONT')
+                want['front_%d' % i] = (kind, x, w)
+                if i < layout.bay_count - 1 and i < len(layout.mid_stiles):
+                    sw = layout.mid_stiles[i]['width']
+                    if sw > 0.0:
+                        want['stile_%d' % i] = ('STILE', x + w, sw)
+                if kind == 'DRAWER':
+                    want['box_%d' % i] = ('BOX', x, w)
+
+        existing = {}
+        for child in list(self.obj.children):
+            key = child.get(ADA_BAY_KEY)
+            if key is None:
+                continue
+            if key in want and key not in existing:
+                existing[key] = child
+            else:
+                for d in list(child.children_recursive):
+                    bpy.data.objects.remove(d, do_unlink=True)
+                _remove_part_with_mesh(child)
+        if not want:
+            return
+
+        basis = Matrix(((0.0, -1.0, 0.0),
+                        (0.0, 0.0, -1.0),
+                        (1.0, 0.0, 0.0)))
+        for key, (kind, x, w) in want.items():
+            obj = existing.get(key)
+            if kind == 'BOX':
+                self._place_ada_drawer_box(obj, key, layout, band, shape,
+                                           x, w, y)
+                continue
+            if obj is None:
+                part = CabinetPart()
+                part.create('Band Stile' if kind == 'STILE'
+                            else 'Top Front')
+                part.obj.parent = self.obj
+                part.obj['CABINET_PART'] = True
+                part.obj[ADA_BAY_KEY] = key
+                part.set_input('Mirror Y', True)
+                obj = part.obj
+            role = {'STILE': PART_ROLE_ADA_BAND_STILE,
+                    'DRAWER': PART_ROLE_DRAWER_FRONT}.get(
+                        kind, PART_ROLE_FALSE_FRONT)
+            obj['hb_part_role'] = role
+            part = CabinetPart(obj)
+            part.set_input('Length', band)
+            part.set_input('Width', w)
+            part.set_input('Thickness', fft)
+            for mod in obj.modifiers:
+                if mod.type == 'NODES':
+                    mod.show_viewport = False
+                    mod.show_render = False
+            if obj.data.users > 1:
+                obj.data = obj.data.copy()
+            obj.matrix_basis = (Matrix.Translation(Vector((x, y, z0)))
+                                @ basis.to_4x4())
+            self._clear_part_pulls(obj)
+            for flag in ('IS_FALSE_FRONT', 'HB_KIKU_CATCH'):
+                if flag in obj:
+                    del obj[flag]
+            if kind == 'STILE':
+                self._build_ada_front_mesh(obj, 'SLAB', w, band, fft)
+                continue
+            if kind == 'FALSE_FRONT':
+                obj['IS_FALSE_FRONT'] = True
+                obj['HB_KIKU_CATCH'] = True
+            if not self._build_ada_front_from_style(
+                    obj, cab.ada_front_construction):
+                self._build_ada_front_mesh(
+                    obj, cab.ada_front_construction, w, band, fft)
+            if kind == 'DRAWER':
+                self._create_pull_for_front(
+                    SimpleNamespace(obj=obj), PART_ROLE_DRAWER_FRONT,
+                    {'part_dims': (band, w, fft)})
+
+    def _place_ada_drawer_box(self, obj, key, layout, band, shape, x, w,
+                              front_back_y):
+        """The box behind a band drawer: between the band's underside
+        (the front bottom panel when raked) and the stretchers, back to
+        the cabinet back less the drawer clearances."""
+        scene_props = bpy.context.scene.hb_face_frame
+        side_clr, top_clr, bottom_clr, rear_clr = drawer_box_clearances(
+            scene_props)
+        cab = self.obj.face_frame_cabinet
+        floor = layout.dim_z - band
+        if shape is not None:
+            floor += cab.door_thickness
+        top = layout.dim_z
+        if layout.uses_stretchers:
+            top -= layout.stretcher_t
+        box_dx = w - 2.0 * side_clr
+        box_dz = top - floor - top_clr - bottom_clr
+        box_dy = (-front_back_y - solver.back_thickness(layout)
+                  - rear_clr)
+        if obj is not None:
+            _remove_part_with_mesh(obj)
+        if box_dx <= 0.0 or box_dy <= 0.0 or box_dz <= 0.0:
+            return None
+        box = GeoNodeDrawerBox()
+        box.create('Drawer Box')
+        box.obj.parent = self.obj
+        box.obj.location = (x + side_clr, front_back_y,
+                            floor + bottom_clr)
+        box.set_input('Dim X', box_dx)
+        box.set_input('Dim Y', box_dy)
+        box.set_input('Dim Z', box_dz)
+        box.obj['hb_part_role'] = PART_ROLE_DRAWER_BOX
+        box.obj['CABINET_PART'] = True
+        box.obj[ADA_BAY_KEY] = key
+        return box
 
     def _ada_false_door_specs(self, layout, basis, up, face, wall_run,
                               floor_z, rake, fft, door_t):

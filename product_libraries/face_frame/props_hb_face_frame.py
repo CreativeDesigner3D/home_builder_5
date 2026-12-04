@@ -11628,6 +11628,18 @@ class Face_Frame_Bay_Props(PropertyGroup):
         name="Remove Carcass", default=False,
         update=_update_cabinet_dim,
     )  # type: ignore
+    # Accessible sink with several bays: what this bay's front in the
+    # band across the top is.
+    ada_front_kind: EnumProperty(
+        name="Top Front",
+        description="This bay's front in the band across the top",
+        items=[
+            ('FALSE_FRONT', "False Front",
+             "Fixed front that comes off on Kiku catches for the plumbing"),
+            ('DRAWER', "Drawer", "Working drawer with a pull and a box"),
+        ],
+        default='FALSE_FRONT', update=_update_cabinet_dim,
+    )  # type: ignore
     # Panel bay (Change Bay > Panel): the bay's face frame reads as a
     # frame-and-panel. While a rail is locked its width follows the
     # doors beside it (door-style rail + frame rail - overlay) so the

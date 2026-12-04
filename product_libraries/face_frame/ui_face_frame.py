@@ -635,6 +635,12 @@ def draw_ada_sink_options(layout, root):
     op = row.operator('hb_face_frame.insert_bay', text="", icon='ADD')
     op.bay_index = max(len(bays) - 1, 0)
     op.direction = 'AFTER'
+    if len(bays) > 1:
+        # Each bay's front in the band: false front or working drawer.
+        col = box.column(align=True)
+        for bay in sorted(bays, key=lambda b: b.get('hb_bay_index', 0)):
+            col.prop(bay.face_frame_bay, 'ada_front_kind',
+                     text="Bay %d Top" % (bay.get('hb_bay_index', 0) + 1))
 
     col = box.column(align=True)
     col.prop(cab, 'ada_front_construction', text="Front")
