@@ -273,7 +273,8 @@ def _set_heights(wall, data):
 # callable(context) returning the path of an image of the page, shown
 # as it is (a page some other add-on draws). A page that can be shown
 # either way carries 'swap' (a callable(context) that flips it),
-# 'swap_label' for the bar's button and 'slot', the id both forms share.
+# 'swap_label' for its row in the bar's Page menu ('swap_hint' under it)
+# and 'slot', the id both forms share.
 #
 # With no page source the pages are every wall, of every room, that has
 # something on it. An add-on that keeps a sheet set registers a source
@@ -1367,10 +1368,11 @@ def enter(context, wall, keep_view=None):
 
 
 def leave(context=None, restore_view=True):
-    global _state, _edit, _noting, _note_drag
+    global _state, _edit, _noting, _note_drag, _menu
     if _state is None:
         return
     st, _state, _edit = _state, None, None
+    _menu = None
     _noting = _note_drag = None
     _picture_clear()
     _side_free()
@@ -3979,6 +3981,58 @@ def _text(d, color, s, halo=None, plain=False):
     blf.disable(0, blf.SHADOW)
 
 
+# The bar's menus, left to right: (key, label). A menu is listed when it
+# has something in it; its rows are _menu_items'.
+BAR_MENUS = (('SHOW', "Show"), ('ADD', "Add"), ('EDIT', "Edit"),
+             ('PAGE', "Page"))
+
+# What each Show toggle does, under its name in the menu.
+SHOW_HINTS = {
+    'FACE_FRAME': "Stile, rail and opening sizes",
+    'ANNOTATIONS': "Notes, callouts and the legend",
+    'INTERIORS': "Shelves and dividers as dashed lines",
+    'DECIMAL': "25.875\" instead of 25 7/8\"",
+    'PLAN': "The wall from above, over the elevation",
+    'ISO': "The wall in 3D, beside the elevation",
+    'MOLDING': "Crown, base and light rail runs",
+    'DETAILS': "Detail cards beside the elevation",
+}
+
+_menu = None            # the bar menu that is open (a BAR_MENUS key)
+
+
+def _menu_items(context, menu):
+    """[(part, label, hint, check, enabled)] of a bar menu. `check` is
+    True / False for a toggle, None for an action; `part` is what a
+    click on the row does (the bar's own part names)."""
+    wall = active_wall(context)
+    if wall is None:
+        return []
+    on_wall = _picture is None
+    if menu == 'SHOW' and on_wall:
+        return [('SHOW:' + key, label, SHOW_HINTS.get(key, ""),
+                 show_option(context.scene, key), True)
+                for key, label, _default in SHOW_OPTIONS
+                if _option_available(key)]
+    if menu == 'ADD' and on_wall:
+        return [('ADD_V', "Height String",
+                 "Heights up the wall, where you click", None, True),
+                ('ADD_N', "Note", "Text on the wall, with a leader",
+                 None, True)]
+    if menu == 'EDIT' and on_wall:
+        store = _heights(wall)
+        return [('RESET_V', "Reset Heights",
+                 "Put moved and removed height strings back", None,
+                 bool(store['moved'] or store['hidden']))]
+    if menu == 'PAGE':
+        shown = current_page(context)
+        if shown is not None and shown.get('swap') is not None:
+            label = shown.get('swap_label') or "Other View"
+            hint = shown.get('swap_hint') or "Switch how this page is shown"
+            return [('SWAP', label, hint, None, True)]
+    return []
+
+
 def _bar_layout(context, area):
     """[(part, rect, label)] of the drawings bar at the bottom centre.
     A picture page keeps the parts that are not about a wall."""
@@ -3986,7 +4040,6 @@ def _bar_layout(context, area):
     if wall is None:
         return []
     s = _s()
-    on_wall = _picture is None
     title = _page_title(context) or "Drawings"
     blf.size(0, 12 * s)
     h = 28 * s
@@ -4002,19 +4055,9 @@ def _bar_layout(context, area):
     row.append(('TITLE', title, blf.dimensions(0, title)[0] + 28 * s))
     if many:
         row.append(('NEXT', None, 28 * s))
-    if on_wall:
-        row += [('SHOW:' + key, label, h)
-                for key, label, _default in SHOW_OPTIONS
-                if _option_available(key)]
-        row.append(('ADD_V', "+ Height", wide("+ Height")))
-        row.append(('ADD_N', "+ Note", wide("+ Note")))
-        store = _heights(wall)
-        if store['moved'] or store['hidden']:
-            row.append(('RESET_V', "Reset Heights", wide("Reset Heights")))
-    shown = current_page(context)
-    if shown is not None and shown.get('swap') is not None:
-        label = shown.get('swap_label') or "Other View"
-        row.append(('SWAP', label, wide(label)))
+    for key, label in BAR_MENUS:
+        if _menu_items(context, key):
+            row.append(('MENU:' + key, label, wide(label) + 12 * s))
     row.append(('PRINT', "Print PDF", wide("Print PDF")))
     row.append(('EXIT', "Exit  Esc", wide("Exit  Esc")))
     total = sum(w for _p, _l, w in row) + gap * (len(row) - 1)
@@ -4026,6 +4069,43 @@ def _bar_layout(context, area):
         parts.append((part, (x, y, w, h), label))
         x += w + gap
     return parts
+
+
+def _menu_layout(context, area):
+    """The open menu, standing on its bar button: {'rect', 'rows':
+    [(part, rect, label, hint, check, enabled)], 'icons'}, or None."""
+    if _menu is None:
+        return None
+    button = next((rect for part, rect, _l in _bar_layout(context, area)
+                   if part == 'MENU:' + _menu), None)
+    items = _menu_items(context, _menu)
+    if button is None or not items:
+        return None
+    s = _s()
+    pad = 6 * s
+    row_h = 38 * s
+    toggles = any(check is not None for _p, _l, _h, check, _e in items)
+    icons = any(part[5:] in _SHOW_GLYPHS for part, *_rest in items
+                if part.startswith('SHOW:'))
+    lead = (22 * s if toggles else 0.0) + (24 * s if icons else 0.0)
+    blf.size(0, 12 * s)
+    text_w = max(blf.dimensions(0, label)[0] for _p, label, *_r in items)
+    blf.size(0, 10.5 * s)
+    text_w = max([text_w] + [blf.dimensions(0, hint)[0]
+                             for _p, _l, hint, *_r in items])
+    w = max(button[2], lead + text_w + 10 * s + 2 * pad + 8 * s)
+    h = len(items) * row_h + 2 * pad
+    xmin, xmax, _ymin, _ymax = get_visible_window_bounds(area)
+    x = min(max(button[0], xmin + 8 * s), xmax - 8 * s - w)
+    y = button[1] + button[3] + 6 * s
+    rows = []
+    top = y + h - pad
+    for part, label, hint, check, enabled in items:
+        top -= row_h
+        rows.append((part, (x + pad, top, w - 2 * pad, row_h), label, hint,
+                     check, enabled))
+    return {'rect': (x, y, w, h), 'rows': rows, 'toggles': toggles,
+            'icons': icons}
 
 
 CHIP_OFF = (0.55, 0.55, 0.57, 1.0)     # a toggle's icon while it is off
@@ -4050,59 +4130,98 @@ def _draw_bar(context, area):
     for part, rect, label in parts:
         rx, ry, rw, rh = rect
         hovered = _hover == ('BAR', part)
-        on = part.startswith('SHOW:') and show_option(context.scene,
-                                                      part[5:])
-        on = on or (part == 'ADD_V' and _adding is not None)
-        on = on or (part == 'ADD_N' and _noting is not None)
+        on = part == 'MENU:' + str(_menu)
+        on = on or (part == 'MENU:ADD' and (_adding is not None
+                                            or _noting is not None))
         if part == 'TITLE':
             bg = Theme.ACCENT_BG
         elif on:
-            # A toggle that is on keeps its fill under the cursor (only
-            # lifted a little), so hovering never reads as switching off.
             bg = _lifted(Theme.ACCENT_BG) if hovered else Theme.ACCENT_BG
         else:
             bg = Theme.BTN_HOVER_BG if hovered else Theme.BTN_BG
         draw_round_rect(shader, rx, ry, rw, rh, 5 * s, bg)
-        glyph = (_SHOW_GLYPHS.get(part[5:]) if part.startswith('SHOW:')
-                 else None)
-        if glyph is not None:
-            glyph(shader, rect, Theme.TEXT_PRIMARY if on
-                  else Theme.TEXT_NORMAL if hovered else CHIP_OFF)
-            shader.bind()
-            if hovered:
-                _draw_chip_hint(shader, rect, label)
-        elif part in ('PREV', 'NEXT'):
+        if part in ('PREV', 'NEXT'):
             cx, cy = rx + rw / 2.0, ry + rh / 2.0
             a = 4 * s
             d = -1 if part == 'PREV' else 1
             draw_lines(shader, [(cx - d * a * 0.6, cy + a), (cx + d * a * 0.6, cy),
                                 (cx + d * a * 0.6, cy), (cx - d * a * 0.6, cy - a)],
                        Theme.GLYPH_HOVER if hovered else Theme.GLYPH)
-        else:
-            blf.size(0, 12 * s)
-            tw, th = blf.dimensions(0, label)
-            blf.color(0, *(Theme.TEXT_PRIMARY if part == 'TITLE' or hovered
-                           or on else Theme.TEXT_NORMAL))
-            blf.position(0, rx + (rw - tw) / 2.0,
-                         ry + (rh - blf.dimensions(0, "Ag")[1]) / 2.0 + 1, 0)
-            draw_glyphs(0, label)
+            continue
+        blf.size(0, 12 * s)
+        tw, _th = blf.dimensions(0, label)
+        menu = part.startswith('MENU:')
+        tx = rx + (rw - tw - (12 * s if menu else 0.0)) / 2.0
+        color = (Theme.TEXT_PRIMARY if part == 'TITLE' or hovered or on
+                 else Theme.TEXT_NORMAL)
+        blf.color(0, *color)
+        blf.position(0, tx, ry + (rh - blf.dimensions(0, "Ag")[1]) / 2.0 + 1,
+                     0)
+        draw_glyphs(0, label)
+        if menu:
+            # A small chevron: the menu opens upward.
+            shader.bind()
+            cx, cy = tx + tw + 9 * s, ry + rh / 2.0
+            a = 3 * s
+            draw_lines(shader, [(cx - a, cy - a * 0.5), (cx, cy + a * 0.5),
+                                (cx, cy + a * 0.5), (cx + a, cy - a * 0.5)],
+                       color)
+    _draw_menu(context, area)
 
 
-def _draw_chip_hint(shader, rect, label):
-    """The icon chip's name, in a small tag above it."""
+def _draw_menu(context, area):
+    menu = _menu_layout(context, area)
+    if menu is None:
+        return
     s = _s()
-    rx, ry, rw, rh = rect
-    blf.size(0, 11 * s)
-    tw = blf.dimensions(0, label)[0]
-    th = blf.dimensions(0, "Ag")[1]
-    w, h = tw + 14 * s, th + 10 * s
-    x = rx + (rw - w) / 2.0
-    y = ry + rh + 6 * s
-    draw_soft_shadow(shader, x, y, w, h, 4 * s)
-    draw_round_rect(shader, x, y, w, h, 4 * s, Theme.BTN_BG)
-    blf.color(0, *Theme.TEXT_PRIMARY)
-    blf.position(0, x + 7 * s, y + (h - th) / 2.0 + 1, 0)
-    draw_glyphs(0, label)
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    shader.bind()
+    x, y, w, h = menu['rect']
+    draw_soft_shadow(shader, x, y, w, h, 8 * s)
+    draw_round_rect(shader, x, y, w, h, 6 * s, Theme.PANEL_BG)
+    for part, rect, label, hint, check, enabled in menu['rows']:
+        rx, ry, rw, rh = rect
+        shader.bind()
+        if enabled and _hover == ('BAR', part):
+            draw_round_rect(shader, rx, ry, rw, rh, 4 * s,
+                            Theme.ROW_HOVER_BG)
+        cx = rx + 8 * s
+        if menu['toggles']:
+            if check is not None:
+                b = 13 * s
+                by = ry + (rh - b) / 2.0
+                if check:
+                    draw_round_rect(shader, cx, by, b, b, 3 * s,
+                                    Theme.ACCENT_BG)
+                    draw_lines(shader, [
+                        (cx + b * 0.22, by + b * 0.52),
+                        (cx + b * 0.42, by + b * 0.30),
+                        (cx + b * 0.42, by + b * 0.30),
+                        (cx + b * 0.80, by + b * 0.74)], Theme.TEXT_PRIMARY)
+                else:
+                    draw_lines(shader, [(cx, by), (cx + b, by),
+                                        (cx + b, by), (cx + b, by + b),
+                                        (cx + b, by + b), (cx, by + b),
+                                        (cx, by + b), (cx, by)],
+                               Theme.TEXT_HEADER)
+            cx += 22 * s
+        if menu['icons']:
+            glyph = (_SHOW_GLYPHS.get(part[5:]) if part.startswith('SHOW:')
+                     else None)
+            if glyph is not None:
+                glyph(shader, (cx - 4 * s, ry + (rh - 26 * s) / 2.0,
+                               26 * s, 26 * s),
+                      Theme.TEXT_PRIMARY if check else CHIP_OFF)
+                shader.bind()
+            cx += 24 * s
+        blf.size(0, 12 * s)
+        blf.color(0, *(Theme.TEXT_PRIMARY if enabled else Theme.TEXT_DIM))
+        blf.position(0, cx, ry + rh * 0.54, 0)
+        draw_glyphs(0, label)
+        blf.size(0, 10.5 * s)
+        blf.color(0, *(Theme.TEXT_HEADER if enabled else Theme.TEXT_DIM))
+        blf.position(0, cx, ry + rh * 0.18, 0)
+        draw_glyphs(0, hint)
 
 
 def _draw_remove_chip(dims, s):
@@ -6615,7 +6734,15 @@ class home_builder_OT_elevation_print(bpy.types.Operator):
 # ---- Hit testing -----------------------------------------------------------------
 
 def _hit(context, mx, my):
-    """('BAR', part) | ('DIM', dim) | None at a region point."""
+    """('BAR', part) | ('MENU', None) | ('DIM', dim) | None at a region
+    point. An open menu's rows are bar parts too."""
+    menu = _menu_layout(context, context.area)
+    if menu is not None:
+        for part, rect, _l, _h, _c, enabled in menu['rows']:
+            if enabled and point_in_rect(mx, my, rect):
+                return ('BAR', part)
+        if point_in_rect(mx, my, menu['rect']):
+            return ('MENU', None)
     for part, rect, _label in _bar_layout(context, context.area):
         if part != 'TITLE' and point_in_rect(mx, my, rect):
             return ('BAR', part)
@@ -6945,6 +7072,12 @@ class home_builder_OT_exit_elevation(bpy.types.Operator):
         return is_active(context) and _edit is None
 
     def execute(self, context):
+        global _menu
+        if _menu is not None:
+            _menu = None                # Esc closes an open menu first
+            if context.area is not None:
+                context.area.tag_redraw()
+            return {'FINISHED'}
         leave(context)
         return {'FINISHED'}
 
@@ -7030,7 +7163,7 @@ class home_builder_OT_elevation_hover(bpy.types.Operator):
         if got is not None and got[0] == 'TAB':
             key = ('TAB', got[1]['key'])
         elif got is not None:
-            key = (got[0], got[1]) if got[0] in ('BAR', 'NOTE') else (
+            key = (got[0], got[1]) if got[0] in ('BAR', 'NOTE', 'MENU') else (
                 ('DIM', got[1]['key']) if got[1]['target'] is not None
                 else None)
         chain = None
@@ -7046,6 +7179,11 @@ class home_builder_OT_elevation_hover(bpy.types.Operator):
             except Exception:
                 pass
             _hover_chain = chain
+            context.area.tag_redraw()
+        global _menu
+        if _menu is not None and key is not None and key[0] == 'BAR' \
+                and key[1].startswith('MENU:') and key[1][5:] != _menu:
+            _menu = key[1][5:]          # slide along the bar's menus
             context.area.tag_redraw()
         if key != _hover:
             _hover = key
@@ -7080,6 +7218,22 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
                 or _noting is not None or _note_drag is not None:
             return {'PASS_THROUGH'}
         got = _hit(context, mx, my)
+        global _menu
+        if got is not None and got[0] == 'MENU':
+            return {'FINISHED'}         # the menu's own padding
+        if _menu is not None and (got is None or got[0] != 'BAR'):
+            # A click off an open menu only closes it.
+            _menu = None
+            context.area.tag_redraw()
+            return {'FINISHED'}
+        if got is not None and got[0] == 'BAR' \
+                and got[1].startswith('MENU:'):
+            _menu = None if _menu == got[1][5:] else got[1][5:]
+            context.area.tag_redraw()
+            return {'FINISHED'}
+        if got is not None and got[0] == 'BAR' \
+                and not got[1].startswith('SHOW:'):
+            _menu = None                # toggles keep the menu open
         if got is not None and got[0] == 'TAB':
             if got[1]['key'] != current_page_key(context) \
                     or got[1].get('kind') == 'PICTURE':
