@@ -144,6 +144,7 @@ def load_file_post(scene):
     # viewport would cover their own opening in rendered shading.
     from .product_libraries.common import door_window_geo
     door_window_geo.hide_reveal_cutters()
+    door_window_geo.cages_behind()
 
     # Products are solved in Python. Products from an older build were
     # built from drivers instead, which is what let a saved product reopen

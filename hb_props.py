@@ -195,13 +195,13 @@ def update_auto_scale(self, context):
 
 
 def update_show_entry_door_and_window_cages(self, context):
+    # Cages are never drawn in front: an in-front object wins every
+    # viewport click, so a shelf or cabinet in front of a window could
+    # not be picked. The translucent cage still shows in its opening.
     for obj in context.scene.objects:
-        if obj.get('IS_ENTRY_DOOR_BP'):
+        if obj.get('IS_ENTRY_DOOR_BP') or obj.get('IS_WINDOW_BP'):
             obj.display_type = 'TEXTURED' if self.show_entry_door_and_window_cages else 'WIRE'
-            obj.show_in_front = True if self.show_entry_door_and_window_cages else False
-        if obj.get('IS_WINDOW_BP'):
-            obj.display_type = 'TEXTURED' if self.show_entry_door_and_window_cages else 'WIRE'
-            obj.show_in_front = True if self.show_entry_door_and_window_cages else False
+            obj.show_in_front = False
 
 
 def update_show_door_swings(self, context):

@@ -1140,7 +1140,7 @@ def _apply_door_window_cages(context, parts_mode):
         else:
             obj.hide_viewport = False
             obj.display_type = 'TEXTURED' if show_cages else 'WIRE'
-            obj.show_in_front = show_cages
+            obj.show_in_front = False
 
 
 class hb_face_frame_OT_toggle_mode(bpy.types.Operator):

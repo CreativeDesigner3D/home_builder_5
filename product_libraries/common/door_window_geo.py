@@ -877,6 +877,17 @@ def hide_reveal_cutters():
             _unmirror(obj)
 
 
+def cages_behind():
+    """Door and window cages saved while drawn in front of everything
+    stop being so. An in-front cage wins every viewport click, so a
+    shelf or cabinet standing in front of the opening could not be
+    selected. Runs on file load."""
+    for obj in bpy.data.objects:
+        if ((obj.get('IS_WINDOW_BP') or obj.get('IS_ENTRY_DOOR_BP'))
+                and obj.show_in_front):
+            obj.show_in_front = False
+
+
 def _reveal_side_consumed(opts, side, thickness):
     """(clearance_depth + splay_depth) actually used by one side's reveal
     (0.0 if that side is off), clamped to the wall thickness."""

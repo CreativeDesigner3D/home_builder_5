@@ -815,7 +815,6 @@ def create_wall_object_cage(spec, context):
     placed.obj.color = add_on_prefs.door_window_color
     if props.show_entry_door_and_window_cages:
         placed.obj.display_type = 'TEXTURED'
-        placed.obj.show_in_front = True
     else:
         placed.obj.display_type = 'WIRE'
 
