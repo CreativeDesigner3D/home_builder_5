@@ -91,6 +91,13 @@ class HOME_BUILDER_MT_finish_condition(bpy.types.Menu):
             _draw_bottom_finish(layout, 'BOTTOM', "Bottom:")
 
 
+def _draw_cutouts(layout, obj):
+    """Add / Edit / Remove hole-or-route cutouts on a parametric part;
+    the cutout tool is shared with the face frame library."""
+    from ..face_frame import menus_face_frame
+    menus_face_frame._draw_cutout_items(layout, obj)
+
+
 class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
     """A side, back, top or bottom of a cabinet: its finish condition
     (for every carcass part selected), then the cabinet's commands."""
@@ -118,6 +125,7 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
             layout.separator()
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")
+        _draw_cutouts(layout, obj)
 
 
 def solver_frameless_root(obj):
@@ -472,6 +480,7 @@ class HOME_BUILDER_MT_interior_part_commands(bpy.types.Menu):
         _draw_opening_accessory(layout, context)
         layout.separator()
         layout.menu("HOME_BUILDER_MT_interior_change", text="Change Interior")
+        _draw_cutouts(layout, context.object)
         layout.separator()
         layout.operator("hb_frameless.delete_interior_part", text="Delete Part")
 
@@ -558,6 +567,8 @@ class HOME_BUILDER_MT_part_commands(bpy.types.Menu):
         if is_misc:
             layout.operator("hb_frameless.convert_to_door_panel", text="Convert to Door Panel")
             layout.separator()
+        _draw_cutouts(layout, obj)
+        layout.separator()
         layout.operator("hb_frameless.delete_product", text="Delete Part")
 
 
