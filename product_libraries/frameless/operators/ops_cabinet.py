@@ -1847,8 +1847,195 @@ class hb_frameless_OT_remove_pipe_chase(bpy.types.Operator):
         return {'FINISHED'}
 
 
+
+# ---- Angled corner fillers ---------------------------------------------------
+
+def _flat_dir(obj):
+    v = obj.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))
+    v.z = 0.0
+    return v.normalized() if v.length > 1e-8 else None
+
+
+def _wall_runs(wall_obj, cabinet_type):
+    """[(x0, x1, obj)] of the frameless cabinets of one type on the
+    front of a wall."""
+    out = []
+    for child in wall_obj.children:
+        if not child.get('IS_FRAMELESS_CABINET_CAGE'):
+            continue
+        if child.get('CABINET_TYPE') != cabinet_type:
+            continue
+        if abs(child.rotation_euler.z) > 1e-3 or child.location.y < -1e-3:
+            continue
+        w = hb_types.GeoNodeCage(child).get_input('Dim X')
+        out.append((child.location.x, child.location.x + w, child))
+    return out
+
+
+def angled_corner_for(cab_obj):
+    """The angled inside corner beside ``cab_obj``, or None: a dict with
+    the left and right walls (looking into the corner), the corner
+    cabinet on each, their gaps to the corner and the turn angle."""
+    wall_obj = cab_obj.parent if cab_obj is not None else None
+    if wall_obj is None or 'IS_WALL_BP' not in wall_obj:
+        return None
+    kind = cab_obj.get('CABINET_TYPE')
+    wall = hb_types.GeoNodeWall(wall_obj)
+    best = None
+    for side in ('left', 'right'):
+        adj = wall.get_connected_wall(direction=side, include_loop_seam=True)
+        if not adj:
+            continue
+        left_wall, right_wall = ((adj.obj, wall_obj) if side == 'left'
+                                 else (wall_obj, adj.obj))
+        ua, ub = _flat_dir(left_wall), _flat_dir(right_wall)
+        if ua is None or ub is None:
+            continue
+        # Turning toward the room (the cabinets' -Y side) is clockwise.
+        turn = math.atan2(-(ua.x * ub.y - ua.y * ub.x), ua.dot(ub))
+        if not math.radians(5.0) < turn < math.radians(85.0):
+            continue
+        left_len = hb_types.GeoNodeWall(left_wall).get_input('Length')
+        lefts = _wall_runs(left_wall, kind)
+        rights = _wall_runs(right_wall, kind)
+        if not lefts or not rights:
+            continue
+        a = max(lefts, key=lambda t: t[1])
+        b = min(rights, key=lambda t: t[0])
+        found = {'left_wall': left_wall, 'right_wall': right_wall,
+                 'left_cab': a[2], 'right_cab': b[2],
+                 'left_gap': left_len - a[1], 'right_gap': b[0],
+                 'left_x': a[1], 'turn': turn, 'kind': kind}
+        if cab_obj not in (a[2], b[2]):
+            continue
+        gap = found['left_gap'] if cab_obj is a[2] else found['right_gap']
+        if best is None or gap < best[0]:
+            best = (gap, found)
+    return best[1] if best else None
+
+
+def _existing_angled_filler(corner):
+    for child in corner['left_wall'].children:
+        if (child.get('IS_ANGLED_CORNER_FILLER')
+                and child.get('CABINET_TYPE') == corner['kind']):
+            return child
+    return None
+
+
+class hb_frameless_OT_add_angled_corner_filler(bpy.types.Operator):
+    """Close an angled wall corner with fillers in both runs' door planes,
+    mitred where they meet"""
+    bl_idname = "hb_frameless.add_angled_corner_filler"
+    bl_label = "Angled Corner Filler"
+    bl_description = ("Close the angled wall corner beside this cabinet with "
+                      "a filler in each run's door plane, mitred where they "
+                      "meet, with kicks and returns")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    fit_cabinets: bpy.props.BoolProperty(
+        name="Set Filler Width",
+        description="Resize the two corner cabinets so each filler face is "
+                    "the width below (the far end of each cabinet stays put)",
+        default=False)  # type: ignore
+    filler_width: bpy.props.FloatProperty(
+        name="Filler Width", unit='LENGTH', precision=4, min=0.0,
+        default=units.inch(1.5))  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        root = solver_frameless.cabinet_root(context.active_object) \
+            if context.active_object else None
+        return root is not None and angled_corner_for(root) is not None
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, 'fit_cabinets')
+        if self.fit_cabinets:
+            layout.prop(self, 'filler_width')
+        else:
+            layout.label(text="Fills the gap the cabinets leave.")
+
+    def execute(self, context):
+        from .. import types_products
+        root = solver_frameless.cabinet_root(context.active_object)
+        corner = angled_corner_for(root)
+        if corner is None:
+            self.report({'WARNING'}, "No angled wall corner beside this cabinet")
+            return {'CANCELLED'}
+        a, b = corner['left_cab'], corner['right_cab']
+        ga, gb = hb_types.GeoNodeCage(a), hb_types.GeoNodeCage(b)
+        ld, rd = ga.get_input('Dim Y'), gb.get_input('Dim Y')
+        lf = ld + types_products.FRONT_THICKNESS
+        rf = rd + types_products.FRONT_THICKNESS
+        frame = types_products.angled_corner_frame(
+            corner['turn'], corner['left_gap'], lf, rf)
+        if frame is None:
+            return {'CANCELLED'}
+        cnr, u_b, _n_b, meet, _m = frame
+        # Where the door planes cross, measured from the corner along
+        # each wall (negative: in front of the corner, behind the wall line).
+        meet_a = cnr[0] - meet[0]          # back along the left wall
+        meet_b = ((meet[0] - cnr[0]) * u_b[0] + (meet[1] - cnr[1]) * u_b[1])
+        left_gap, right_gap = corner['left_gap'], corner['right_gap']
+        if self.fit_cabinets:
+            min_w = units.inch(3.0)
+            left_gap = meet_a + self.filler_width
+            right_gap = meet_b + self.filler_width
+            left_len = hb_types.GeoNodeWall(corner['left_wall']).get_input('Length')
+            new_w = (left_len - left_gap) - a.location.x
+            far = b.location.x + gb.get_input('Dim X')
+            if new_w < min_w or far - right_gap < min_w:
+                self.report({'WARNING'}, "The corner cabinets are too narrow "
+                            "for that filler width")
+                return {'CANCELLED'}
+            ga.set_input('Dim X', new_w)
+            b.location.x = right_gap
+            gb.set_input('Dim X', far - right_gap)
+            hb_utils.run_calc_fix(context, a)
+            hb_utils.run_calc_fix(context, b)
+        if left_gap - meet_a < -1e-4 or right_gap - meet_b < -1e-4:
+            self.report({'WARNING'}, "The cabinets already reach past where "
+                        "their fronts meet; there is nothing to fill")
+            return {'CANCELLED'}
+        props = context.scene.hb_frameless
+        on_floor = corner['kind'] in ('BASE', 'TALL')
+        old = _existing_angled_filler(corner)
+        if old is not None:
+            for child in list(old.children_recursive):
+                bpy.data.objects.remove(child, do_unlink=True)
+            bpy.data.objects.remove(old, do_unlink=True)
+        filler = types_products.AngledCornerFiller(corner['kind'])
+        filler.height = ga.get_input('Dim Z')
+        filler.create(
+            ops_placement.wall_filler_name(corner['kind']).replace(
+                "Wall Filler", "Angled Corner Filler"),
+            turn=corner['turn'], left_gap=left_gap, right_gap=right_gap,
+            left_depth=ld, right_depth=rd,
+            toe_kick_height=props.default_toe_kick_height if on_floor else 0.0,
+            toe_kick_setback=props.default_toe_kick_setback if on_floor else 0.0)
+        obj = filler.obj
+        left_len = hb_types.GeoNodeWall(corner['left_wall']).get_input('Length')
+        obj.parent = corner['left_wall']
+        obj.location = (left_len - left_gap, 0.0, a.location.z)
+        obj.rotation_euler = (0.0, 0.0, 0.0)
+        hb_types.GeoNodeCage(obj).set_input('Dim Z', ga.get_input('Dim Z'))
+        types_products.recalculate_product(obj)
+        try:
+            bpy.ops.hb_frameless.assign_cabinet_style(cabinet_name=obj.name)
+        except Exception:
+            pass
+        self.report({'INFO'}, "Angled corner filler: %.3f in / %.3f in" % (
+            (left_gap - meet_a) / units.inch(1.0),
+            (right_gap - meet_b) / units.inch(1.0)))
+        return {'FINISHED'}
+
+
 classes = (
     hb_frameless_OT_set_base_appliance,
+    hb_frameless_OT_add_angled_corner_filler,
     hb_frameless_OT_add_pipe_chase,
     hb_frameless_OT_remove_pipe_chase,
     hb_frameless_OT_add_corner_opening,

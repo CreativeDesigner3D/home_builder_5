@@ -2242,6 +2242,163 @@ class LCrown(Product):
         self.solve()
 
 
+
+# ---------------------------------------------------------------------------
+# Angled corner filler
+# ---------------------------------------------------------------------------
+# Where two runs meet at a wall corner that is not square, their door
+# planes cross somewhere in front of the corner. A filler face stands in
+# each run's door plane from the run's first cabinet to that crossing,
+# mitred on the line where the two faces meet; a kick runs under each,
+# set back, and a return stands behind each face against its cabinet.
+#
+# The product's origin is the left run's corner cabinet edge on the wall
+# face, square to the left wall (the wall the corner ends, looking into
+# the corner); the right wall leaves the corner turned toward the room
+# by the Turn Angle (45 degrees at a 135 degree corner).
+
+ANGLED_FILLER_TURN_KEY = 'hb_corner_turn'
+
+
+def angled_corner_frame(turn, left_gap, left_front, right_front):
+    """Plan geometry in the product's frame: (corner, u_b, n_b, meet,
+    miter). ``corner`` is where the walls meet, ``u_b`` / ``n_b`` the
+    right wall's direction and room-side normal, ``meet`` where the two
+    door planes cross and ``miter`` the joint's direction back from it."""
+    corner = (left_gap, 0.0)
+    u_b = (math.cos(-turn), math.sin(-turn))
+    n_b = (u_b[1], -u_b[0])
+    # Left door plane: y = -left_front. Right: (p - corner) . n_b = right_front.
+    if abs(n_b[0]) < 1e-6:
+        return None
+    x = corner[0] + (right_front + left_front * n_b[1]) / n_b[0]
+    meet = (x, -left_front)
+    mx, my = 1.0 - u_b[0], -u_b[1]
+    length = math.hypot(mx, my)
+    if length < 1e-6:
+        return None
+    return corner, u_b, n_b, meet, (mx / length, my / length)
+
+
+def _solve_angled_corner_filler(root, parts, dim_x, dim_y, dim_z):
+    from .solver_frameless import _solve_angled_cut
+    mt = float(_prompt(root, 'Material Thickness', inch(0.75)))
+    left_gap = float(_prompt(root, 'Left Gap', 0.0))
+    right_gap = float(_prompt(root, 'Right Gap', 0.0))
+    ld = float(_prompt(root, 'Left Depth', inch(24)))
+    rd = float(_prompt(root, 'Right Depth', inch(24)))
+    ret = float(_prompt(root, 'Return Depth', CORNER_FILLER_RETURN))
+    tkh = float(_prompt(root, 'Toe Kick Height', 0.0))
+    tks = float(_prompt(root, 'Toe Kick Setback', 0.0))
+    turn = float(root.get(ANGLED_FILLER_TURN_KEY, math.radians(45.0)))
+    lf, rf = ld + FRONT_THICKNESS, rd + FRONT_THICKNESS
+    frame = angled_corner_frame(turn, left_gap, lf, rf)
+    if frame is None:
+        return
+    corner, u_b, n_b, meet, miter = frame
+    over = mt * 4.0
+    z0, h = tkh, dim_z - tkh
+
+    def along_b(point):
+        return ((point[0] - corner[0]) * u_b[0]
+                + (point[1] - corner[1]) * u_b[1])
+
+    def on_b(s, offset):
+        return (corner[0] + s * u_b[0] + offset * n_b[0],
+                corner[1] + s * u_b[1] + offset * n_b[1])
+
+    rot_b = -math.degrees(turn)
+    left_w = max(meet[0], 0.0)
+    right_w = max(right_gap - along_b(meet), 0.0)
+    cage = GeoNodeCage(root)
+    cage.set_input('Dim X', left_w)
+    cage.set_input('Dim Y', lf)
+
+    for role, offset, z, length, shown in (
+            ('ACF_FACE', 0.0, z0, h, True),
+            ('ACF_KICK', tks, 0.0, tkh, tkh > 0.0)):
+        # Where this pair of planes crosses, moved back along the joint.
+        sub = angled_corner_frame(turn, left_gap, lf - offset, rf - offset)
+        cross = sub[3] if sub else meet
+        part = parts.get(role + '_LEFT')
+        if part is not None:
+            _set_part(part, (0.0, -(lf - offset), z), length=length,
+                      width=max(cross[0], 0.0) + over, thickness=mt,
+                      visible=shown and left_w > 0.0)
+        part = parts.get(role + '_RIGHT')
+        if part is not None:
+            part.rotation_euler = (math.radians(-90), math.radians(-90),
+                                   math.radians(rot_b))
+            start = along_b(cross) - over
+            x, y = on_b(start, rf - offset)
+            _set_part(part, (x, y, z), length=length,
+                      width=max(right_gap - start, 0.0), thickness=mt,
+                      visible=shown and right_w > 0.0)
+
+    part = parts.get('ACF_RETURN_LEFT')
+    if part is not None:
+        _set_part(part, (0.0, -(lf - mt - ret), z0), length=h, width=ret,
+                  thickness=mt, visible=ret > 0.0 and left_w > 0.0)
+    part = parts.get('ACF_RETURN_RIGHT')
+    if part is not None:
+        part.rotation_euler = (0.0, math.radians(-90), math.radians(rot_b))
+        x, y = on_b(right_gap, rf - mt - ret)
+        _set_part(part, (x, y, z0), length=h, width=ret, thickness=mt,
+                  visible=ret > 0.0 and right_w > 0.0)
+
+    # The joint: each side's face and kick are trimmed on the line the
+    # door planes cross on.
+    reach = inch(60.0)
+    start = (meet[0] - miter[0] * reach, meet[1] - miter[1] * reach)
+    left = [parts.get(r) for r in ('ACF_FACE_LEFT', 'ACF_KICK_LEFT')]
+    right = [parts.get(r) for r in ('ACF_FACE_RIGHT', 'ACF_KICK_RIGHT')]
+    _solve_angled_cut(root, [p for p in left if p is not None],
+                      (start, miter, None, reach * 2.0), reach, dim_z,
+                      role='ACF_CUTTER_LEFT', mod_name='Miter')
+    back = (meet[0] + miter[0] * reach, meet[1] + miter[1] * reach)
+    _solve_angled_cut(root, [p for p in right if p is not None],
+                      (back, (-miter[0], -miter[1]), None, reach * 2.0),
+                      reach, dim_z, role='ACF_CUTTER_RIGHT', mod_name='Miter')
+
+
+class AngledCornerFiller(Product):
+    """Fillers closing two runs that meet at an angled wall corner: a face
+    in each run's door plane, mitred where they meet, a kick under each
+    and a return behind each against its cabinet."""
+
+    def __init__(self, cabinet_type='BASE'):
+        super().__init__()
+        self.cabinet_type = cabinet_type
+
+    def create(self, name="Angled Corner Filler", turn=math.radians(45.0),
+               left_gap=0.0, right_gap=0.0, left_depth=inch(24),
+               right_depth=inch(24), toe_kick_height=0.0,
+               toe_kick_setback=0.0):
+        self.create_product(name)
+        self.obj['PART_TYPE'] = 'ANGLED_CORNER_FILLER'
+        self.obj['IS_ANGLED_CORNER_FILLER'] = True
+        self.obj['IS_CORNER_FILLER'] = True
+        self.obj['CABINET_TYPE'] = self.cabinet_type
+        self.obj[ANGLED_FILLER_TURN_KEY] = turn
+        self.add_properties_common()
+        self.add_property('Left Gap', 'DISTANCE', left_gap)
+        self.add_property('Right Gap', 'DISTANCE', right_gap)
+        self.add_property('Left Depth', 'DISTANCE', left_depth)
+        self.add_property('Right Depth', 'DISTANCE', right_depth)
+        self.add_property('Return Depth', 'DISTANCE', corner_filler_return())
+        self.add_property('Toe Kick Height', 'DISTANCE', toe_kick_height)
+        self.add_property('Toe Kick Setback', 'DISTANCE', toe_kick_setback)
+        self.add_part('Filler Face', 'ACF_FACE_LEFT', rotation=(-90, -90, 0))
+        self.add_part('Filler Face', 'ACF_FACE_RIGHT', rotation=(-90, -90, 0))
+        self.add_part('Filler Kick', 'ACF_KICK_LEFT', rotation=(-90, -90, 0))
+        self.add_part('Filler Kick', 'ACF_KICK_RIGHT', rotation=(-90, -90, 0))
+        self.add_part('Filler Return', 'ACF_RETURN_LEFT',
+                      rotation=(0, -90, 0), mirror='ZY')
+        self.add_part('Filler Return', 'ACF_RETURN_RIGHT',
+                      rotation=(0, -90, 0), mirror='Y')
+        self.solve()
+
+
 _SOLVERS = {
     'BASE_ASSEMBLY': _solve_base_assembly,
     'L_CROWN': _solve_l_crown,
@@ -2254,4 +2411,5 @@ _SOLVERS = {
     'PANEL': _solve_panel,
     'CORNER_FILLER': _solve_corner_filler,
     'VOIDED_CORNER': _solve_voided_corner,
+    'ANGLED_CORNER_FILLER': _solve_angled_corner_filler,
 }

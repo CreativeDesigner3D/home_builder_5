@@ -180,6 +180,13 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
                     if kind != use:
                         layout.operator("hb_frameless.set_base_appliance",
                                         text=text).kind = kind
+        if obj is not None:
+            from .operators import ops_cabinet as _oc2
+            from . import solver_frameless as _sf
+            _root = _sf.cabinet_root(obj)
+            if _root is not None and _oc2.angled_corner_for(_root) is not None:
+                layout.operator("hb_frameless.add_angled_corner_filler",
+                                text="Angled Corner Filler...")
         layout.operator("hb_frameless.adjust_multiple_cabinet_widths", text="Adjust Cabinet Sizes")
         layout.operator("hb_frameless.equalize_cabinet_widths", text="Equal Widths")
         layout.operator("hb_frameless.duplicate_cabinet", text="Duplicate Cabinet",
