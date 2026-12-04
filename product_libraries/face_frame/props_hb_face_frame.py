@@ -14365,7 +14365,7 @@ class Face_Frame_Scene_Props(PropertyGroup):
         name="Two Pulls on Wide Drawers",
         description="Put two pulls on drawer fronts at least the "
                     "minimum width, each centered on its half of the front",
-        default=True,
+        default=False,
         update=_update_pulls_on_selection_change,
     )  # type: ignore
     two_pulls_min_width: FloatProperty(
