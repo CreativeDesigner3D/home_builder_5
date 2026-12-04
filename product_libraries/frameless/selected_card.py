@@ -1008,6 +1008,8 @@ def _register_schemas():
     P.register(FRONT_SCHEMA, {
         'hinge': _front_hinge(),
         'handle': _front_handle(),
+        'restrictor_clips': _front_door_hw('RC'),
+        'touch_latch': _front_door_hw('TL'),
         'left_stile': _frame_input('Left Stile Width'),
         'right_stile': _frame_input('Right Stile Width'),
         'top_rail': _frame_input('Top Rail Width'),
@@ -1229,6 +1231,10 @@ def _hinged(owner):
     return insert is not None and 'Door Swing' in insert
 
 
+def _not_touch_latch(owner):
+    return not owner.id_data.get('HB_DOOR_HW_TL')
+
+
 def _frame_input(name, kind='FLOAT'):
     """An input of the front's five piece door modifier."""
     from ...operators import prop_proxy
@@ -1300,6 +1306,19 @@ def _front_handle():
     return prop_proxy.computed(get, set, type='ENUM', items=items)
 
 
+def _front_door_hw(code):
+    """A hardware callout on this front (restrictor clips, touch latch)."""
+    from ...operators import prop_proxy
+    from . import edge_pulls
+
+    def get(obj):
+        return edge_pulls.front_door_hw(obj)[code]
+
+    def set(obj, value):
+        edge_pulls.set_front_door_hw(obj, code, bool(value))
+    return prop_proxy.computed(get, set, type='BOOLEAN')
+
+
 def _door_styles():
     try:
         return list(hb_project.get_main_scene().hb_frameless.door_styles)
@@ -1344,7 +1363,7 @@ _PULL_VERTICAL = ('Base Pull Vertical Location', 'Tall Pull Vertical Location',
 
 def _pull_blocks(context, front):
     from ...operators import generic_page, options_panel
-    if 'Pull Location' not in front:
+    if 'Pull Location' not in front or front.get('HB_DOOR_HW_TL'):
         return []
     try:
         place = int(front.get('Pull Location', 0))
@@ -1370,7 +1389,9 @@ def _pull_blocks(context, front):
 
 FRONT_FIELDS = (
     ('enum', 'hinge', "Hinge", {'when': _hinged}),
-    ('enum', 'handle', "Handle"),
+    ('enum', 'handle', "Handle", {'when': _not_touch_latch}),
+    ('bool', 'restrictor_clips', "Restrictor Clips", {'when': _hinged}),
+    ('bool', 'touch_latch', "Touch Latch"),
 )
 
 FRONT_FRAME_FIELDS = (

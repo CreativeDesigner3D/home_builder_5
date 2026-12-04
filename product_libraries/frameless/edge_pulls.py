@@ -63,9 +63,38 @@ def _is_drawer(front_obj):
                 or front_obj.get('IS_DRAWER_LOOK_FRONT'))
 
 
+# Door hardware callouts kept on the front itself (each front is its
+# own object here, so a pair can be clipped on one leaf). The keys and
+# the set flag match the face frame stamps so readers share one format.
+DOOR_HW_SET_KEY = 'HB_DOOR_HW_SET'
+DOOR_HW_KEYS = (('RC', 'HB_DOOR_HW_RC'),
+                ('TL', 'HB_DOOR_HW_TL'),
+                ('FR', 'HB_DOOR_HW_FR'))
+
+
+def front_door_hw(front_obj):
+    """{'RC': bool, 'TL': bool, 'FR': bool} stamped on the front."""
+    return dict((code, bool(front_obj.get(key, False)))
+                for code, key in DOOR_HW_KEYS)
+
+
+def set_front_door_hw(front_obj, code, value):
+    key = dict(DOOR_HW_KEYS)[code]
+    if value:
+        front_obj[key] = True
+    else:
+        front_obj.pop(key, None)
+    if any(front_obj.get(k) for _c, k in DOOR_HW_KEYS):
+        front_obj[DOOR_HW_SET_KEY] = True
+    else:
+        front_obj.pop(DOOR_HW_SET_KEY, None)
+
+
 def handle_type(front_obj):
-    """The handle a front is opened by: its own pick, else the room's
-    door or drawer default."""
+    """The handle a front is opened by: none on a touch latch front, its
+    own pick, else the room's door or drawer default."""
+    if front_obj.get('HB_DOOR_HW_TL'):
+        return 'NONE'
     own = front_obj.get(HANDLE_KEY, '')
     if own:
         return own
