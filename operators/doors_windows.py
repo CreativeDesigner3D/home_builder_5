@@ -794,6 +794,50 @@ def cut_wall(wall_obj, cutting_obj):
     return mod
 
 
+def _add_swing_annotation(cage_obj, context, inputs=None):
+    """A swing annotation under a door cage, driven by the cage's size
+    and following the room's Show Door Swings setting."""
+    placed = hb_types.GeoNodeCage(cage_obj)
+    dim_x = placed.var_input('Dim X', 'dim_x')
+    dim_y = placed.var_input('Dim Y', 'dim_y')
+    swing = hb_types.GeoNodeDoorSwing()
+    swing.create('Door Swing Annotation')
+    swing.obj.parent = cage_obj
+    swing.driver_input("Dim X", 'dim_x', [dim_x])
+    swing.driver_input("Dim Y", 'dim_y', [dim_y])
+    for k, v in (inputs or {}).items():
+        swing.set_input(k, v)
+    if not getattr(context.scene.home_builder, 'show_door_swings', True):
+        try:
+            swing.obj.hide_set(True)
+        except RuntimeError:
+            pass  # not yet in the view layer
+    return swing
+
+
+def set_open_doorway(cage_obj, context, is_open):
+    """Turn an open doorway into a door (a swing annotation the flips
+    act on, no longer flagged as an opening) or a door that came from
+    one back into the opening. A door placed as a door is left alone
+    when it goes back to no preset."""
+    if is_open:
+        if not cage_obj.get('HB_FROM_OPEN_DOORWAY'):
+            return
+        child = door_window_geo._swing_child(cage_obj)
+        if child is not None:
+            bpy.data.objects.remove(child, do_unlink=True)
+        cage_obj['IS_OPEN_DOORWAY'] = True
+        del cage_obj['HB_FROM_OPEN_DOORWAY']
+        return
+    if not cage_obj.get('IS_OPEN_DOORWAY'):
+        return
+    if door_window_geo._swing_child(cage_obj) is None:
+        _add_swing_annotation(cage_obj, context,
+                              SINGLE_DOOR_SWINGS[0][1])
+    del cage_obj['IS_OPEN_DOORWAY']
+    cage_obj['HB_FROM_OPEN_DOORWAY'] = True
+
+
 def create_wall_object_cage(spec, context):
     """A new door, window or opening cage, sized from the scene's
     defaults, with its label and (doors) swing annotation: (cage, swing
@@ -825,20 +869,8 @@ def create_wall_object_cage(spec, context):
     # Optional swing annotation (door subclasses only)
     swing = None
     if spec.HAS_SWING:
-        swing = hb_types.GeoNodeDoorSwing()
-        swing.create('Door Swing Annotation')
-        swing.obj.parent = placed.obj
-        swing.driver_input("Dim X", 'dim_x', [dim_x])
-        swing.driver_input("Dim Y", 'dim_y', [dim_y])
-        if spec.INITIAL_SWING_INPUTS:
-            for k, v in spec.INITIAL_SWING_INPUTS.items():
-                swing.set_input(k, v)
-        # A new door follows the room's Show Door Swings setting.
-        if not getattr(props, 'show_door_swings', True):
-            try:
-                swing.obj.hide_set(True)
-            except RuntimeError:
-                pass  # not yet in the view layer
+        swing = _add_swing_annotation(placed.obj, context,
+                                      spec.INITIAL_SWING_INPUTS)
 
     if spec.IS_OPEN_DOORWAY:
         placed.obj['IS_OPEN_DOORWAY'] = True
@@ -1763,6 +1795,7 @@ class home_builder_doors_windows_OT_door_prompts(bpy.types.Operator):
         if self.style == 'NONE':
             self.door.set_input('Dim X', self.door_width)
             self.door.set_input('Dim Z', self.door_height)
+            set_open_doorway(self.door.obj, context, True)
             door_window_geo.remove_geometry(self.door.obj,
                                             restore_annotations=True)
             door_window_geo.clear_opts(self.door.obj)
@@ -1772,6 +1805,11 @@ class home_builder_doors_windows_OT_door_prompts(bpy.types.Operator):
             # to.
             door_window_geo.remove_reveal_cutter(self.door.obj)
         else:
+            # An open doorway given a preset becomes a door: it gets a
+            # swing to flip and its handle.
+            if self.door.obj.get('IS_OPEN_DOORWAY'):
+                set_open_doorway(self.door.obj, context, False)
+                self.include_knob = True
             # A preset that adds or removes sidelites / a transom
             # resizes the OPENING by the difference, so the door slab
             # keeps its size instead of shrinking to make room.
@@ -2143,17 +2181,17 @@ class home_builder_doors_windows_OT_flip_door_swing(bpy.types.Operator):
     def execute(self, context):
         door_obj = _resolve_door_window_bp(context.object,
                                            'IS_ENTRY_DOOR_BP')
-        # Find the door swing child
-        for child in door_obj.children:
-            if 'Door Swing' in child.name:
-                door_swing = hb_types.GeoNodeObject(child)
-                try:
-                    current = door_swing.get_input('Swing Inside')
-                    door_swing.set_input('Swing Inside', not current)
-                    self.report({'INFO'}, "Door swing flipped")
-                except:
-                    self.report({'WARNING'}, "Could not find Swing Inside input")
-                break
+        # The swing annotation (not the plan swing symbol, whose name
+        # also starts "Door Swing").
+        child = door_window_geo._swing_child(door_obj)
+        if child is not None:
+            door_swing = hb_types.GeoNodeObject(child)
+            try:
+                current = door_swing.get_input('Swing Inside')
+                door_swing.set_input('Swing Inside', not current)
+                self.report({'INFO'}, "Door swing flipped")
+            except:
+                self.report({'WARNING'}, "Could not find Swing Inside input")
         door_window_geo.build_geometry(door_obj)
         return {'FINISHED'}
 
@@ -2172,17 +2210,17 @@ class home_builder_doors_windows_OT_flip_door_hand(bpy.types.Operator):
     def execute(self, context):
         door_obj = _resolve_door_window_bp(context.object,
                                            'IS_ENTRY_DOOR_BP')
-        # Find the door swing child
-        for child in door_obj.children:
-            if 'Door Swing' in child.name:
-                door_swing = hb_types.GeoNodeObject(child)
-                try:
-                    current = door_swing.get_input('Is Left')
-                    door_swing.set_input('Is Left', not current)
-                    self.report({'INFO'}, "Door hand flipped")
-                except:
-                    self.report({'WARNING'}, "Could not find Is Left input")
-                break
+        # The swing annotation (not the plan swing symbol, whose name
+        # also starts "Door Swing").
+        child = door_window_geo._swing_child(door_obj)
+        if child is not None:
+            door_swing = hb_types.GeoNodeObject(child)
+            try:
+                current = door_swing.get_input('Is Left')
+                door_swing.set_input('Is Left', not current)
+                self.report({'INFO'}, "Door hand flipped")
+            except:
+                self.report({'WARNING'}, "Could not find Is Left input")
         door_window_geo.build_geometry(door_obj)
         return {'FINISHED'}
 
@@ -2201,18 +2239,18 @@ class home_builder_doors_windows_OT_toggle_double_door(bpy.types.Operator):
     def execute(self, context):
         door_obj = _resolve_door_window_bp(context.object,
                                            'IS_ENTRY_DOOR_BP')
-        # Find the door swing child
-        for child in door_obj.children:
-            if 'Door Swing' in child.name:
-                door_swing = hb_types.GeoNodeObject(child)
-                try:
-                    current = door_swing.get_input('Is Double')
-                    door_swing.set_input('Is Double', not current)
-                    status = "double" if not current else "single"
-                    self.report({'INFO'}, f"Door set to {status}")
-                except:
-                    self.report({'WARNING'}, "Could not find Is Double input")
-                break
+        # The swing annotation (not the plan swing symbol, whose name
+        # also starts "Door Swing").
+        child = door_window_geo._swing_child(door_obj)
+        if child is not None:
+            door_swing = hb_types.GeoNodeObject(child)
+            try:
+                current = door_swing.get_input('Is Double')
+                door_swing.set_input('Is Double', not current)
+                status = "double" if not current else "single"
+                self.report({'INFO'}, f"Door set to {status}")
+            except:
+                self.report({'WARNING'}, "Could not find Is Double input")
         door_window_geo.build_geometry(door_obj)
         return {'FINISHED'}
 
