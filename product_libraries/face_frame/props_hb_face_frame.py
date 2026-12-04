@@ -14361,6 +14361,19 @@ class Face_Frame_Scene_Props(PropertyGroup):
         default=True,
         update=_update_pulls_on_selection_change,
     )  # type: ignore
+    two_pulls_on_wide_drawers: BoolProperty(
+        name="Two Pulls on Wide Drawers",
+        description="Put two pulls on drawer fronts at least the "
+                    "minimum width, each centered on its half of the front",
+        default=True,
+        update=_update_pulls_on_selection_change,
+    )  # type: ignore
+    two_pulls_min_width: FloatProperty(
+        name="Two Pulls From Width",
+        description="Drawer fronts this wide or wider get two pulls",
+        default=units.inch(36.0), min=0.0, unit='LENGTH', precision=4,
+        update=_update_pulls_on_selection_change,
+    )  # type: ignore
 
     upper_top_stacked_cabinet_height: FloatProperty(
         name="Upper Top Stacked Cabinet Height",
@@ -15013,6 +15026,11 @@ class Face_Frame_Scene_Props(PropertyGroup):
         col.prop(self, 'pull_vertical_location_tall', text="Tall Vertical")
         col.prop(self, 'pull_vertical_location_upper', text="Upper Vertical")
         col.prop(self, 'center_pulls_on_drawer_front', text="Center Drawer Pulls")
+        row = col.row(align=True)
+        row.prop(self, 'two_pulls_on_wide_drawers', text="Two Pulls From")
+        sub = row.row(align=True)
+        sub.enabled = self.two_pulls_on_wide_drawers
+        sub.prop(self, 'two_pulls_min_width', text="")
 
         # Installed pull packs merge into the dropdowns above; the
         # folder button is the manual route (drop category folders of

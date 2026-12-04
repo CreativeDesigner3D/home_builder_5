@@ -15105,6 +15105,8 @@ class FaceFrameCabinet(GeoNodeCage):
                     and not leaf.get('no_pull')):
                 pull = self._create_pull_for_front(front, leaf['role'], leaf,
                                                    op_props)
+                if pull is not None:
+                    self._add_second_drawer_pull(front, leaf, op_props, pull)
             # A pull-out whose product is modeled carries the unit
             # itself on the slide, in place of a drawer box.
             if (leaf['role'] != PART_ROLE_PULLOUT_FRONT
@@ -15713,6 +15715,26 @@ class FaceFrameCabinet(GeoNodeCage):
             z += cur.location.z
             cur = cur.parent
         return z
+
+    def _add_second_drawer_pull(self, front_part, leaf, op_props, pull):
+        """A drawer front at least two_pulls_min_width wide gets a
+        second pull: the two sit centered on each half of the front
+        (quarter points), at the height the first one was given."""
+        if leaf.get('role') != PART_ROLE_DRAWER_FRONT:
+            return None
+        scene_props = bpy.context.scene.hb_face_frame
+        if not getattr(scene_props, 'two_pulls_on_wide_drawers', False):
+            return None
+        width = leaf['part_dims'][1]
+        if width < scene_props.two_pulls_min_width - 1e-5:
+            return None
+        second = self._create_pull_for_front(front_part, leaf['role'], leaf,
+                                             op_props)
+        if second is None:
+            return None
+        pull.location.y = -width / 4.0
+        second.location.y = -width * 3.0 / 4.0
+        return second
 
     def _create_pull_for_front(self, front_part, role, leaf,
                                op_props=None):
