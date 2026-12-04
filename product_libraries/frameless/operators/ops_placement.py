@@ -495,6 +495,125 @@ def build_cabinet_for(cabinet_name, cabinet_type, is_appliance=False,
 
 
 
+
+# ---- Island back rows --------------------------------------------------------
+# A cabinet placed against the exposed back of a free-standing run turns
+# to face out, its back on the run's back plane, and fills (or centres
+# in) the stretch of that plane no other back-row cabinet takes.
+
+_RUN_COS_TOL = math.cos(math.radians(0.5))
+_RUN_TOL = units.inch(1.0)
+
+
+def _flat_x(obj):
+    axis = obj.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))
+    axis.z = 0.0
+    if axis.length < 1e-8:
+        return None
+    return axis.normalized()
+
+
+def _stands_free(obj):
+    """No wall, cabinet or appliance above it: an island member."""
+    node = obj.parent
+    while node is not None:
+        if ('IS_WALL_BP' in node or node.get('IS_FRAMELESS_CABINET_CAGE')
+                or node.get('IS_APPLIANCE')):
+            return False
+        node = node.parent
+    return True
+
+
+def _width_of(obj):
+    try:
+        return hb_types.GeoNodeObject(obj).get_input('Dim X')
+    except Exception:
+        return None
+
+
+def _free_members(z, excluded):
+    for obj in bpy.context.scene.objects:
+        if obj in excluded:
+            continue
+        if not (obj.get('IS_FRAMELESS_CABINET_CAGE') or obj.get('IS_APPLIANCE')):
+            continue
+        if not _stands_free(obj):
+            continue
+        if abs(obj.matrix_world.translation.z - z) > 1e-4:
+            continue
+        axis = _flat_x(obj)
+        width = _width_of(obj)
+        if axis is None or not width:
+            continue
+        yield obj, axis, width
+
+
+def island_run(seed, exclude=()):
+    """The free-standing cabinets and appliances in line with ``seed``,
+    facing its way and abutting one another, left to right."""
+    axis = _flat_x(seed)
+    if axis is None:
+        return [seed]
+    origin = seed.matrix_world.translation
+    found = []
+    for obj, obj_axis, width in _free_members(origin.z, set(exclude)):
+        if axis.dot(obj_axis) < _RUN_COS_TOL:
+            continue
+        disp = obj.matrix_world.translation - origin
+        along = disp.x * axis.x + disp.y * axis.y
+        across = disp.x * -axis.y + disp.y * axis.x
+        if abs(across) > _RUN_TOL:
+            continue
+        found.append((along, obj, width))
+    found.sort(key=lambda t: t[0])
+    index = next((i for i, t in enumerate(found) if t[1] is seed), None)
+    if index is None:
+        return [seed]
+    lo = hi = index
+    while lo > 0 and found[lo][0] - (found[lo - 1][0] + found[lo - 1][2]) <= _RUN_TOL:
+        lo -= 1
+    while hi < len(found) - 1 and found[hi + 1][0] - (found[hi][0] + found[hi][2]) <= _RUN_TOL:
+        hi += 1
+    return [t[1] for t in found[lo:hi + 1]]
+
+
+def back_row_gap(run, cursor_along, exclude=()):
+    """``(origin, axis, gap_start, gap_end)`` of the open stretch of the
+    run's back plane under the cursor, distances along ``axis`` from the
+    first member's back-left corner; None when the cursor stands over a
+    cabinet already in the back row."""
+    first, last = run[0], run[-1]
+    axis = _flat_x(first)
+    origin = first.matrix_world.translation.copy()
+    disp = last.matrix_world.translation - origin
+    run_end = disp.x * axis.x + disp.y * axis.y + _width_of(last)
+    gap_start, gap_end = 0.0, run_end
+    for obj, obj_axis, width in _free_members(origin.z, set(exclude) | set(run)):
+        if (-axis).dot(obj_axis) < _RUN_COS_TOL:
+            continue
+        d = obj.matrix_world.translation - origin
+        across = d.x * -axis.y + d.y * axis.x
+        if abs(across) > _RUN_TOL:
+            continue
+        # Turned to face out, it covers [along - width, along].
+        right = d.x * axis.x + d.y * axis.y
+        left = right - width
+        if right <= cursor_along:
+            gap_start = max(gap_start, right)
+        elif left >= cursor_along:
+            gap_end = min(gap_end, left)
+        else:
+            return None
+    if gap_end - gap_start < units.inch(1.0):
+        return None
+    return origin, axis, gap_start, gap_end
+
+
+def _on_back_of(cab, hit_location):
+    local = cab.matrix_world.inverted() @ Vector(hit_location)
+    return local.y > -units.inch(0.5)
+
+
 class PlaceCabinetBase(WallObjectPlacementMixin):
     """The cabinet placement modal, shared by Place Cabinet and Duplicate
     Cabinet. Not registered itself: Blender cannot register an operator
@@ -2262,10 +2381,72 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         head = length * 0.16
         return [(base, tip), (tip, back + perp * head), (tip, back - perp * head)]
 
+    def island_back_target(self):
+        """The free-standing cabinet whose exposed back is under the
+        cursor, or None."""
+        if (self.hit_object is None or self.hit_location is None
+                or self.is_corner_cabinet()):
+            return None
+        cab = self.find_cabinet_bp(self.hit_object,
+                                   {'IS_FRAMELESS_CABINET_CAGE', 'IS_APPLIANCE'})
+        if (cab is None or cab is self.preview_cage.obj
+                or not _stands_free(cab)
+                or not _on_back_of(cab, self.hit_location)):
+            return None
+        return cab
+
+    def set_position_island_back(self, context, cab):
+        """Back to back against ``cab``'s run, turned to face out. With
+        no typed width the cabinets fill the open stretch of the run's
+        back; a typed width centres on the cursor inside it."""
+        own = self.preview_cage.obj
+        run = island_run(cab, exclude=(own,))
+        first = run[0]
+        axis = _flat_x(first)
+        disp = Vector(self.hit_location) - first.matrix_world.translation
+        cursor_along = disp.x * axis.x + disp.y * axis.y
+        found = back_row_gap(run, cursor_along, exclude=(own,))
+        if found is None:
+            return False
+        origin, axis, gap_start, gap_end = found
+        gap = gap_end - gap_start
+        self.release_wall_state(context)
+        if self.fill_mode:
+            if self.auto_quantity:
+                qty = self.calculate_auto_quantity(gap)
+                if qty != self.cabinet_quantity:
+                    self.cabinet_quantity = qty
+                    self.array_modifier.count = qty
+            self.individual_cabinet_width = gap / self.cabinet_quantity
+            self.preview_cage.set_input('Dim X', self.individual_cabinet_width)
+        total = self.individual_cabinet_width * self.cabinet_quantity
+        half = total / 2.0
+        centre = max(gap_start + half, min(cursor_along, gap_end - half))
+        if gap < total:
+            centre = (gap_start + gap_end) / 2.0
+        # Facing out its +X runs against the run's, so its back-left
+        # corner sits at the right end of its span.
+        location = origin + axis * (centre + half)
+        location.z = (self.get_cabinet_z_location(context)
+                      if self.keeps_natural_z() else origin.z)
+        self.stand_free(context, location,
+                        math.atan2(axis.y, axis.x) + math.pi)
+        self.current_gap_width = gap
+        self.island_filled = self.fill_mode
+        return True
+
     def set_position_free(self):
         """Position cabinet(s) on the floor, snapping to nearby cabinets."""
         if not self.preview_cage or not self.hit_location:
             return
+        back = self.island_back_target()
+        if back is not None and self.set_position_island_back(bpy.context, back):
+            self.update_dimensions(bpy.context)
+            return
+        if getattr(self, 'island_filled', False):
+            # Off the back row: a filled width goes back to the default.
+            self.island_filled = False
+            self.release_wall_state(bpy.context)
         
         # Reset snap state
         self.snap_cabinet = None
@@ -2697,7 +2878,10 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
             self.free_standing = False
             self.facing_aisle = None
             target = self.facing_target()
-            if target is not None:
+            if self.island_back_target() is not None:
+                self.set_position_free()
+                self.position_locked = False
+            elif target is not None:
                 self.set_position_facing(context, target)
             elif self.on_curved_wall():
                 self.set_position_on_curved_wall(context)
