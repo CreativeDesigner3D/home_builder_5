@@ -175,6 +175,15 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
                                  text=("Change to Pie Cut Corner" if other == 'PIECUT'
                                        else "Change to Diagonal Corner"))
             op.corner_type = other
+        if (root is not None and root.get('CORNER_TYPE') == 'DIAGONAL'
+                and root.get('CABINET_TYPE') == 'BASE'):
+            from .operators import ops_cabinet as _oc
+            use = _oc.base_appliance(root)
+            for kind, text in (('SINK', "Make Corner Sink Base"),
+                               ('STANDARD', "Make Standard Corner")):
+                if kind != use:
+                    layout.operator("hb_frameless.set_base_appliance",
+                                    text=text).kind = kind
         if (root is None and obj is not None):
             from .operators import ops_cabinet as _oc
             base = solver_frameless_root(obj)

@@ -1272,13 +1272,15 @@ def set_housed_width(cage_obj, width):
         cage_obj.pop(SIZE_OWNED_FLAG, None)
 
 
-def sync_bay_appliance(bay_obj, kind, top_z):
+def sync_bay_appliance(bay_obj, kind, top_z, max_depth=None):
     """A sink or cooktop bay carries the appliance itself, hung with the
     countertop's top surface at the top of its cage so it can sit under
     or on the counter. ``top_z`` is the cabinet top in the bay's own
     space; the bay's origin is at its front and the cabinet's back lies
     at +Dim Y. The appliance fills the bay until its own prompts take
-    over its size, after which the bay only keeps it centred."""
+    over its size, after which the bay only keeps it centred.
+    ``max_depth`` caps how far back it reaches (a corner's bay runs to the
+    inside corner); a capped one stands at the front of the bay."""
     from . import types_appliances
     wrap = _CageWrap(bay_obj)
     dim_x, dim_y = wrap.get_input('Dim X'), wrap.get_input('Dim Y')
@@ -1291,16 +1293,21 @@ def sync_bay_appliance(bay_obj, kind, top_z):
         cls, drop = types_appliances.Cooktop, COOKTOP_DROP
     else:
         cls, drop = types_appliances.Sink, SINK_H
+    depth = max(dim_y - 2.0 * SINK_END_GAP, 0.0)
+    back = dim_y - SINK_END_GAP
+    if max_depth is not None and depth > max_depth - 2.0 * SINK_END_GAP:
+        depth = max(max_depth - 2.0 * SINK_END_GAP, 0.0)
+        back = SINK_END_GAP + depth
     return _ensure_cabinet_appliance(
         bay_obj, cls,
         max(dim_x - 2.0 * SINK_SIDE_MARGIN, 0.0),
-        max(dim_y - 2.0 * SINK_END_GAP, 0.0), drop + ct,
-        (SINK_SIDE_MARGIN, dim_y - SINK_END_GAP, top_z - drop),
+        depth, drop + ct,
+        (SINK_SIDE_MARGIN, back, top_z - drop),
         top_anchored=True)
 
 
-def sync_bay_sink(bay_obj, top_z):
-    return sync_bay_appliance(bay_obj, 'SINK', top_z)
+def sync_bay_sink(bay_obj, top_z, max_depth=None):
+    return sync_bay_appliance(bay_obj, 'SINK', top_z, max_depth)
 
 
 def sync_galley_sink(root_obj, x, width, y_back, depth, top_z):

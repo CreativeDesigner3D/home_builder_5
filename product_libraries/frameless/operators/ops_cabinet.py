@@ -1778,6 +1778,57 @@ class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
 BASE_APPLIANCE_KEYS = {'SINK': 'IS_SINK_CABINET', 'COOKTOP': 'IS_COOKTOP_CABINET'}
 
 
+def set_corner_appliance(root, kind):
+    """A diagonal corner base as a corner sink (or cooktop) base -- a
+    false front over doors on the angled face, the top left off for the
+    bowl, the sink hung in the corner -- or back to a plain corner with
+    doors. The corner keeps its own top construction."""
+    if root.get('CORNER_TYPE') != 'DIAGONAL':
+        return False
+    if not any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root.children):
+        types_frameless.add_corner_opening(root)
+    bay = next((c for c in root.children if c.get('IS_FRAMELESS_BAY_CAGE')), None)
+    if bay is None:
+        return False
+    swing = None
+    for obj in bay.children_recursive:
+        if 'Door Swing' in obj:
+            swing = int(obj['Door Swing'])
+            break
+    for child in list(bay.children):
+        for obj in list(child.children_recursive) + [child]:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    for key in BASE_APPLIANCE_KEYS.values():
+        if key in root:
+            del root[key]
+    construction = root.get('Base Top Construction')
+    cabinet = types_frameless.CornerCabinet(root)
+    if kind in BASE_APPLIANCE_KEYS:
+        types_frameless.BaseCabinet.add_sink_front(
+            cabinet, shelves=(kind == 'COOKTOP'),
+            flag=BASE_APPLIANCE_KEYS[kind])
+        # add_sink_front sets a straight base's sink top; a corner's
+        # top is left off by the corner solve instead.
+        if construction is None:
+            if 'Base Top Construction' in root:
+                del root['Base Top Construction']
+        else:
+            root['Base Top Construction'] = construction
+    else:
+        doors = types_frameless.Doors()
+        doors.door_pull_location = 'Base'
+        cabinet.add_cage_to_bay(doors)
+        if swing is not None:
+            doors.obj['Door Swing'] = min(max(swing, 0), 1)
+    solver_frameless.recalculate_cabinet(root)
+    return True
+
+
+def _is_diagonal_corner_base(root):
+    return (root.get('CORNER_TYPE') == 'DIAGONAL'
+            and root.get('CABINET_TYPE') == 'BASE')
+
+
 def set_base_appliance(root, kind):
     """Make a frameless base a sink base, a cooktop base, or a standard
     base again. A sink or cooktop gets a false front where the top
@@ -1785,6 +1836,8 @@ def set_base_appliance(root, kind):
     sink top construction: a sub front, no front stretcher in the way.
     A standard base goes back to the room's top construction with a
     drawer over doors."""
+    if _is_diagonal_corner_base(root):
+        return set_corner_appliance(root, kind)
     bay = next((c for c in root.children if c.get('IS_FRAMELESS_BAY_CAGE')), None)
     if bay is None:
         return False
@@ -1842,8 +1895,9 @@ class hb_frameless_OT_set_base_appliance(bpy.types.Operator):
         for obj in context.selected_objects or [context.active_object]:
             root = solver_frameless.cabinet_root(obj) if obj else None
             if (root is not None and root not in roots
-                    and solver_frameless.carcass_kind(root) == 'BASE'
-                    and root.get('CABINET_TYPE', 'BASE') == 'BASE'):
+                    and ((solver_frameless.carcass_kind(root) == 'BASE'
+                          and root.get('CABINET_TYPE', 'BASE') == 'BASE')
+                         or _is_diagonal_corner_base(root))):
                 roots.append(root)
         return roots
 

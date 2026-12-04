@@ -856,14 +856,14 @@ def _solve_hand_hole(root, top, p, dim_x, dim_y, dim_z, length, width):
                  visible=want)
 
 
-def _sync_bay_sink(root, bay_obj, top_z):
+def _sync_bay_sink(root, bay_obj, top_z, max_depth=None):
     """A sink base carries the sink model in its bay, hung from the
     cabinet top; the Show Appliance Models switch decides whether it
     comes in modeled or as a cage."""
     if not root.get('IS_SINK_CABINET'):
         return
     from ..common import appliance_geo
-    appliance_geo.sync_bay_sink(bay_obj, top_z)
+    appliance_geo.sync_bay_sink(bay_obj, top_z, max_depth)
 
 
 def _solve_tall(root, parts, p, dim_x, dim_y, dim_z):
@@ -1908,10 +1908,11 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
         set_part(part, (0.0, 0.0, tkh), length=dim_x - rt, width=dim_y - lt,
                  thickness=bt)
 
+    # A corner sink leaves the top off: the bowl drops in from above.
     part = parts.get('TOP')
     if part is not None:
         set_part(part, (0.0, 0.0, dim_z), length=dim_x - rt, width=dim_y - lt,
-                 thickness=tt)
+                 thickness=tt, visible=not root.get('IS_SINK_CABINET'))
 
     part = parts.get('LEFT_TOE_KICK')
     if part is not None:
@@ -1974,6 +1975,11 @@ def _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z):
     set_cage(bay, (ax + u[0] * p.lt, ay + u[1] * p.lt, z0),
              dim_x=max(face - p.lt - p.rt, 0.0), dim_y=depth,
              dim_z=dim_z - z0 - p.tt)
+    # The sink stands at the front, as deep as a wing, not back into
+    # the corner.
+    wing = min(float(prompt(root, 'Left Depth', dim_y)),
+               float(prompt(root, 'Right Depth', dim_y)))
+    _sync_bay_sink(root, bay, dim_z - z0, max_depth=wing)
 
 
 def diagonal_corner_root(obj):
