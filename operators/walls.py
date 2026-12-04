@@ -6610,6 +6610,293 @@ class home_builder_walls_OT_delete_wall(bpy.types.Operator):
 
 
 
+# ---------------------------------------------------------------------
+# Split Wall
+# ---------------------------------------------------------------------
+
+# Wall inputs the split leaves to the new wall's own length and to the
+# junction pass; every other input (height, thickness, end height,
+# surfaces...) is copied.
+_SPLIT_SKIP_INPUTS = {'Length', 'Left Angle', 'Right Angle',
+                      'Left Extension', 'Right Extension'}
+# Wall tags that say what kind of wall it is (copied to the new piece).
+_SPLIT_COPY_KEYS = ('WALL_TYPE', 'IS_HALF_WALL', 'IS_FAKE_WALL', 'IS_RAILING',
+                    'IS_ROOM_DIVIDER', 'IS_PORCH_EDGE', hb_house.LEVEL_KEY)
+_SPLIT_MIN = 0.0254   # neither piece may be shorter than this
+
+
+def _wall_mod(obj):
+    mod = obj.modifiers.get(obj.home_builder.mod_name)
+    if mod is None:
+        for m in obj.modifiers:
+            if m.type == 'NODES' and m.node_group is not None:
+                return m
+    return mod
+
+
+def _child_x_range(wall_obj, child):
+    """Wall-local X span of a wall child (its evaluated cage, or its
+    meshes), or None."""
+    inv = wall_obj.matrix_world.inverted()
+    dg = bpy.context.evaluated_depsgraph_get()
+    xs = []
+    for ob in [child] + list(child.children_recursive):
+        if ob.type not in {'MESH', 'CURVE'}:
+            continue
+        try:
+            ev = ob.evaluated_get(dg)
+            m = ob.matrix_world
+            xs.extend((inv @ (m @ Vector(c))).x for c in ev.bound_box)
+        except Exception:
+            continue
+        if ob is child and xs:
+            break
+    if not xs:
+        x = (inv @ child.matrix_world.translation).x
+        return (x, x)
+    return (min(xs), max(xs))
+
+
+def wall_openings(wall_obj):
+    """(child, x0, x1) for the doors, windows and openings on a wall,
+    left to right."""
+    out = []
+    for ch in wall_obj.children:
+        if ch.get('IS_ENTRY_DOOR_BP') or ch.get('IS_WINDOW_BP'):
+            x0, x1 = _child_x_range(wall_obj, ch)
+            out.append((ch, x0, x1))
+    out.sort(key=lambda t: t[1])
+    return out
+
+
+def _new_wall_like(wall):
+    """A new GeoNodeWall with ``wall``'s inputs, tags and collections."""
+    src = wall.obj
+    new = hb_types.GeoNodeWall()
+    new.create(src.name.split('.')[0] or "Wall")
+    smod, nmod = _wall_mod(src), _wall_mod(new.obj)
+    if smod is not None and nmod is not None:
+        if smod.node_group is not None and nmod.node_group is not smod.node_group:
+            # Same node group (an arc / extension upgrade lives on it).
+            nmod.node_group = smod.node_group
+        # Names first: setting an input can rebuild the interface, which
+        # frees the items a live iterator is walking.
+        names = [item.name for item in smod.node_group.interface.items_tree
+                 if getattr(item, 'in_out', '') == 'INPUT'
+                 and item.name not in _SPLIT_SKIP_INPUTS
+                 and item.bl_socket_idname != 'NodeSocketGeometry']
+        for name in names:
+            try:
+                new.set_input(name, wall.get_input(name))
+            except Exception:  # noqa: BLE001 -- an input it can't carry
+                pass
+    for key in _SPLIT_COPY_KEYS:
+        if key in src:
+            new.obj[key] = src[key]
+    from .. import hb_assemblies
+    if hb_assemblies.ASSEMBLY_KEY in src:
+        new.obj[hb_assemblies.ASSEMBLY_KEY] = src[hb_assemblies.ASSEMBLY_KEY]
+    new.obj.display_type = src.display_type
+    new.obj.hide_render = src.hide_render
+    new.obj.color = src.color
+    for slot_src, slot in zip(src.material_slots, new.obj.material_slots):
+        slot.material = slot_src.material
+    # Into the original's collections in this scene (its room / level),
+    # out of the scene root the create linked it to. Collections other
+    # scenes draw the wall through are theirs to update.
+    scene = bpy.context.scene
+    mine = {scene.collection, *scene.collection.children_recursive}
+    homes = [c for c in src.users_collection if c in mine]
+    for ob in (new.obj, new.obj_x):
+        for c in homes:
+            if ob.name not in c.objects:
+                c.objects.link(ob)
+        for c in list(ob.users_collection):
+            if c not in homes:
+                c.objects.unlink(ob)
+    return new
+
+
+def split_wall(wall_obj, at):
+    """Split a straight wall ``at`` metres from its start into two walls
+    joined end to start, the way drawn walls join. The original keeps the
+    first part (and its name); the new wall takes the rest, along with
+    the products, openings and cutters standing on it and the wall that
+    followed. Returns the new wall object."""
+    wall = hb_types.GeoNodeWall(wall_obj)
+    if abs(hb_types.wall_arc_angle(wall_obj)) > 1e-5:
+        raise ValueError("A curved wall can't be split")
+    length = float(wall.get_input('Length'))
+    if not (_SPLIT_MIN <= at <= length - _SPLIT_MIN):
+        raise ValueError("The split must leave at least an inch of wall "
+                         "on each side")
+    bpy.context.view_layer.update()
+    # What moves: wall children past the split by their middle, except
+    # the length helper and drawing annotations (pages redraw those).
+    movers = []
+    for ch in wall_obj.children:
+        if ch is wall.obj_x or ch.get('obj_x') or ch.get('IS_2D_ANNOTATION'):
+            continue
+        x0, x1 = _child_x_range(wall_obj, ch)
+        if (x0 + x1) / 2.0 > at:
+            movers.append(ch)
+    worlds = {ch.name: ch.matrix_world.copy() for ch in movers}
+    # Each hole goes to the piece(s) its cutter overlaps: an opening the
+    # split runs through is cut in both.
+    eps = 1e-4
+    holes = []
+    for mod in wall_obj.modifiers:
+        if mod.type != 'BOOLEAN' or mod.object is None:
+            continue
+        x0, x1 = _child_x_range(wall_obj, mod.object)
+        holes.append((mod.name, x0 < at - eps, x1 > at + eps))
+
+    new = _new_wall_like(wall)
+    new.set_input('Length', length - at)
+    new.obj.rotation_euler = wall_obj.rotation_euler.copy()
+    new.obj.location = wall_obj.matrix_world @ Vector((at, 0.0, 0.0))
+
+    # Re-chain: whatever followed the wall now follows the new piece.
+    old_x = wall.obj_x
+    after = old_x.home_builder.connected_object
+    for ob in bpy.data.objects:
+        if ob.get('IS_WALL_BP') and ob is not new.obj:
+            for con in ob.constraints:
+                if con.type == 'COPY_LOCATION' and con.target == old_x:
+                    con.target = new.obj_x
+    new.obj_x.home_builder.connected_object = after
+    old_x.home_builder.connected_object = None
+    wall.set_input('Length', at)
+    new.connect_to_wall(wall)
+    bpy.context.view_layer.update()
+
+    for ch in movers:
+        ch.parent = new.obj
+        ch.matrix_parent_inverse.identity()
+        ch.matrix_world = worlds[ch.name]
+    for name, on_first, on_second in holes:
+        mod = wall_obj.modifiers.get(name)
+        if mod is None:
+            continue
+        if on_second:
+            nm = new.obj.modifiers.new(name=mod.name, type='BOOLEAN')
+            nm.operation = mod.operation
+            nm.object = mod.object
+            nm.solver = mod.solver
+        if not on_first:
+            wall_obj.modifiers.remove(mod)
+    bpy.context.view_layer.update()
+    refresh_wall_junctions(bpy.context.scene, hb_house.level_of(wall_obj))
+    return new.obj
+
+
+class home_builder_walls_OT_split_wall(bpy.types.Operator):
+    """Split the wall into two walls joined end to start: at a distance
+    from its start, or on each side of a door, window or opening"""
+    bl_idname = "home_builder_walls.split_wall"
+    bl_label = "Split Wall"
+    bl_description = ("Split this wall into separate walls that stay joined: "
+                      "at a distance from its start, or on each side of an "
+                      "opening. Cabinets and openings go with the piece they "
+                      "stand on")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def _opening_items(self, context):
+        items = [('NONE', "None", "")]
+        wall = _split_target(context)
+        if wall is not None:
+            for ch, _x0, _x1 in wall_openings(wall):
+                items.append((ch.name, ch.name, ""))
+        return items
+
+    mode: bpy.props.EnumProperty(
+        name="Split",
+        items=[('DISTANCE', "At a Distance",
+                "Split once, this far from the wall's start"),
+               ('OPENING', "Around an Opening",
+                "Split on each side of a door, window or opening")],
+        default='DISTANCE')
+    distance: bpy.props.FloatProperty(
+        name="Distance", subtype='DISTANCE', min=0.0,
+        description="Where to split, measured from the wall's start")
+    opening: bpy.props.EnumProperty(name="Opening", items=_opening_items)
+
+    @classmethod
+    def poll(cls, context):
+        wall = _split_target(context)
+        return (wall is not None
+                and abs(hb_types.wall_arc_angle(wall)) < 1e-5)
+
+    def invoke(self, context, event):
+        wall = _split_target(context)
+        length = float(hb_types.GeoNodeWall(wall).get_input('Length'))
+        self.distance = length / 2.0
+        ops = wall_openings(wall)
+        self.mode = 'DISTANCE'
+        if ops:
+            self.opening = ops[0][0].name
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, context):
+        layout = self.layout
+        wall = _split_target(context)
+        layout.prop(self, "mode", expand=True)
+        if self.mode == 'DISTANCE':
+            layout.prop(self, "distance")
+        else:
+            layout.prop(self, "opening")
+        if wall is not None:
+            length = float(hb_types.GeoNodeWall(wall).get_input('Length'))
+            units_s = context.scene.unit_settings
+            layout.label(text="Wall is " + bpy.utils.units.to_string(
+                units_s.system, 'LENGTH', length, precision=2) + " long")
+
+    def execute(self, context):
+        wall = _split_target(context)
+        if wall is None:
+            self.report({'WARNING'}, "Select a wall")
+            return {'CANCELLED'}
+        try:
+            if self.mode == 'DISTANCE':
+                split_wall(wall, self.distance)
+                self.report({'INFO'}, "Wall split in two")
+            else:
+                hit = [t for t in wall_openings(wall)
+                       if t[0].name == self.opening]
+                if not hit:
+                    self.report({'WARNING'}, "This wall has no such opening")
+                    return {'CANCELLED'}
+                _ch, x0, x1 = hit[0]
+                length = float(hb_types.GeoNodeWall(wall).get_input('Length'))
+                pieces = 1
+                # Right side first: the original keeps everything left of
+                # it, so the left split's distance still holds.
+                if x1 < length - _SPLIT_MIN:
+                    split_wall(wall, x1)
+                    pieces += 1
+                if x0 > _SPLIT_MIN:
+                    split_wall(wall, x0)
+                    pieces += 1
+                if pieces == 1:
+                    self.report({'INFO'}, "The opening spans the whole wall")
+                    return {'CANCELLED'}
+                self.report({'INFO'}, f"Wall split into {pieces} walls")
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        _settle_all_depsgraphs()
+        return {'FINISHED'}
+
+
+def _split_target(context):
+    obj = context.object
+    while obj is not None and not obj.get('IS_WALL_BP'):
+        obj = obj.parent
+    if obj is None or _wall_mod(obj) is None:
+        return None
+    return obj
+
+
 # Custom-prop marker stamped on every object that "Hide Wall" or
 # "Isolate Selected Walls" hides, so "Show All Walls" can restore
 # EXACTLY those objects without disturbing anything the user hid
@@ -7481,6 +7768,7 @@ classes = (
     home_builder_walls_OT_show_all_walls,
     home_builder_walls_OT_isolate_selected_walls,
     home_builder_walls_OT_delete_wall,
+    home_builder_walls_OT_split_wall,
     home_builder_walls_OT_draw_walls,
     home_builder_walls_OT_wall_prompts,
     home_builder_walls_OT_curve_wall,
