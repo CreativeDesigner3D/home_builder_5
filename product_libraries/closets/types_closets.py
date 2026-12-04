@@ -7340,16 +7340,19 @@ class LShelfClosetStarter(GeoNodeCage):
         else:
             out = wo + sp.l_rod_from_rear
         gap = wo + const.L_ROD_END_GAP
+        # The rod is cut short of the end panel it meets by the same
+        # deduction a section's rod takes, so it fits its socket.
+        deduct = const.ROD_WIDTH_DEDUCTION
         for rod, z_top in zip(rods, z_tops):
             geo = GeoNodeObject(rod)
             if on_left:
                 # Along the side wall: runs back down -Y.
-                length = max(D - l_pt - gap, 0.001)
+                length = max(D - l_pt - gap - deduct, 0.001)
                 rod.rotation_euler.z = math.radians(-90)
                 rod.location = (out, -gap, z_top - const.ROD_TOP_OFFSET)
             else:
                 # Along the back wall: runs across +X.
-                length = max(W - r_pt - gap, 0.001)
+                length = max(W - r_pt - gap - deduct, 0.001)
                 rod.rotation_euler.z = 0.0
                 rod.location = (gap, -out, z_top - const.ROD_TOP_OFFSET)
             geo.set_input('Dim X', length)
