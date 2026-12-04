@@ -1667,6 +1667,72 @@ def ensure_dimension_text_gap(ng):
             L(sp.outputs['Geometry'], sock)
 
 
+def remove_dimension_text_gap(ng):
+    """Undo ensure_dimension_text_gap on a node group: each arm feeds
+    its consumers directly again and the added nodes are deleted. The
+    gap step moved dimension text far off its line when drawing pages
+    were updated, so it is not applied any more and files that picked
+    it up are restored. No-op on a group without it."""
+    if ng is None:
+        return False
+    sps = [ng.nodes.get(DIMENSION_TEXT_GAP_NODE),
+           ng.nodes.get(DIMENSION_TEXT_GAP_NODE + ' End')]
+    sps = [sp for sp in sps if sp is not None]
+    if not sps:
+        return False
+    # Nodes the gap step linked from but did not create.
+    keep = set()
+    for name in ('Reroute.012', 'Instance on Points.006', 'Transform.001',
+                 'Instance on Points.002', 'Instance on Points.003'):
+        n = ng.nodes.get(name)
+        if n is not None:
+            keep.add(n)
+    place = ng.nodes.get('Instance on Points.006')
+    if place is not None:
+        for sock in place.inputs:
+            for lk in sock.links:
+                keep.add(lk.from_node)
+    keep.update(n for n in ng.nodes if n.type == 'GROUP_INPUT')
+    added = set()
+    for sp in sps:
+        real = (sp.inputs['Geometry'].links[0].from_node
+                if sp.inputs['Geometry'].links else None)
+        arm = (real.inputs['Geometry'].links[0].from_node
+               if real is not None and real.inputs['Geometry'].links
+               else None)
+        consumers = [lk.to_socket for lk in sp.outputs['Geometry'].links]
+        for lk in list(sp.outputs['Geometry'].links):
+            ng.links.remove(lk)
+        if arm is not None and 'Instances' in arm.outputs:
+            for sock in consumers:
+                ng.links.new(arm.outputs['Instances'], sock)
+        keep.discard(sp)
+        if arm is not None:
+            keep.add(arm)
+        stack = [sp]
+        while stack:
+            n = stack.pop()
+            if n in added or n in keep:
+                continue
+            added.add(n)
+            for sock in n.inputs:
+                for lk in sock.links:
+                    stack.append(lk.from_node)
+    for n in added:
+        ng.nodes.remove(n)
+    _invalidate_input_cache(ng)
+    return True
+
+
+def remove_all_dimension_text_gaps():
+    """remove_dimension_text_gap on every dimension node group."""
+    count = 0
+    for ng in bpy.data.node_groups:
+        if ng.name.startswith('GeoNodeDimension') and                 remove_dimension_text_gap(ng):
+            count += 1
+    return count
+
+
 class GeoNodeDimension(GeoNodeObject):
 
     @staticmethod
@@ -1699,7 +1765,7 @@ class GeoNodeDimension(GeoNodeObject):
         # vertical dims too (no-op once patched; see the function docs).
         ensure_dimension_text_offset_basis(
             bpy.data.node_groups.get('GeoNodeDimension'))
-        ensure_dimension_text_gap(dimension_node_group(self.obj))
+        remove_dimension_text_gap(dimension_node_group(self.obj))
         self.obj['IS_2D_ANNOTATION'] = True
         self.obj['IS_DIMENSION'] = True  
         self.obj['MENU_ID'] = 'HOME_BUILDER_MT_dimension_commands'  # right-click commands (ui/menus.py)

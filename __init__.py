@@ -118,6 +118,11 @@ def load_file_post(scene):
     except Exception:
         traceback.print_exc()
     try:
+        from . import hb_types
+        hb_types.remove_all_dimension_text_gaps()
+    except Exception:
+        traceback.print_exc()
+    try:
         from . import hb_rooms
         for scene in bpy.data.scenes:
             if scene.get('IS_HOUSE_SCENE'):
