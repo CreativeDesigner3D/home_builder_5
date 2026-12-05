@@ -58,8 +58,12 @@ def _num(v):
 
 def _string(text):
     raw = _encode(text)
-    return b'(' + raw.replace(b'\\', b'\\\\').replace(b'(', b'\\(') \
-        .replace(b')', b'\\)') + b')'
+    raw = raw.replace(b'\\', b'\\\\').replace(b'(', b'\\(') \
+        .replace(b')', b'\\)')
+    # The page's operators are written as ASCII: a byte past it (a
+    # degree sign, an accented letter) goes in as an octal escape.
+    raw = b''.join(b'\\%03o' % c if c > 127 else bytes((c,)) for c in raw)
+    return b'(' + raw + b')'
 
 
 class Page:

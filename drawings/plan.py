@@ -150,6 +150,75 @@ def _label(name):
     return re.sub(r'\.\d{3,}$', '', name).upper()
 
 
+# What a product's ends say on the plan (FINISH, 4" FLUSH FIN, PANELED):
+# fn(obj) -> [('LEFT' | 'RIGHT' | 'BACK', text)], registered by the
+# add-on that knows its products' finished ends.
+_end_label_sources = []
+
+
+def register_end_labels(fn):
+    if fn not in _end_label_sources:
+        _end_label_sources.append(fn)
+
+
+def unregister_end_labels(fn):
+    if fn in _end_label_sources:
+        _end_label_sources.remove(fn)
+
+
+def _end_labels(obj):
+    for fn in list(_end_label_sources):
+        try:
+            got = fn(obj)
+        except Exception as exc:
+            print(f"Plan end labels: {exc}")
+            continue
+        if got:
+            return list(got)
+    return []
+
+
+def _end_notes(obj, deps):
+    """[(edge point, outward unit, text)] in metres for each labelled
+    end of a product: the middle of the end, the way out from it."""
+    labels = _end_labels(obj)
+    if not labels:
+        return []
+    ev = obj.evaluated_get(deps)
+    bb = [Vector(c) for c in ev.bound_box]
+    lx0, lx1 = min(c.x for c in bb), max(c.x for c in bb)
+    ly0, ly1 = min(c.y for c in bb), max(c.y for c in bb)
+    if lx1 - lx0 < 1e-4:
+        return []
+    m = ev.matrix_world
+    out = []
+    for side, text in labels:
+        local, way = {'LEFT': ((lx0, (ly0 + ly1) / 2.0), (-1.0, 0.0)),
+                      'RIGHT': ((lx1, (ly0 + ly1) / 2.0), (1.0, 0.0)),
+                      'BACK': (((lx0 + lx1) / 2.0, ly1), (0.0, 1.0))
+                      }.get(side, (None, None))
+        if local is None:
+            continue
+        p = m @ Vector((local[0], local[1], 0.0))
+        d = m.to_3x3() @ Vector((way[0], way[1], 0.0))
+        n = math.hypot(d.x, d.y) or 1.0
+        out.append(((p.x, p.y), (d.x / n, d.y / n), str(text)))
+    return out
+
+
+def _text_along(page, cx, cy, text, size, angle):
+    """Text centred on (cx, cy), running at `angle`, never upside down."""
+    if angle > math.pi / 2.0 + 1e-6 or angle < -math.pi / 2.0 - 1e-6:
+        angle += math.pi
+    if angle > math.pi:
+        angle -= 2.0 * math.pi
+    w = hb_pdf.text_width(text, size)
+    ca, sa = math.cos(angle), math.sin(angle)
+    page.fill_color(draft.INK)
+    page.text(cx - ca * w / 2.0 + sa * size * 0.35,
+              cy - sa * w / 2.0 - ca * size * 0.35, text, size, angle=angle)
+
+
 def _meet(p, d, q, e):
     """Where the line through p along d meets the line through q along
     e, or None when they run (nearly) parallel."""
@@ -184,7 +253,10 @@ def _mitred_walls(walls):
                             W(1.0, c)[1] - W(0.0, c)[1])) for c in (0.0, t)},
             'ends': {0: [W(0.0, 0.0), W(0.0, t)],
                      1: [W(length, 0.0), W(length, t)]},
-            'mid': {0: W(0.0, t / 2.0), 1: W(length, t / 2.0)}})
+            'mid': {0: W(0.0, t / 2.0), 1: W(length, t / 2.0)},
+            'room': (W(0.0, -1.0)[0] - W(0.0, 0.0)[0],
+                     W(0.0, -1.0)[1] - W(0.0, 0.0)[1])})
+    joints = []
     for a in shapes:
         for end in (0, 1):
             ax, ay = a['mid'][end]
@@ -197,10 +269,10 @@ def _mitred_walls(walls):
                     gap = math.hypot(bx - ax, by - ay)
                     reach = 1.5 * max(a['t'], b['t'])
                     if gap <= reach and (best is None or gap < best[0]):
-                        best = (gap, b)
+                        best = (gap, b, other)
             if best is None:
                 continue
-            b = best[1]
+            b, other = best[1], best[2]
             # Room face to room face, back to back; the other way round
             # when the walls were drawn facing opposite ways.
             for pair in (((0.0, 0.0), (a['t'], b['t'])),
@@ -219,9 +291,60 @@ def _mitred_walls(walls):
                 quad = [ends[0][0], ends[1][0], ends[1][1], ends[0][1]]
                 if _convex(quad):
                     a['ends'][end] = cut
+                    joints.append((shapes.index(a), end, shapes.index(b),
+                                   other, cut))
                     break
     return [[s['ends'][0][0], s['ends'][1][0], s['ends'][1][1],
-             s['ends'][0][1]] for s in shapes]
+             s['ends'][0][1]] for s in shapes], joints, shapes
+
+
+def _cage_front(obj, Fi):
+    """The front of `obj` in the wall frame `Fi` from its own depth (a
+    door or a top past the box is not the cabinet's depth); None for
+    what has no cage size."""
+    try:
+        cage = hb_types.GeoNodeCage(obj)
+        dx, dy = cage.get_input('Dim X'), cage.get_input('Dim Y')
+        mirror = cage.has_input('Mirror Y') and cage.get_input('Mirror Y')
+    except Exception:
+        return None
+    if not dx or not dy:
+        return None
+    mw = obj.matrix_world
+    return min((Fi @ (mw @ Vector((x, y, 0.0)))).y
+               for x in (0.0, dx) for y in ((-dy, 0.0) if mirror
+                                            else (0.0, dy)))
+
+
+def _corner_angles(shapes, joints):
+    """[(corner, unit away from it, text)] for each corner where two
+    walls meet at other than a right angle: the angle between them (the
+    one under 180), set on its own side, at the room face or the back
+    as that side is."""
+    out, seen = [], set()
+    for i, end, j, other, cut in joints:
+        if (j, other, i, end) in seen:
+            continue
+        seen.add((i, end, j, other))
+        a, b = shapes[i], shapes[j]
+        da, db = a['faces'][0.0][1], b['faces'][0.0][1]
+        u = (-da[0], -da[1]) if end == 1 else da
+        v = (db[0], db[1]) if other == 0 else (-db[0], -db[1])
+        nu, nv = math.hypot(*u) or 1.0, math.hypot(*v) or 1.0
+        u, v = (u[0] / nu, u[1] / nu), (v[0] / nv, v[1] / nv)
+        cos = max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1]))
+        angle = math.degrees(math.acos(cos))
+        bis = (u[0] + v[0], u[1] + v[1])
+        nb = math.hypot(*bis)
+        if nb < 1e-6:
+            continue
+        bis = (bis[0] / nb, bis[1] / nb)
+        if min(abs(angle - r) for r in (90.0, 180.0)) < 1.0:
+            continue
+        into_room = bis[0] * a['room'][0] + bis[1] * a['room'][1] > 0.0
+        corner = cut[0] if into_room else cut[1]
+        out.append((corner, bis, f"{angle:.0f}\u00b0"))
+    return out
 
 
 def _housed(obj):
@@ -245,8 +368,9 @@ def _room_parts(context):
     scene = context.scene
     deps = context.evaluated_depsgraph_get()
     out = {'walls': [], 'boxes': [], 'swings': [], 'tops': [], 'dims': [],
-           'markers': {}, 'openings': [], 'runs': [], 'names': [],
-           'islands': []}
+           'markers': {}, 'openings': [], 'names': [], 'islands': [],
+           'depths': [], 'angles': [], 'aisles': [], 'notes': []}
+    info = []
 
     def world_hull(obj):
         ev = obj.evaluated_get(deps)
@@ -264,6 +388,8 @@ def _room_parts(context):
             return (p.x, p.y)
 
         outlines.append((W, length, thickness))
+        angle = math.atan2(W(1.0, 0.0)[1] - W(0.0, 0.0)[1],
+                           W(1.0, 0.0)[0] - W(0.0, 0.0)[0])
         deepest = 0.0
         found = views.wall_items(scene, wall)
         for it in found:
@@ -272,9 +398,11 @@ def _room_parts(context):
         items = [it for it in found if it.kind != 'OPENING']
         for it in items:
             on_walls.add(it.obj.name)
-            ev = it.obj.evaluated_get(deps)
-            y0 = min((Fi @ (ev.matrix_world @ Vector(c))).y
-                     for c in ev.bound_box)
+            y0 = _cage_front(it.obj, Fi)
+            if y0 is None:
+                ev = it.obj.evaluated_get(deps)
+                y0 = min((Fi @ (ev.matrix_world @ Vector(c))).y
+                         for c in ev.bound_box)
             deepest = min(deepest, y0)
             appliance = bool(it.obj.get('IS_APPLIANCE'))
             out['boxes'].append({
@@ -287,7 +415,13 @@ def _room_parts(context):
                 'text': None if appliance or _number(it.obj)
                 else _housed(it.obj),
                 'at': W((it.x0 + it.x1) / 2.0,
-                        y0 * (0.5 if it.kind == 'UPPER' else 0.72))})
+                        y0 * (0.5 if it.kind == 'UPPER' else 0.72)),
+                'angle': angle, 'y0': y0})
+            # An upper's ends are only noted where nothing stands below.
+            if it.kind != 'UPPER' or not any(
+                    o.kind != 'UPPER' and o.x0 < (it.x0 + it.x1) / 2.0 < o.x1
+                    for o in items):
+                out['notes'] += _end_notes(it.obj, deps)
             for part in it.obj.children_recursive:
                 side = DOOR_ROLES.get(part.get('hb_part_role'))
                 if side is None or part.type != 'MESH' or part.hide_render:
@@ -311,21 +445,76 @@ def _room_parts(context):
                              W(length / 2.0 + 1.0, thickness / 2.0),
                              f"Wall {number}"))
         if items:
-            out['dims'].append((W(0.0, thickness), W(length, thickness),
-                                W(0.0, thickness + 1.0), length))
-            # The run's overall, where it is not the wall's length.
+            # Outside the wall, one row each from the wall out: the sink
+            # and range centerlines, the run's overall (where it is not
+            # the wall's length), the wall's length.
+            row = 0
+            try:
+                lines = em._centerlines(scene, wall, length, items)
+            except Exception as exc:
+                print(f"Plan centerlines: {exc}")
+                lines = []
+            for cl in lines:
+                x, x_end = cl['x'], cl['from_x']
+                if abs(x - x_end) > draft.INCH / 16:
+                    out['dims'].append((W(x_end, thickness), W(x, thickness),
+                                        W(x_end, thickness + 1.0),
+                                        abs(x - x_end), row, "CL"))
+            if lines:
+                row += 1
             run = [it for it in items if it.kind != 'UPPER'] or items
             r0 = max(0.0, min(it.x0 for it in run))
             r1 = min(length, max(it.x1 for it in run))
             if r1 - r0 > 0.01 and abs((r1 - r0) - length) > draft.INCH / 16:
-                out['runs'].append((W(r0, thickness), W(r1, thickness),
-                                    W(r0, thickness + 1.0), r1 - r0))
+                out['dims'].append((W(r0, thickness), W(r1, thickness),
+                                    W(r0, thickness + 1.0), r1 - r0, row,
+                                    None))
+                row += 1
+            out['dims'].append((W(0.0, thickness), W(length, thickness),
+                                W(0.0, thickness + 1.0), length, row, None))
+            lowers = [it for it in items if it.kind != 'UPPER']
+            uppers = [it for it in items if it.kind == 'UPPER']
+            info.append({
+                'index': number - 1, 'W': W, 'Fi': Fi, 'r0': r0, 'r1': r1,
+                'x0': min(it.x0 for it in items),
+                'x1': max(it.x1 for it in items),
+                'front': min([b['y0'] for b in out['boxes'][-len(items):]
+                              if b['kind'] != 'UPPER'] or [0.0])
+                if lowers else None,
+                'lowers': [(it.x0, it.x1, b['y0'], b['kind'] == 'APPLIANCE')
+                           for it, b in zip(items, out['boxes'][-len(items):])
+                           if it.kind != 'UPPER'],
+                'upper': (-min(b['y0'] for b in out['boxes'][-len(items):]
+                               if b['kind'] == 'UPPER') if uppers else None)})
             # Its elevation looks at it from out in the room.
             stand = W(length / 2.0, deepest - 0.25)
             toward = W(length / 2.0, deepest)
             out['markers'][wall.name] = (
                 stand, (toward[0] - stand[0], toward[1] - stand[1]))
-    out['walls'] = _mitred_walls(outlines)
+    out['walls'], joints, shapes = _mitred_walls(outlines)
+    out['angles'] = _corner_angles(shapes, joints)
+    joined = {(i, e) for i, e, _j, _o, _cut in joints}
+    # The cabinets' depths, at the run's open end (the end not in a
+    # corner): the upper's nearer the cabinets, the base's past it.
+    for w in info:
+        end = next((e for e in (1, 0) if (w['index'], e) not in joined),
+                   None)
+        if end is None:
+            continue
+        W = w['W']
+        x = w['x1'] if end == 1 else w['x0']
+        way = 1.0 if end == 1 else -1.0
+        row = 0
+        # The base at that end, not the deepest along the run (a tall
+        # oven cabinet or a range standing proud).
+        base = sorted(w['lowers'], key=lambda s: s[1] if end == 1
+                      else -s[0])
+        front = base[-1][2] if base else None
+        for depth in (w['upper'], -front if front else None):
+            if depth and depth > 0.01:
+                out['depths'].append((W(x, 0.0), W(x, -depth),
+                                      W(x + way, 0.0), depth, row))
+                row += 1
     for obj in scope.objects(scene):
         if obj.get('IS_COUNTERTOP') and obj.type == 'MESH':
             out['tops'].append(world_hull(obj))
@@ -340,6 +529,8 @@ def _room_parts(context):
                 cx = sum(p[0] for p in poly) / len(poly)
                 cy = sum(p[1] for p in poly) / len(poly)
                 appliance = bool(obj.get('IS_APPLIANCE'))
+                out['notes'] += _end_notes(obj, deps)
+                ax = obj.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))
                 out['boxes'].append({
                     'poly': poly,
                     'kind': 'APPLIANCE' if appliance else 'LOWER',
@@ -348,7 +539,7 @@ def _room_parts(context):
                               else _number(obj)),
                     'text': None if appliance or _number(obj)
                     else _housed(obj),
-                    'at': (cx, cy)})
+                    'at': (cx, cy), 'angle': math.atan2(ax.y, ax.x)})
     # Each island's overall size, along its front and down its end.
     from . import island
     for group in island.islands(scene):
@@ -364,6 +555,28 @@ def _room_parts(context):
                                 x1 - x0),
                                (I(x0, y0), I(x0, y1), I(x0 - 1.0, y0),
                                 y1 - y0)))
+        # How far the island stands from each run of base cabinets it
+        # faces: the aisle, from the cabinets' fronts.
+        corners = [I(x0, y0), I(x1, y0), I(x1, y1), I(x0, y1)]
+        for w in info:
+            if w['front'] is None:
+                continue
+            local = [w['Fi'] @ Vector((p[0], p[1], 0.0)) for p in corners]
+            lo = max(min(p.x for p in local), w['r0'])
+            hi = min(max(p.x for p in local), w['r1'])
+            near = max(p.y for p in local)
+            # A quarter along the overlap, clear of the island's own
+            # dimension at its middle, from the nearest cabinet there (a
+            # range stands proud of the run the aisle is planned from).
+            xm = lo + (hi - lo) * 0.25
+            bases = [s for s in w['lowers'] if not s[3]
+                     and s[0] < hi and s[1] > lo] or w['lowers']
+            front = min(bases, key=lambda s: 0.0 if s[0] <= xm <= s[1]
+                        else min(abs(xm - s[0]), abs(xm - s[1])))[2]                 if bases else w['front']
+            gap = front - near
+            if hi - lo > 0.05 and 0.05 < gap < 3.0:
+                out['aisles'].append((w['W'](xm, front),
+                                      w['W'](xm, near), gap))
     return out
 
 
@@ -499,7 +712,9 @@ def resolve_room(context, view, width, height):
             continue
         cx, cy = P(box['at'])
         if box['kind'] == 'APPLIANCE':
-            draft.text_centered(out, cx, cy - 2.0, box['label'], 5.0)
+            # Along the wall it stands at, the way the run reads.
+            _text_along(out, cx, cy, box['label'], 5.0,
+                        box.get('angle', 0.0))
             continue
         views.number_tag(out, cx, cy, box['label'])
     def dim(a, b, outward, length, gap):
@@ -508,13 +723,34 @@ def resolve_room(context, view, width, height):
         off = ((po[0] - pa[0]) / n * gap, (po[1] - pa[1]) / n * gap)
         draft.dim_aligned(out, pa, pb, off, em.format_length(scene, length))
 
-    for a, b, outward, length in parts['runs']:
-        dim(a, b, outward, length, 14.0)
-    for a, b, outward, length in parts['dims']:
-        dim(a, b, outward, length, 32.0 if parts['runs'] else 24.0)
+    for a, b, outward, length, row, tag in parts['dims']:
+        pa, pb, po = P(a), P(b), P(outward)
+        n = math.hypot(po[0] - pa[0], po[1] - pa[1]) or 1.0
+        gap = 14.0 + 16.0 * row
+        off = ((po[0] - pa[0]) / n * gap, (po[1] - pa[1]) / n * gap)
+        text = em.format_length(scene, length)
+        draft.dim_aligned(out, pa, pb, off,
+                          f"{text} {tag}" if tag else text)
+    for a, b, outward, length, row in parts['depths']:
+        dim(a, b, outward, length, 12.0 + 16.0 * row)
     for along, down in parts['islands']:
         dim(*along, 18.0)
         dim(*down, 18.0)
+    # The aisles: drawn where they are measured, between the faces.
+    for a, b, length in parts['aisles']:
+        draft.dim_aligned(out, P(a), P(b), (0.0, 0.0),
+                          em.format_length(scene, length))
+    for corner, into, text in parts['angles']:
+        cx, cy = P(corner)
+        draft.text_centered(out, cx + into[0] * 16.0,
+                            cy + into[1] * 16.0 - 2.5, text, 6.0)
+    # Finished ends: the word outside the end, running along it.
+    for edge, way, text in parts['notes']:
+        ex, ey = P(edge)
+        size = 5.0
+        cx, cy = ex + way[0] * (size + 2.0), ey + way[1] * (size + 2.0)
+        _text_along(out, cx, cy, text, size,
+                    math.atan2(way[0], -way[1]))
     out.anchors['origin'] = P((0.0, 0.0))       # the room's own zero
     for name, (stand, toward) in parts['markers'].items():
         sx, sy = P(stand)
