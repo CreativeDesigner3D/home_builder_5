@@ -6452,6 +6452,8 @@ def page_setup(scene, wall, inset=(0.0, 0.0), paper=None,
 # paper white, with the edges where the surface turns (a silhouette, a
 # panel's edge, a profile's break) inked over it.
 PRINT_FEATURE_ANGLE = math.radians(20.0)
+# A fold this sharp or more is a part's corner, inked as an outline.
+PRINT_CORNER_ANGLE = math.radians(60.0)
 PRINT_EDGE = (0.0, 0.0, 0.0)
 # A part's outline (where it ends against what is behind it) is inked
 # heavier than the breaks within its face (a panel's bevel, a profile).
@@ -6629,6 +6631,7 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
     import numpy as np
     k, ox, oy = view.k, view.ox, view.oy
     cos_feature = math.cos(PRINT_FEATURE_ANGLE)
+    cos_corner = math.cos(PRINT_CORNER_ANGLE)
     dg = context.evaluated_depsgraph_get()
     fill_of = _fill_reader()
     faces = []
@@ -6691,11 +6694,14 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
         f1[two] = loop_poly[order[first_at[two] + 1]]
         feature = count != 2
         a, b = f0[two], f1[two]
-        fold = (nrm[a] * nrm[b]).sum(axis=1) < cos_feature
+        turn = (nrm[a] * nrm[b]).sum(axis=1)
+        fold = turn < cos_feature
         sil = facing[a] != facing[b]
         feature[two] = fold | sil
         detail = np.zeros(ne, dtype=bool)
-        detail[two] = fold & ~sil
+        # A corner (a box's edge seen in a turned view) is an outline;
+        # only a profile's shallower breaks are drawn light.
+        detail[two] = fold & ~sil & (turn > cos_corner)
         px = co[:, 0] * k + ox
         py = co[:, 2] * k + oy
         for f in np.nonzero(facing)[0]:
