@@ -539,10 +539,18 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             else:
                 st['selected'] = None
 
-    def _print(self, context):
+    def _print(self, context, which=None):
+        """Write sheets to a PDF and open it: `which` the indexes of the
+        sheets to print, in set order, or every sheet."""
         st = _st
+        pages = st['pages']
+        if which is not None:
+            pages = [pages[i] for i in sorted(which) if i < len(pages)]
+        if not pages:
+            st['note'] = "No sheets to print"
+            return
         try:
-            path = sheets.write_pdf(context, _pdf_path(context), st['pages'])
+            path = sheets.write_pdf(context, _pdf_path(context), pages)
             st['note'] = "wrote " + path
             try:
                 bpy.ops.wm.path_open(filepath=path)
@@ -562,7 +570,27 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             if ident[1] in rooms:
                 st['page'] = rooms.index(ident[1])
             return None
-        if ident == 'PREV':
+        if isinstance(ident, tuple) and ident[0] == 'TAB' and st.get(
+                'choosing') is not None:
+            # Ticking the sheets to print.
+            st['choosing'].symmetric_difference_update({int(ident[1])})
+            return None
+        if isinstance(ident, str) and ident.startswith('MENU:'):
+            menu = ident[5:]
+            st['menu'] = None if st.get('menu') == menu else menu
+        elif isinstance(ident, str) and ident.startswith('PRINT:'):
+            self._print_scope(context, ident[6:])
+        elif ident == 'PRINT_CHOSEN':
+            which, st['choosing'] = st['choosing'], None
+            self._print(context, which)
+        elif ident == 'CHOOSE_CANCEL':
+            st['choosing'] = None
+        elif isinstance(ident, str) and ident.startswith('PAPER'):
+            self._paper(context, scene, ident)
+        elif isinstance(ident, str) and ident.split(':')[0] in ('SHOW',
+                                                                 'PRESET'):
+            self._act_sheet(context, scene, tuple(ident.split(':', 1)))
+        elif ident == 'PREV':
             st['page'] = (st['page'] - 1) % count
         elif ident == 'NEXT':
             st['page'] = (st['page'] + 1) % count
@@ -583,8 +611,6 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             self._edited(context, "layout reset")
         elif ident == 'CLOSE':
             return self._close(context)
-        elif ident == 'SHEET':
-            st['sheet_menu'] = not st.get('sheet_menu')
         elif ident in ('RENAME', 'SHEET_RESET', 'SHEET_UP', 'SHEET_DOWN',
                        'SHEET_ADD', 'SHEET_REMOVE') or (
                 isinstance(ident, tuple) and ident[0] in ('SHOW', 'PRESET')):
@@ -670,6 +696,40 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             if hidden is not None:
                 sheets.set_sheet_preset(scene, sid, hidden)
                 self._edited(context, "sheet layout changed")
+
+    def _print_scope(self, context, scope):
+        """A Print menu row: this sheet, this room's, all, or start
+        ticking the sheets to print."""
+        st = _st
+        if scope == 'PICK':
+            st['choosing'] = {st['page']}
+            return
+        if scope == 'PAGE':
+            which = [st['page']]
+        elif scope == 'ROOM':
+            rooms = st.get('rooms') or []
+            here = rooms[st['page']] if st['page'] < len(rooms) else None
+            which = [i for i, r in enumerate(rooms) if r == here]
+        else:
+            which = None
+        self._print(context, which)
+
+    def _paper(self, context, scene, ident):
+        """A Paper menu row: this sheet on a paper, or every sheet on
+        the paper this one is on."""
+        st = _st
+        info = hud.sheet_info(st)
+        if ident == 'PAPER_ALL':
+            paper = info.get('paper') or sheets.DEFAULT_PAPER
+            for other, name in zip(st.get('sheet_info') or (),
+                                   st.get('scenes') or ()):
+                room = bpy.data.scenes.get(name)
+                if other.get('id') and room is not None:
+                    sheets.set_sheet_paper(room, other['id'], paper)
+            self._edited(context, "every sheet's paper set")
+        elif info.get('id'):
+            sheets.set_sheet_paper(scene, info['id'], ident[6:])
+            self._edited(context, "paper changed")
 
     def _room_ids(self, scene):
         """The ids of the room's sheets, in the order they stand."""
@@ -894,6 +954,20 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 st['hover'], st['hover_view'] = button, under
                 area.tag_redraw()
             return {'PASS_THROUGH'}
+        if event.type == 'LEFTMOUSE' and press and st.get('menu'):
+            # A click off the open menu closes it; a row that is not a
+            # tick closes it once it has done its part.
+            rows = {part for part, *_r in hud.menu_items(st, scene,
+                                                         st['menu'])}
+            menu_button = isinstance(button, str) and button.startswith(
+                'MENU:')
+            if button not in rows and not menu_button:
+                st['menu'] = None
+                area.tag_redraw()
+                return {'RUNNING_MODAL'}
+            if button in rows and button.split(':')[0] not in (
+                    'SHOW', 'PRESET', 'PAPER'):
+                st['menu'] = None
         if event.type == 'LEFTMOUSE' and press:
             if button is not None:
                 if isinstance(button, str) and button.startswith('NOTE_'):
@@ -1046,7 +1120,11 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         count = max(len(st['compiled']), 1)
         if event.type == 'ESC' and press:
             # Esc backs out one step at a time.
-            if st.get('pick') == 'DIM' and st.get('dim_draft'):
+            if st.get('menu'):
+                st['menu'] = None
+            elif st.get('choosing') is not None:
+                st['choosing'] = None
+            elif st.get('pick') == 'DIM' and st.get('dim_draft'):
                 st['dim_draft'] = None
             elif st.get('pick'):
                 st['pick'] = None

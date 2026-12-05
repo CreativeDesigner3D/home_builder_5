@@ -4,10 +4,9 @@ Three groups of buttons, drawn like the rest of the viewport HUD:
 
 - down the left, the page list: each room, and the sheets of that room
   under it,
-- a bar at the bottom centre (previous / next sheet, fit, read again,
-  print, the sheet's own menu, reset, close),
-- with Sheet pressed, a panel down the right: which views the sheet
-  shows, its layouts, its name,
+- a bar at the bottom centre: previous / next sheet, and the View,
+  Sheet, Paper and Print menus that open upward from it (as Show
+  Elevation's bar does), close,
 - a small toolbar over the view that is selected on the sheet, with
   what can be done to that view (its scale, its place, its sections).
 
@@ -41,16 +40,10 @@ HINTS = {
     'PRINT': "Write the sheets to a PDF and open it",
     'RESET': "Put every sheet back to the automatic layout",
     'CLOSE': "Back to the 3D model",
-    'SHEET': "Choose what this sheet shows and what it is called",
-    'RENAME': "Give this sheet a name of its own",
-    'SHEET_RESET': "Put this sheet back to what the drawings show by rule",
+    'PRINT_CHOSEN': "Write the ticked sheets to a PDF and open it",
+    'CHOOSE_CANCEL': "Back without printing",
     'MOVE_TO': "Then click the sheet in the page list to move this view to",
     'SEND_BACK': "Put this view back on the sheet it came from",
-    'SHEET_UP': "Move this sheet one place earlier in the set",
-    'SHEET_DOWN': "Move this sheet one place later in the set",
-    'SHEET_ADD': "Add a blank sheet to this room, to move views onto",
-    'SHEET_REMOVE': "Take this sheet off; its views go back where they "
-                    "came from",
     'SCALE_DOWN': "Draw this view at the next smaller scale",
     'SCALE_UP': "Draw this view at the next larger scale",
     'HOME': "Put this view back where the layout placed it",
@@ -129,15 +122,17 @@ def _bar(st, bounds, scene, s):
     items.append(('TITLE', title, _wide(title, s, 28.0), 'TITLE'))
     if count > 1:
         items.append(('NEXT', None, BUTTON * s, None))
-    for ident, label in (('FIT', "Fit"), ('REFRESH', "Refresh"),
-                         ('PRINT', "Print PDF")):
-        items.append((ident, label, _wide(label, s), None))
-    if count and sheet_info(st).get('id'):
-        items.append(('SHEET', "Sheet", _wide("Sheet", s),
-                      'ON' if st.get('sheet_menu') else None))
-    if scene is not None and sheets.has_layout_edits(scene):
-        items.append(('RESET', "Reset Layout", _wide("Reset Layout", s),
-                      None))
+    if st.get('choosing') is not None:
+        # Picking the sheets to print: the page list ticks them.
+        n = len(st['choosing'])
+        label = "Print 1 Sheet" if n == 1 else f"Print {n} Sheets"
+        items.append(('PRINT_CHOSEN', label, _wide(label, s), 'ON'))
+        items.append(('CHOOSE_CANCEL', "Cancel", _wide("Cancel", s), None))
+        return _row(items, (xmin + xmax) / 2.0, ymin + 16 * s, s)
+    for key, label in BAR_MENUS:
+        if menu_items(st, scene, key):
+            items.append(('MENU:' + key, label, _wide(label, s) + 12 * s,
+                          'ON' if st.get('menu') == key else None))
     items.append(('CLOSE', "Close", _wide("Close", s), None))
     return _row(items, (xmin + xmax) / 2.0, ymin + 16 * s, s)
 
@@ -181,8 +176,11 @@ def _pages(st, bounds, s):
             rows.append((('ROOM', room), room.upper(), HEAD_H * s, 'HEAD'))
         for i, name in enumerate(names):
             if rooms[i] == room:
+                state = 'ROW_ON' if i == st['page'] else 'ROW'
+                if st.get('choosing') is not None:
+                    state = 'CHECK_ON' if i in st['choosing'] else 'CHECK'
                 rows.append((('TAB', i), f"{i + 1}   {name}", ROW_H * s,
-                             'ROW_ON' if i == st['page'] else 'ROW'))
+                             state))
     top = ymax - 10 * s
     bottom = ymin + (BUTTON + 40) * s
     room = top - bottom
@@ -215,9 +213,6 @@ def _pages(st, bounds, s):
     return out
 
 
-SHEET_W = 220.0             # the sheet's panel down the right
-
-
 def sheet_info(st):
     """What the sheet on show says about itself (sheets.compose):
     {'kind', 'id', 'options': [(kind, label, shown)], 'preset',
@@ -226,46 +221,168 @@ def sheet_info(st):
     return (info[st['page']] or {}) if st.get('page', 0) < len(info) else {}
 
 
-def _sheet_panel(st, bounds, s):
-    """The Sheet menu: the views the sheet can show, ticked when it
-    does; its named layouts, the one it matches lit; rename, reset."""
-    info = sheet_info(st)
-    if not st.get('sheet_menu') or not info.get('id'):
+# The bar's menus, left to right: (key, label). A menu is on the bar
+# when it has rows; its rows are menu_items'.
+BAR_MENUS = (('VIEW', "View"), ('SHEET', "Sheet"), ('PAPER', "Paper"),
+             ('PRINT', "Print"))
+MENU_LINE = (None, "", "", None, False)
+
+
+def _count(n):
+    return "1 sheet" if n == 1 else f"{n} sheets"
+
+
+def menu_items(st, scene, menu):
+    """[(part, label, hint, check, enabled)] of a bar menu. `check` is
+    True / False for a row that is ticked or not, None for an action;
+    `part` is what a click on the row does, None for a line."""
+    count = len(st.get('compiled') or ())
+    info = sheet_info(st) if count else {}
+    if menu == 'VIEW':
+        rows = [('FIT', "Fit", "The whole sheet in the view", None, True),
+                ('REFRESH', "Refresh", "Read the model again", None, True)]
+        if scene is not None and sheets.has_layout_edits(scene):
+            rows += [MENU_LINE,
+                     ('RESET', "Reset Layout",
+                      "Every sheet of this room back to the automatic "
+                      "layout", None, True)]
+        return rows
+    if menu == 'SHEET':
+        if not info.get('id'):
+            return []
+        rows = [('SHOW:' + kind, label, "", shown, True)
+                for kind, label, shown in info.get('options') or ()]
+        presets = sheets.SHEET_PRESETS.get(info.get('kind'), ())
+        if presets:
+            rows.append(MENU_LINE)
+            rows += [('PRESET:' + name, label, "",
+                      info.get('preset') == name, True)
+                     for name, label, _hidden in presets]
+        if rows:
+            rows.append(MENU_LINE)
+        rows += [('RENAME', "Rename Sheet...", "", None, True),
+                 ('SHEET_UP', "Move Sheet Up", "", None, True),
+                 ('SHEET_DOWN', "Move Sheet Down", "", None, True),
+                 ('SHEET_ADD', "Add Blank Sheet",
+                  "To move views onto", None, True)]
+        if info.get('added'):
+            rows.append(('SHEET_REMOVE', "Remove This Sheet",
+                         "Its views go back where they came from", None,
+                         True))
+        else:
+            rows.append(('SHEET_RESET', "Reset This Sheet",
+                         "Its views and name back to the rule", None, True))
+        return rows
+    if menu == 'PAPER':
+        if not info.get('id'):
+            return []
+        held = info.get('paper') or sheets.DEFAULT_PAPER
+        rows = [('PAPER:' + key, label, "", held == key, True)
+                for key, label in sheets.em.SHEET_PAPERS]
+        rows += [MENU_LINE,
+                 ('PAPER_ALL', "Use for Every Sheet",
+                  "Every sheet of the set on " + sheets.em.paper_label(held),
+                  None, count > 1)]
+        return rows
+    if menu == 'PRINT':
+        if not count:
+            return []
+        rooms = st.get('rooms') or []
+        room = rooms[st['page']] if st['page'] < len(rooms) else ""
+        in_room = sum(1 for r in rooms if r == room)
+        names = st.get('names') or []
+        return [('PRINT:PAGE', "This Sheet",
+                 names[st['page']] if st['page'] < len(names) else "",
+                 None, True),
+                ('PRINT:ROOM', "This Room",
+                 f"{room}: {_count(in_room)}", None, in_room > 1),
+                ('PRINT:ALL', "All Sheets",
+                 f"The whole set: {_count(count)}", None, count > 1),
+                MENU_LINE,
+                ('PRINT:PICK', "Choose Sheets...",
+                 "Tick the sheets to print in the page list", None,
+                 count > 1)]
+    return []
+
+
+def _menu_layout(st, bounds, scene, bar, s):
+    """The open menu standing on its bar button: [(part, rect, label,
+    ('MENU', hint, check, enabled))] after the menu's own panel
+    ('MENU_PANEL', rect, None, 'LABEL')."""
+    menu = st.get('menu')
+    button = next((rect for ident, rect, _l, _st in bar
+                   if ident == 'MENU:' + str(menu)), None)
+    items = menu_items(st, scene, menu) if menu else []
+    if button is None or not items:
         return []
-    rows = []
-    if info.get('options'):
-        rows.append((('SHEAD', 0), "VIEWS ON THIS SHEET", HEAD_H * s, 'HEAD'))
-        for kind, label, shown in info['options']:
-            rows.append((('SHOW', kind), label, ROW_H * s,
-                         'CHECK_ON' if shown else 'CHECK'))
-    presets = sheets.SHEET_PRESETS.get(info.get('kind'), ())
-    if presets:
-        rows.append((('SHEAD', 1), "LAYOUT", HEAD_H * s, 'HEAD'))
-        for name, label, _hidden in presets:
-            rows.append((('PRESET', name), label, ROW_H * s,
-                         'ROW_ON' if info.get('preset') == name else 'ROW'))
-    rows.append((('SHEAD', 2), "SHEET", HEAD_H * s, 'HEAD'))
-    rows.append(('RENAME', "Rename Sheet...", ROW_H * s, 'ROW'))
-    rows.append(('SHEET_UP', "Move Sheet Up", ROW_H * s, 'ROW'))
-    rows.append(('SHEET_DOWN', "Move Sheet Down", ROW_H * s, 'ROW'))
-    rows.append(('SHEET_ADD', "Add Blank Sheet", ROW_H * s, 'ROW'))
-    if info.get('added'):
-        rows.append(('SHEET_REMOVE', "Remove This Sheet", ROW_H * s, 'ROW'))
-    else:
-        rows.append(('SHEET_RESET', "Reset This Sheet", ROW_H * s, 'ROW'))
-    _xmin, xmax, _ymin, ymax = bounds
-    w = SHEET_W * s
-    x = xmax - w - 10 * s
-    top = ymax - 10 * s
-    total = sum(h for _i, _l, h, _st in rows)
-    out = [('PANEL', (x - 4 * s, top - total - 4 * s, w + 8 * s,
-                      total + 8 * s), None, 'LABEL')]
-    y = top
-    for ident, label, h, state in rows:
-        y -= h
-        out.append((ident, (x, y, w, h - 2 * s),
-                    _fit_label(label, w - 40 * s, s), state))
+    pad = 6 * s
+
+    def row_h(part, hint):
+        return 9 * s if part is None else (38 * s if hint else 26 * s)
+    lead = 22 * s if any(c is not None for _p, _l, _h, c, _e in items) \
+        else 0.0
+    blf.size(0, FONT * s)
+    text_w = max(blf.dimensions(0, label)[0] for _p, label, *_r in items)
+    blf.size(0, 10.5 * s)
+    text_w = max([text_w] + [blf.dimensions(0, hint)[0]
+                             for _p, _l, hint, *_r in items])
+    w = max(button[2], lead + text_w + 2 * pad + 18 * s)
+    h = sum(row_h(part, hint) for part, _l, hint, *_r in items) + 2 * pad
+    xmin, xmax, _ymin, _ymax = bounds
+    x = min(max(button[0], xmin + 8 * s), xmax - 8 * s - w)
+    y = button[1] + button[3] + 6 * s
+    out = [('MENU_PANEL', (x, y, w, h), None, 'LABEL')]
+    top = y + h - pad
+    for part, label, hint, check, enabled in items:
+        rh = row_h(part, hint)
+        top -= rh
+        out.append((part, (x + pad, top, w - 2 * pad, rh), label,
+                    ('MENU', hint, check, enabled, lead)))
     return out
+
+
+def _draw_menu(shader, rows, hover, s):
+    for ident, rect, label, state in rows:
+        rx, ry, rw, rh = rect
+        shader.bind()
+        if ident == 'MENU_PANEL':
+            draw_soft_shadow(shader, rx, ry, rw, rh, 8 * s)
+            draw_round_rect(shader, rx, ry, rw, rh, 6 * s, Theme.PANEL_BG)
+            continue
+        _tag, hint, check, enabled, lead = state
+        if ident is None:
+            draw_lines(shader, [(rx + 6 * s, ry + rh / 2.0),
+                                (rx + rw - 6 * s, ry + rh / 2.0)],
+                       Theme.SEPARATOR)
+            continue
+        if enabled and hover == ident:
+            draw_round_rect(shader, rx, ry, rw, rh, 4 * s,
+                            Theme.ROW_HOVER_BG)
+        cx = rx + 8 * s
+        if check is not None:
+            b = 13 * s
+            by = ry + (rh - b) / 2.0
+            if check:
+                draw_round_rect(shader, cx, by, b, b, 3 * s, Theme.ACCENT_BG)
+                draw_lines(shader, [
+                    (cx + b * 0.22, by + b * 0.52),
+                    (cx + b * 0.42, by + b * 0.30),
+                    (cx + b * 0.42, by + b * 0.30),
+                    (cx + b * 0.80, by + b * 0.74)], Theme.TEXT_PRIMARY)
+            else:
+                draw_round_rect_outline(shader, cx, by, b, b, 3 * s,
+                                        Theme.TEXT_HEADER)
+        cx = rx + 8 * s + lead
+        blf.size(0, FONT * s)
+        blf.color(0, *(Theme.TEXT_PRIMARY if enabled else Theme.TEXT_DIM))
+        blf.position(0, cx, ry + (rh * 0.54 if hint else rh * 0.32), 0)
+        draw_glyphs(0, label)
+        if hint:
+            blf.size(0, 10.5 * s)
+            blf.color(0, *(Theme.TEXT_HEADER if enabled
+                           else Theme.TEXT_DIM))
+            blf.position(0, cx, ry + rh * 0.18, 0)
+            draw_glyphs(0, hint)
 
 
 LIST_STATES = ('HEAD', 'ROW', 'ROW_ON', 'CHECK', 'CHECK_ON')
@@ -461,9 +578,12 @@ def layout(st, area, scene=None):
     bounds = get_visible_window_bounds(area)
     # The page list last: hit() takes the first thing under the cursor,
     # and its panel stands behind its rows.
-    pages = _pages(st, bounds, s) + _sheet_panel(st, bounds, s)
-    return ([p for p in pages if p[0] != 'PANEL']
-            + _bar(st, bounds, scene, s) + _tools(st, bounds, scene, s)
+    pages = _pages(st, bounds, s)
+    bar = _bar(st, bounds, scene, s)
+    # The open menu first: it stands over everything else.
+    menu = _menu_layout(st, bounds, scene, bar, s)
+    return (menu[1:] + menu[:1] + [p for p in pages if p[0] != 'PANEL']
+            + bar + _tools(st, bounds, scene, s)
             + [p for p in pages if p[0] == 'PANEL'])
 
 
@@ -471,6 +591,10 @@ def hit(st, area, scene, mx, my):
     """The id of the button at a region point, or None. Labels (the
     sheet's name, the scale's text) are not buttons."""
     for ident, rect, _label, state in layout(st, area, scene):
+        if isinstance(state, tuple):
+            if point_in_rect(mx, my, rect):
+                return ident if ident and state[3] else 'LABEL'
+            continue
         if state in ('TITLE', 'LABEL'):
             if point_in_rect(mx, my, rect):
                 return 'LABEL'          # over the HUD, but nothing to press
@@ -547,6 +671,9 @@ def draw(st, area, scene):
         _draw_typing(shader, st, typing, s)
     parts = layout(st, area, scene)
     hover = st.get('hover')
+    menu = [p for p in parts if p[0] == 'MENU_PANEL'
+            or isinstance(p[3], tuple)]
+    parts = [p for p in parts if p not in menu]
     for ident, rect, _label, _state in parts:
         if ident == 'PANEL':
             shader.bind()
@@ -596,9 +723,20 @@ def draw(st, area, scene):
             bright = hovered or state in ('TITLE', 'ON')
             blf.color(0, *(Theme.TEXT_PRIMARY if bright
                            else Theme.TEXT_NORMAL))
-            blf.position(0, rx + (rw - tw) / 2.0, ry + (rh - th) / 2.0 + 1,
-                         0)
+            menu_button = isinstance(ident, str) and ident.startswith('MENU:')
+            tx = rx + (rw - tw - (12 * s if menu_button else 0.0)) / 2.0
+            blf.position(0, tx, ry + (rh - th) / 2.0 + 1, 0)
             draw_glyphs(0, label)
+            if menu_button:
+                # A small chevron: the menu opens upward.
+                cx, cy = tx + tw + 9 * s, ry + rh / 2.0
+                a = 3 * s
+                shader.bind()
+                draw_lines(shader, [(cx - a, cy - a * 0.5),
+                                    (cx, cy + a * 0.5), (cx, cy + a * 0.5),
+                                    (cx + a, cy - a * 0.5)],
+                           Theme.TEXT_PRIMARY if bright
+                           else Theme.TEXT_NORMAL)
         if hovered:
             key = ident if isinstance(ident, str) else None
             if key in HINTS:
@@ -620,6 +758,8 @@ def draw(st, area, scene):
                        "ends)   Esc: done" % ("second" if count else "first"))
     elif st.get('pick') == 'CROP':
         banner = "Drag a box round the part of the view to keep   Esc: cancel"
+    elif st.get('choosing') is not None:
+        banner = "Tick the sheets to print in the page list   Esc: cancel"
     elif st.get('pick') == 'MOVE_TO':
         banner = "Click the sheet in the page list to move the view to   " \
                  "Esc: cancel"
@@ -636,7 +776,9 @@ def draw(st, area, scene):
         blf.position(0, (xmin + xmax) / 2.0 - tw / 2.0,
                      ymin + (BUTTON + 26) * s, 0)
         draw_glyphs(0, banner)
-    if hint is not None:
+    if menu:
+        _draw_menu(shader, menu, hover, s)
+    elif hint is not None:
         _draw_hint(shader, hint[0], hint[1], s, area)
     gpu.state.blend_set('NONE')
 

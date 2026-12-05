@@ -26,6 +26,7 @@ from . import draft, island, scope, views
 from .drawing import Drawing, crop as crop_drawing
 
 PAPER = (17 * 72.0, 11 * 72.0)
+DEFAULT_PAPER = 'TABLOID'      # the paper PAPER is, by the Page menu's keys
 MARGIN = 18.0
 SET_PROP = 'HB_DRAWING_SET'
 SECTION_COLUMN = 285.0      # width a section takes with its dimensions
@@ -164,7 +165,8 @@ def edits(scene):
     'notes': {view key: [{'x', 'y', 'text', 'tip'}]},
     'dims': {view key: [{'a', 'b', 'at', 'axis'}]},
     'crops': {view key: [x0, y0, x1, y1]},
-    'sheets': {sheet id: {'hide': [view kind, ...], 'name': str}},
+    'sheets': {sheet id: {'hide': [view kind, ...], 'name': str,
+                          'paper': 'LETTER' | 'LEGAL' | 'TABLOID'}},
     'on_sheet': {view key: sheet id it was moved to},
     'order': {'ids': [sheet id, ...]}, 'added': {sheet id: {}}}
     -- a note's place, a crop,
@@ -332,6 +334,11 @@ def sheet_id(sheet):
                                             if view.get('room') else []))
     if sheet.get('name'):
         return 'NAMED', 'NAMED:' + str(sheet['name'])
+    # A sheet an extension adds (a spec page) is known by its first view;
+    # the sheets of sections change with the cuts and have no id.
+    views_on = sheet.get('views') or ()
+    if views_on and all(v.get('kind') != 'SECTION' for v in views_on):
+        return 'OTHER', 'SHEET:' + view_key(views_on[0])
     return None, None
 
 
@@ -369,6 +376,14 @@ def set_sheet_preset(scene, sid, hidden):
 def rename_sheet(scene, sid, name):
     name = (name or '').strip()
     _sheet_conf(scene, sid, lambda c: c.update(name=name or None))
+
+
+def set_sheet_paper(scene, sid, paper):
+    """Print the sheet on `paper` (a key of em.SHEET_PAPERS); the
+    default paper is not kept."""
+    if paper == DEFAULT_PAPER:
+        paper = None
+    _sheet_conf(scene, sid, lambda c: c.update(paper=paper))
 
 
 def reset_sheet(scene, sid):
@@ -488,6 +503,9 @@ def _lay_out_sheet(kept, sheet):
     if conf.get('name'):
         sheet['name'] = str(conf['name'])
         sheet['_renamed'] = True
+    if conf.get('paper') in em._SHEET_INCHES:
+        sheet['paper'] = em.paper_points(conf['paper'])
+        sheet['_paper'] = conf['paper']
     hidden = sheet_hidden(kept, kind, sid)
     there = {v.get('kind') for v in sheet['views']}
     sheet['_options'] = [(k, label, k not in hidden)
@@ -930,7 +948,8 @@ def compose(context, sheets, index, count=None):
                           'options': list(sheet.get('_options') or ()),
                           'preset': sheet.get('_preset'),
                           'renamed': bool(sheet.get('_renamed')),
-                          'added': bool(sheet.get('added'))}
+                          'added': bool(sheet.get('added')),
+                          'paper': sheet.get('_paper') or DEFAULT_PAPER}
     info = {'number': sheet.get('_number', index + 1),
             'count': count or len(sheets), 'sheet': sheet}
     area = None
@@ -975,9 +994,13 @@ def compose(context, sheets, index, count=None):
     room = (y1 - y0) - 2 * DETAILS_TOP
     left_x = x0
     for view in by_kind.get('ISO', [])[:1]:
-        if not elevations or min(ISO_HEIGHT, room) < ISO_MIN_HEIGHT:
+        # On a smaller paper the 3D view is smaller in step, so the
+        # elevation keeps its share of the sheet.
+        f = min(1.0, width / PAPER[0])
+        if not elevations or min(ISO_HEIGHT * f, room) < ISO_MIN_HEIGHT:
             break
-        d = views.resolve(context, view, ISO_WIDTH, min(ISO_HEIGHT, room))
+        d = views.resolve(context, view, ISO_WIDTH * f,
+                          min(ISO_HEIGHT * f, room))
         if d is None:
             continue
         dx = x0 + DETAILS_GAP + view['_move'][0]
