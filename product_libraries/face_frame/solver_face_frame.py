@@ -6376,6 +6376,13 @@ REFRIGERATOR_LABEL = 'REFRIGERATOR'
 FREE_STANDING_REFRIGERATOR_LABEL = 'F/S REFRIGERATOR'
 BUILT_IN_REFRIGERATOR_LABEL = 'BUILT-IN REFRIGERATOR'
 BUILT_IN_REFRIGERATOR_MIN_OPENING = inch(78.0)
+# An appliance opening still on the preset's plain label names the unit
+# housed in it, by the unit's APPLIANCE_TYPE.
+APPLIANCE_LABEL = 'APPLIANCE'
+HOUSED_APPLIANCE_LABELS = {
+    'WALL_OVEN': 'OVEN',
+    'UNDER_COUNTER': 'UNDER COUNTER',
+}
 
 # Stamped on a built accessory label: the text the build wrote and the
 # item label it came from, so an in-place edit can be told apart and
@@ -6582,6 +6589,10 @@ def accessory_label_text(item, opening_props=None, opening_height=0.0):
     always shown as is.
     """
     label = item.accessory_label
+    if label == APPLIANCE_LABEL and not item.get(LABEL_TYPED_KEY):
+        housed = _housed_appliance_label(opening_props)
+        if housed:
+            return housed
     if (label == REFRIGERATOR_LABEL and opening_height > 0.0
             and not item.get(LABEL_TYPED_KEY)
             and _is_refrigerator_opening(opening_props)):
@@ -6589,6 +6600,20 @@ def accessory_label_text(item, opening_props=None, opening_height=0.0):
             return BUILT_IN_REFRIGERATOR_LABEL
         return FREE_STANDING_REFRIGERATOR_LABEL
     return label
+
+
+def _housed_appliance_label(opening_props):
+    """The name of the appliance model housed in the opening (its
+    APPLIANCE_TYPE as words), or None."""
+    obj = getattr(opening_props, 'id_data', None)
+    if obj is None:
+        return None
+    for child in obj.children:
+        kind = child.get('APPLIANCE_TYPE') if child.get('IS_APPLIANCE')             else None
+        if kind:
+            kind = str(kind)
+            return HOUSED_APPLIANCE_LABELS.get(kind, kind.replace('_', ' '))
+    return None
 
 
 def _opening_accessory_items(opening_obj):

@@ -248,11 +248,10 @@ def _elevation(context, view, width, height):
 # ---- What a sheet's elevation adds to the print ------------------------------
 #
 # Drafting marks placed by rule from the parts themselves: each unit's
-# number in a tag sized to fit it, the lines that show which side a
-# door is hinged, and a label on each adjustable shelf.
+# number in a tag sized to fit it and the lines that show which side a
+# door is hinged.
 
 DOOR_HINGE = {'LEFT_DOOR': -1, 'RIGHT_DOOR': 1}
-SHELF_ROLES = ('SHELF', 'ADJUSTABLE_SHELF')
 TAG_SIZE, TAG_MIN_SIZE = 5.5, 4.0
 
 
@@ -294,7 +293,7 @@ def _elevation_marks(drawing, context, wall, k, ox, oy):
     def P(x, z):
         return (ox + x * k, oy + z * k)
 
-    hinge_lines, shelf_labels, tags = [], [], []
+    hinge_lines, tags = [], []
     # A side seen from behind or end-on shows no fronts to mark.
     for it in () if getattr(wall, 'plain', False) else wall_items(scene,
                                                                   wall):
@@ -302,8 +301,7 @@ def _elevation_marks(drawing, context, wall, k, ox, oy):
             continue
         for part in it.obj.children_recursive:
             role = part.get('hb_part_role')
-            if part.type != 'MESH' or part.hide_render or (
-                    role not in DOOR_HINGE and role not in SHELF_ROLES):
+            if part.type != 'MESH' or part.hide_render                     or role not in DOOR_HINGE:
                 continue
             ev = part.evaluated_get(deps)
             if ev.data is None or not len(ev.data.vertices):
@@ -311,21 +309,10 @@ def _elevation_marks(drawing, context, wall, k, ox, oy):
             pts = [Fi @ (ev.matrix_world @ Vector(c)) for c in ev.bound_box]
             x0, x1 = min(p.x for p in pts), max(p.x for p in pts)
             z0, z1 = min(p.z for p in pts), max(p.z for p in pts)
-            if role in DOOR_HINGE:
-                side = DOOR_HINGE[role]
-                hinge, free = (x0, x1) if side < 0 else (x1, x0)
-                mid = P(hinge, (z0 + z1) / 2.0)
-                hinge_lines += [(P(free, z0), mid), (mid, P(free, z1))]
-            else:
-                if z1 - z0 < 1.5 * 0.0254:
-                    boards = [z1]
-                else:
-                    zs = sorted({round((Fi @ (ev.matrix_world @ v.co)).z, 4)
-                                 for v in ev.data.vertices})
-                    boards = [b for a, b in zip(zs[::2], zs[1::2])
-                              if b - a < 1.5 * 0.0254]
-                for z in boards:
-                    shelf_labels.append(P((x0 + x1) / 2.0, z))
+            side = DOOR_HINGE[role]
+            hinge, free = (x0, x1) if side < 0 else (x1, x0)
+            mid = P(hinge, (z0 + z1) / 2.0)
+            hinge_lines += [(P(free, z0), mid), (mid, P(free, z1))]
         number = unit_number(it.obj)
         if number:
             # Low on what stands on the floor (in its kick), high on
@@ -340,8 +327,6 @@ def _elevation_marks(drawing, context, wall, k, ox, oy):
         drawing.dash(7.0, 2.0)
         drawing.lines(hinge_lines)
         drawing.dash()
-    for cx, cy in shelf_labels:
-        draft.text_centered(drawing, cx, cy + 2.0, 'ADJ', 5.0)
     for cx, cy, number, room in tags:
         number_tag(drawing, cx, cy, number, room)
 
