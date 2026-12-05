@@ -112,7 +112,7 @@ def _draw(context, C, span, products, walls, width, height, k=None,
                 out.lines(list(face[2]))
         out.stroke_color(em.PRINT_EDGE)
         front.sort(key=lambda f: -f[0])            # far first
-        em._fill_faces(out, front, em.PAPER)
+        em._fill_faces(out, front, em.PAPER, by_part=False)
     out.info = {'k': None, 'scale': None}
     return out
 

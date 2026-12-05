@@ -6457,6 +6457,8 @@ PRINT_EDGE = (0.0, 0.0, 0.0)
 # heavier than the breaks within its face (a panel's bevel, a profile).
 PRINT_EDGE_WIDTH = 0.7
 PRINT_DETAIL_WIDTH = 0.3
+# How finely an edge is tested for what covers it (paper points).
+PRINT_HIDE_STEP = 2.0
 
 
 class _Edges(list):
@@ -6630,7 +6632,7 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
     dg = context.evaluated_depsgraph_get()
     fill_of = _fill_reader()
     faces = []
-    for inst in dg.object_instances:
+    for part, inst in enumerate(dg.object_instances):
         owner = inst.parent if inst.is_instance else inst.object
         if owner is None or owner.original.name not in owners:
             continue
@@ -6716,7 +6718,8 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
                     (light if detail[e] else edges).append(seg)
             edges.heavy = len(edges)
             edges += light
-            faces.append((float(co[vs, 1].mean()), poly, edges, fill))
+            faces.append((float(co[vs, 1].mean()), poly, edges, fill,
+                          part))
     return faces
 
 
@@ -6897,17 +6900,129 @@ def _print_linework(page, context, extra, Fi, view, L, H):
     return True
 
 
-def _fill_faces(page, faces, default):
-    """Paint faces in order, each in its colour, edges inked over."""
+def _fill_faces(page, faces, default, by_part=True):
+    """Paint faces in order, each in its colour, edges inked over. A
+    part's edges wait for the last of its faces: a profile's strips are
+    thinner on paper than a line, and the next strip in, filled after,
+    would cover half its outline. An edge a face filled after its own
+    stands over (of the part or another) is left out. That holds for
+    faces square to the view (an elevation); a turned view's faces,
+    ordered by their middles, ink each as it is filled (by_part
+    False)."""
+    import numpy as np
+    if not by_part:
+        current = None
+        for face in faces:
+            colour = face_color(face, default)
+            if colour != current:
+                page.fill_color(colour)
+                current = colour
+            page.polygon(face[1], fill=True, stroke=False)
+            if face[2]:
+                _ink_edges(page, face[2])
+        return
+    last = {}
+    for i, face in enumerate(faces):
+        last[_face_part(face, i)] = i
+    tol = PRINT_EDGE_WIDTH
+    boxes = np.empty((len(faces), 4))
+    for i, face in enumerate(faces):
+        xs = [q[0] for q in face[1]]
+        ys = [q[1] for q in face[1]]
+        boxes[i] = (min(xs) + tol, min(ys) + tol,
+                    max(xs) - tol, max(ys) - tol)
+    waiting = {}
     current = None
-    for face in faces:
+    for i, face in enumerate(faces):
         colour = face_color(face, default)
         if colour != current:
             page.fill_color(colour)
             current = colour
         page.polygon(face[1], fill=True, stroke=False)
-        if face[2]:
-            _ink_edges(page, face[2])
+        part = _face_part(face, i)
+        if part not in last:
+            continue
+        waiting.setdefault(part, []).append(i)
+        if last[part] == i:
+            _ink_part(page, faces, waiting.pop(part), boxes, i, tol)
+
+
+def _face_part(face, i):
+    return face[4] if len(face) > 4 else ('face', i)
+
+
+def _ink_part(page, faces, idx, boxes, now, tol):
+    """Ink the edges of a part's faces (`idx`, painted far first, the
+    last at `now`), each but those standing well inside a face filled
+    after its own."""
+    import numpy as np
+    for i in idx:
+        edges = faces[i][2]
+        if not edges:
+            continue
+        if i == now:
+            _ink_edges(page, edges)
+            continue
+        win = boxes[i + 1:now + 1]
+        n = getattr(edges, 'heavy', len(edges))
+        kept, light = _Edges(), []
+        for e, (a, b) in enumerate(edges):
+            for run in _open_runs(faces, i, win, a, b, tol):
+                (kept if e < n else light).append(run)
+        kept.heavy = len(kept)
+        kept += light
+        if kept:
+            _ink_edges(page, kept)
+
+
+def _open_runs(faces, i, win, a, b, tol):
+    """The runs of edge a-b no face filled after face i stands over,
+    tested every PRINT_HIDE_STEP along it."""
+    import numpy as np
+    ax, ay, bx, by = a[0], a[1], b[0], b[1]
+    m = max(1, int(math.hypot(bx - ax, by - ay) / PRINT_HIDE_STEP))
+    t = (np.arange(m) + 0.5) / m
+    xs, ys = ax + (bx - ax) * t, ay + (by - ay) * t
+    near = ((win[None, :, 0] < xs[:, None]) & (xs[:, None] < win[None, :, 2])
+            & (win[None, :, 1] < ys[:, None])
+            & (ys[:, None] < win[None, :, 3]))
+    if not near.any():
+        return [(a, b)]
+    hid = [any(_inside_by(faces[i + 1 + j][1], xs[s], ys[s], tol)
+               for j in np.nonzero(near[s])[0]) for s in range(m)]
+    if not any(hid):
+        return [(a, b)]
+    deep = len(a) > 2
+
+    def at(u):
+        q = (ax + (bx - ax) * u, ay + (by - ay) * u)
+        return q + (a[2] + (b[2] - a[2]) * u,) if deep else q
+
+    runs, start = [], None
+    for s, h in enumerate(hid + [True]):
+        if not h and start is None:
+            start = s
+        elif h and start is not None:
+            runs.append((at(start / m), at(s / m)))
+            start = None
+    return runs
+
+
+def _inside_by(poly, x, y, tol):
+    """Whether (x, y) lies inside poly further than tol from its edges."""
+    inside = False
+    m = len(poly)
+    for k in range(m):
+        ax, ay = poly[k - 1][0], poly[k - 1][1]
+        bx, by = poly[k][0], poly[k][1]
+        if (ay > y) != (by > y) and                 x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+        dx, dy = bx - ax, by - ay
+        ll = dx * dx + dy * dy
+        t = 0.0 if ll < 1e-18 else             max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / ll))
+        if math.hypot(x - ax - t * dx, y - ay - t * dy) <= tol:
+            return False
+    return inside
 
 
 # Camera space (x right, y up, the camera looking down -z) to the print's
