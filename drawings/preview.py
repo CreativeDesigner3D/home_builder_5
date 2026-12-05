@@ -973,7 +973,9 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             # Reading: a step each tick of its own timer; Esc gives up.
             if event.type == 'ESC' and event.value == 'PRESS':
                 return self._close(context)
-            if event.type == 'TIMER' and event.timer == st.get('load_timer'):
+            # An event does not say which timer it is from: any tick
+            # (this reading's own, or the preview's slower one) steps it.
+            if event.type == 'TIMER':
                 if _load_step(context, st):
                     self._loaded()
                 area.tag_redraw()
