@@ -309,6 +309,37 @@ def _room_products(scene):
     return names, objs
 
 
+def _room_sides(scene, walls, centre):
+    """{wall name: (unit vector to its room side, length)}. A run of
+    wall is drawn one way round, so the room side is settled once per
+    run, by the walls that face the room's centre: a return in a jog
+    faces past the centre and would be turned the wrong way alone."""
+    chains, placed = [], set()
+    try:
+        from ..operators import walls as wall_ops
+        for chain in wall_ops.find_wall_chains(scene):
+            chain = [w for w in chain if w in walls and w.name not in placed]
+            placed |= {w.name for w in chain}
+            if chain:
+                chains.append(chain)
+    except Exception:
+        chains, placed = [], set()
+    chains += [[w] for w in walls if w.name not in placed]
+    sides = {}
+    for chain in chains:
+        vote, frames = 0.0, []
+        for wall in chain:
+            Fw, _Fi, length, _h = em._frame(wall)
+            inward = -Fw.col[1].xyz.normalized()
+            mid = Fw @ Vector((length / 2.0, 0.0, 0.0))
+            vote += inward.dot((centre - mid.to_3d()).normalized()) * length
+            frames.append((wall, inward, length))
+        sign = -1.0 if vote < 0.0 else 1.0      # run drawn the other way
+        for wall, inward, length in frames:
+            sides[wall.name] = (inward * sign, length)
+    return sides
+
+
 def resolve_room(context, view, width, height):
     scene = context.scene
     names, objs = _room_products(scene)
@@ -325,15 +356,12 @@ def resolve_room(context, view, width, height):
     centre = Vector(((box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0,
                      0.0))
 
+    sides = _room_sides(scene, walls, centre)
+
     def seen(wall, C):
         """How much of the wall's room side faces the camera."""
-        Fw, _Fi, length, _h = em._frame(wall)
-        inward = -Fw.col[1].xyz.normalized()
-        toward = C.col[2].xyz.normalized()
-        mid = Fw @ Vector((length / 2.0, 0.0, 0.0))
-        if inward.dot(centre - mid.to_3d()) < 0.0:
-            inward = -inward                # walls drawn the other way
-        return inward.dot(toward), length
+        inward, length = sides[wall.name]
+        return inward.dot(C.col[2].xyz.normalized()), length
 
     best = None
     for yaw in (YAW, -YAW, math.pi - YAW, math.pi + YAW):
