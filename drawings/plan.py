@@ -375,6 +375,53 @@ def _free_product(obj, on_walls):
                         for p in _ancestors(obj)))
 
 
+LEG_ROLES = ('FRONT_LEFT_LEG', 'FRONT_RIGHT_LEG', 'BACK_LEFT_LEG',
+             'BACK_RIGHT_LEG', 'LEG')
+
+
+def _island_breaks(group, G, box, deps):
+    """(xs, ys): where the island's pieces start and end along its
+    length and across its depth, in its frame G, ends included: each
+    cabinet (with the back it carries), each support frame and its legs.
+    Breaks closer than an inch to one already kept are dropped."""
+    from . import island
+    x0, x1, y0, y1 = box
+    Gi = G.inverted_safe()
+    xs, ys = [x0, x1], [y0, y1]
+
+    def extent(obj, corners):
+        pts = [Gi @ (obj.matrix_world @ Vector(c)) for c in corners]
+        return (min(p.x for p in pts), max(p.x for p in pts),
+                min(p.y for p in pts), max(p.y for p in pts))
+
+    for product in island._products(group):
+        a, b, c, d = extent(product, island._corners(product))
+        legs = []
+        for part in product.children_recursive:
+            if part.type != 'MESH' or part.hide_render:
+                continue
+            pa, pb, pc, pd = extent(part, part.bound_box)
+            if part.get('hb_part_role') in LEG_ROLES:
+                legs.append((pa, pb, pc, pd))
+            elif pd > d and pd - d < draft.INCH:
+                d = pd              # a finished back on the cabinet
+        xs += [a, b]
+        ys += [c, d]
+        for la, lb, lc, ld in legs:
+            xs += [la, lb]
+            ys += [lc, ld]
+
+    def kept(values, lo, hi):
+        out = []
+        for v in sorted(min(max(v, lo), hi) for v in values):
+            if not out or v - out[-1] >= draft.INCH:
+                out.append(v)
+        if hi - out[-1] < draft.INCH:
+            out[-1] = hi
+        return out
+    return kept(xs, x0, x1), kept(ys, y0, y1)
+
+
 def _room_parts(context):
     """The room from above, in metres: walls, product footprints, door
     swings, countertops, and where each wall's elevation looks from."""
@@ -548,7 +595,10 @@ def _room_parts(context):
                     'text': None if appliance or _number(obj)
                     else _housed(obj),
                     'at': (cx, cy), 'angle': math.atan2(ax.y, ax.x)})
-    # Each island's overall size, along its front and down its end.
+    # Each island's overall size, its length along the back and its
+    # depth down one end, each with the pieces that make it up (the
+    # cabinets, a support frame's legs and the open bay between) where
+    # there is more than one.
     from . import island
     for group in island.islands(scene):
         found = island._box(group)
@@ -559,10 +609,23 @@ def _room_parts(context):
         def I(x, y, G=G):
             p = G @ Vector((x, y, 0.0))
             return (p.x, p.y)
-        out['islands'].append(((I(x0, y0), I(x1, y0), I(x0, y0 - 1.0),
-                                x1 - x0),
-                               (I(x0, y0), I(x0, y1), I(x0 - 1.0, y0),
-                                y1 - y0)))
+        xs, ys = _island_breaks(group, G, (x0, x1, y0, y1), deps)
+        row = 0
+        if len(xs) > 2:
+            for a, b in zip(xs, xs[1:]):
+                out['islands'].append((I(a, y1), I(b, y1), I(a, y1 + 1.0),
+                                       b - a, row))
+            row += 1
+        out['islands'].append((I(x0, y1), I(x1, y1), I(x0, y1 + 1.0),
+                               x1 - x0, row))
+        row = 0
+        if len(ys) > 2:
+            for a, b in zip(ys, ys[1:]):
+                out['islands'].append((I(x0, a), I(x0, b), I(x0 - 1.0, a),
+                                       b - a, row))
+            row += 1
+        out['islands'].append((I(x0, y0), I(x0, y1), I(x0 - 1.0, y0),
+                               y1 - y0, row))
         # How far the island stands from each run of base cabinets it
         # faces: the aisle, from the cabinets' fronts.
         corners = [I(x0, y0), I(x1, y0), I(x1, y1), I(x0, y1)]
@@ -790,9 +853,8 @@ def resolve_room(context, view, width, height):
                           f"{text} {tag}" if tag else text)
     for a, b, outward, length, row in parts['depths']:
         dim(a, b, outward, length, 12.0 + 16.0 * row)
-    for along, down in parts['islands']:
-        dim(*along, 18.0)
-        dim(*down, 18.0)
+    for a, b, outward, length, row in parts['islands']:
+        dim(a, b, outward, length, 14.0 + 16.0 * row)
     # The aisles: drawn where they are measured, between the faces.
     for a, b, length in parts['aisles']:
         draft.dim_aligned(out, P(a), P(b), (0.0, 0.0),
