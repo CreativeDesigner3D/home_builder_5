@@ -4,7 +4,7 @@ beams and posts, and room trim.
 
 None of these but room trim keeps its settings in a property group -- a
 wall's size is geometry-node inputs, a door's style is a dict of
-options, a soffit is its own scale, a beam is custom properties -- so
+options, a soffit or a beam is custom properties -- so
 each field goes through a prop_proxy schema whose write does what the
 item's own dialog does after a change: a wall keeps the walls teeing
 into it on its face and re-mitres its corners, a door or window
@@ -251,15 +251,23 @@ def _opt_is(key, *values):
 
 # ---- Soffits, countertops, backsplashes -----------------------------------------
 
-def _scale(axis):
+def _soffit(key, kind='FLOAT'):
+    """A soffit setting; writing it rebuilds the soffit."""
     from . import prop_proxy
+    from .. import hb_soffit
 
     def get(obj):
-        return float(obj.scale[axis])
+        return hb_soffit.get(obj, key)
 
     def set(obj, value):
-        obj.scale[axis] = max(float(value), 0.0254)
-    return prop_proxy.computed(get, set, unit='LENGTH', precision=4, hard_min=0.0254)
+        hb_soffit.set_value(obj, key, value)
+    if kind == 'ENUM':
+        return prop_proxy.computed(get, set, type='ENUM', items=hb_soffit.END_TYPES)
+    return prop_proxy.computed(get, set, unit='LENGTH', precision=4, hard_min=0.0)
+
+
+def _soffit_angled(side):
+    return lambda owner: getattr(owner, side + '_end') == 'ANGLED'
 
 
 def _countertop_key(key, minimum=None):
@@ -492,8 +500,14 @@ def _register_schemas():
         'shutter_style': _opt('shutter_style', 'ENUM', items=_op_items(WINDOW_OP, 'shutter_style')),
     })
     P.register(SOFFIT_SCHEMA, {
-        'height': _scale(2),
-        'depth': _scale(1),
+        'height': _soffit('soffit_height'),
+        'depth': _soffit('soffit_depth'),
+        'start': _soffit('soffit_start'),
+        'length': _soffit('soffit_length'),
+        'left_end': _soffit('soffit_left_end', 'ENUM'),
+        'right_end': _soffit('soffit_right_end', 'ENUM'),
+        'left_corner': _soffit('soffit_left_corner'),
+        'right_corner': _soffit('soffit_right_corner'),
     })
     P.register(COUNTERTOP_SCHEMA, {
         'thickness': _countertop_key('ct_thickness', minimum=0.003),
@@ -602,6 +616,12 @@ WINDOW_FIELDS = (
 SOFFIT_FIELDS = (
     ('distance', 'height', "Height"),
     ('distance', 'depth', "Depth"),
+    ('distance', 'start', "Start"),
+    ('distance', 'length', "Length (0 = to Wall End)"),
+    ('choices', 'left_end', "Left End", {'cols': 3}),
+    ('distance', 'left_corner', "Left Corner Size", {'when': _soffit_angled('left')}),
+    ('choices', 'right_end', "Right End", {'cols': 3}),
+    ('distance', 'right_corner', "Right Corner Size", {'when': _soffit_angled('right')}),
 )
 
 COUNTERTOP_FIELDS = (

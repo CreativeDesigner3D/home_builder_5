@@ -6303,23 +6303,73 @@ class home_builder_walls_OT_apply_wall_material(bpy.types.Operator):
 
 
 
+def _soffit_props():
+    """Settings the Add Soffit and Soffit Prompts dialogs share."""
+    from .. import hb_soffit
+    length = dict(unit='LENGTH', precision=4)
+    return {
+        'height': bpy.props.FloatProperty(
+            name="Height", description="Soffit height (drop below the ceiling)",
+            default=units.inch(12), min=units.inch(1), max=units.inch(48), **length),
+        'depth': bpy.props.FloatProperty(
+            name="Depth", description="Soffit depth from the wall face",
+            default=units.inch(13), min=units.inch(1), max=units.inch(60), **length),
+        'start': bpy.props.FloatProperty(
+            name="Start", description="Distance from the wall's start (left end) to the soffit",
+            default=0.0, min=0.0, **length),
+        'length': bpy.props.FloatProperty(
+            name="Length", description="Soffit length. 0 runs it to the wall's end and follows the wall length",
+            default=0.0, min=0.0, **length),
+        'left_end': bpy.props.EnumProperty(
+            name="Left End", items=[(i, n, "") for i, n in hb_soffit.END_TYPES],
+            description="Left end: Square, Mitered to meet the next wall's soffit, "
+                        "or Angled (45 degree corner front)"),
+        'right_end': bpy.props.EnumProperty(
+            name="Right End", items=[(i, n, "") for i, n in hb_soffit.END_TYPES],
+            description="Right end: Square, Mitered to meet the next wall's soffit, "
+                        "or Angled (45 degree corner front)"),
+        'left_corner': bpy.props.FloatProperty(
+            name="Left Corner Size", description="Angled end: where the angled front starts, measured from the corner",
+            default=units.inch(24), min=units.inch(1), **length),
+        'right_corner': bpy.props.FloatProperty(
+            name="Right Corner Size", description="Angled end: where the angled front starts, measured from the corner",
+            default=units.inch(24), min=units.inch(1), **length),
+    }
+
+
+_SOFFIT_KEYS = ('height', 'depth', 'start', 'length', 'left_end', 'right_end',
+                'left_corner', 'right_corner')
+
+
+def _draw_soffit_props(op, layout):
+    col = layout.column(align=True)
+    col.use_property_split = True
+    col.use_property_decorate = False
+    col.prop(op, "height")
+    col.prop(op, "depth")
+    col.separator()
+    col.prop(op, "start")
+    col.prop(op, "length", text="Length (0 = to Wall End)")
+    col.separator()
+    col.prop(op, "left_end")
+    if op.left_end == 'ANGLED':
+        col.prop(op, "left_corner")
+    col.prop(op, "right_end")
+    if op.right_end == 'ANGLED':
+        col.prop(op, "right_corner")
+
+
+def _soffit_settings(op):
+    return {'soffit_' + k: getattr(op, k) for k in _SOFFIT_KEYS}
+
+
 class home_builder_walls_OT_add_soffit(bpy.types.Operator):
     """Add a soffit to the selected walls"""
     bl_idname = "home_builder_walls.add_soffit"
     bl_label = "Add Soffit"
     bl_description = "Add a soffit to the selected wall(s)"
     bl_options = {'UNDO'}
-
-    height: bpy.props.FloatProperty(
-        name="Height",
-        description="Soffit height (drop below the ceiling)",
-        default=units.inch(12), min=units.inch(1), max=units.inch(48),
-        unit='LENGTH', precision=4)  # type: ignore
-    depth: bpy.props.FloatProperty(
-        name="Depth",
-        description="Soffit depth from the wall face",
-        default=units.inch(13), min=units.inch(1), max=units.inch(60),
-        unit='LENGTH', precision=4)  # type: ignore
+    __annotations__ = _soffit_props()
 
     @classmethod
     def poll(cls, context):
@@ -6333,12 +6383,7 @@ class home_builder_walls_OT_add_soffit(bpy.types.Operator):
         return context.window_manager.invoke_props_dialog(self)
 
     def draw(self, context):
-        layout = self.layout
-        col = layout.column(align=True)
-        col.use_property_split = True
-        col.use_property_decorate = False
-        col.prop(self, "height")
-        col.prop(self, "depth")
+        _draw_soffit_props(self, self.layout)
 
     def collect_selected_walls(self, context):
         walls = []
@@ -6353,44 +6398,11 @@ class home_builder_walls_OT_add_soffit(bpy.types.Operator):
         return walls
 
     def create_soffit(self, context, wall_obj):
-        mesh = bpy.data.meshes.new("Soffit")
-        bm = bmesh.new()
-        bmesh.ops.create_cube(bm, size=1.0)
-        # Shift the unit cube so object scale maps directly to the
-        # soffit dims in wall-local space: X 0..1 (scale = length along
-        # the wall), Y -1..0 (scale = depth into the room; the room is
-        # on the wall's -Y side), Z -1..0 (scale = height hanging below
-        # the origin, which a driver pins to the wall's top).
-        for v in bm.verts:
-            v.co.x += 0.5
-            v.co.y -= 0.5
-            v.co.z -= 0.5
-        bm.to_mesh(mesh)
-        bm.free()
-
-        obj = bpy.data.objects.new("Soffit", mesh)
-        obj['IS_SOFFIT_BP'] = True
-        obj['MENU_ID'] = 'HOME_BUILDER_MT_soffit_commands'
-        obj.parent = wall_obj
-        obj.location = (0.0, 0.0, 0.0)
-        obj.scale = (1.0, self.depth, self.height)
-        obj.color = wall_obj.color
-        context.scene.collection.objects.link(obj)
-
-        # Follow the wall parametrically: span its full length and hang
-        # from its top, so wall Length / Height edits carry the soffit.
-        wall = hb_types.GeoNodeWall(wall_obj)
-        driver = obj.driver_add('scale', 0)
-        hb_utils.add_driver_variables(
-            driver, [wall.var_input('Length', 'length')])
-        driver.driver.expression = 'length'
-        driver = obj.driver_add('location', 2)
-        hb_utils.add_driver_variables(
-            driver, [wall.var_input('Height', 'height')])
-        driver.driver.expression = 'height'
-        return obj
+        from .. import hb_soffit
+        return hb_soffit.create(context, wall_obj, _soffit_settings(self))
 
     def execute(self, context):
+        from .. import hb_soffit
         walls = self.collect_selected_walls(context)
         if not walls:
             self.report({'WARNING'}, "No walls selected")
@@ -6398,14 +6410,20 @@ class home_builder_walls_OT_add_soffit(bpy.types.Operator):
         added = 0
         skipped = 0
         for wall_obj in walls:
-            if any(c.get('IS_SOFFIT_BP') for c in wall_obj.children):
+            # A second soffit over the same stretch of wall is a double
+            # click, not a design; soffits over other stretches are fine.
+            same = any(hb_soffit.is_soffit(c)
+                       and abs(hb_soffit.get(c, 'soffit_start') - self.start) < 1e-4
+                       and abs(hb_soffit.get(c, 'soffit_length') - self.length) < 1e-4
+                       for c in wall_obj.children)
+            if same:
                 skipped += 1
                 continue
             self.create_soffit(context, wall_obj)
             added += 1
         msg = f"Added {added} soffit{'s' if added != 1 else ''}"
         if skipped:
-            msg += f" ({skipped} wall{'s' if skipped != 1 else ''} already had one)"
+            msg += f" ({skipped} wall{'s' if skipped != 1 else ''} already had one there)"
         self.report({'INFO'}, msg)
         return {'FINISHED'}
 
@@ -6414,19 +6432,9 @@ class home_builder_walls_OT_soffit_prompts(bpy.types.Operator):
     """Edit the selected soffit's dimensions"""
     bl_idname = "home_builder_walls.soffit_prompts"
     bl_label = "Soffit Prompts"
-    bl_description = "Edit the soffit's height and depth"
+    bl_description = "Edit the soffit's size, start, length and end cuts"
     bl_options = {'UNDO'}
-
-    height: bpy.props.FloatProperty(
-        name="Height",
-        description="Soffit height (drop below the ceiling)",
-        default=units.inch(12), min=units.inch(1), max=units.inch(48),
-        unit='LENGTH', precision=4)  # type: ignore
-    depth: bpy.props.FloatProperty(
-        name="Depth",
-        description="Soffit depth from the wall face",
-        default=units.inch(13), min=units.inch(1), max=units.inch(60),
-        unit='LENGTH', precision=4)  # type: ignore
+    __annotations__ = _soffit_props()
 
     @classmethod
     def poll(cls, context):
@@ -6434,24 +6442,21 @@ class home_builder_walls_OT_soffit_prompts(bpy.types.Operator):
         return bool(obj and obj.get('IS_SOFFIT_BP'))
 
     def invoke(self, context, event):
+        from .. import hb_soffit
         obj = context.active_object
-        # Dims live in the object scale (X is driven by the wall length).
-        self.depth = obj.scale.y
-        self.height = obj.scale.z
+        for k in _SOFFIT_KEYS:
+            setattr(self, k, hb_soffit.get(obj, 'soffit_' + k))
         return context.window_manager.invoke_props_dialog(self)
 
     def draw(self, context):
-        layout = self.layout
-        col = layout.column(align=True)
-        col.use_property_split = True
-        col.use_property_decorate = False
-        col.prop(self, "height")
-        col.prop(self, "depth")
+        _draw_soffit_props(self, self.layout)
 
     def execute(self, context):
+        from .. import hb_soffit
         obj = context.active_object
-        obj.scale.y = self.depth
-        obj.scale.z = self.height
+        for key, value in _soffit_settings(self).items():
+            obj[key] = value
+        hb_soffit.rebuild(obj)
         return {'FINISHED'}
 
 
