@@ -354,7 +354,7 @@ def _details(context, view, _width, height):
         if not cards:
             return None
         limit = height if height > 1.0 else 1e9
-        flow, total = em._cards_flow(cards, 0.0, limit, s)
+        flow, total = em._cards_flow(cards, limit, s)
         tall = max(y + h for _c, _x, y, _k, _w, h in flow)
         drawing = Drawing(total, tall)
         for card, cx, cy, k, w, h in flow:
