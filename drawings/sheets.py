@@ -660,8 +660,9 @@ def set_view_dims(scene, view, dims):
              for k in ('a', 'b', 'at')} | {'axis': d['axis']} for d in dims]
     else:
         data['dims'].pop(key, None)
+    # Drawn over the placed views when the sheet is laid out: the views
+    # themselves stay as they are, so only the sheets are laid out again.
     store_edits(scene, data)
-    views.touch(scene)
 
 
 def dim_axis(a, b, at):

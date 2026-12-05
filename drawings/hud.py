@@ -872,8 +872,10 @@ def draw(st, area, scene):
     elif st.get('pick') == 'DIM':
         pending = st.get('dim_draft')
         count = len(pending['pts']) if pending else 0
-        banner = ("Click where the dimension line goes  (beside: height, "
-                  "above or below: width)" if count == 2
+        banner = ("Click the next point to carry the chain on   "
+                  "Esc: start a new one" if pending and pending.get('chain')
+                  else "Click where the dimension line goes  (beside: "
+                  "height, above or below: width)" if count == 2
                   else "Click the %s point to measure  (it holds to line "
                        "ends)   Esc: done" % ("second" if count else "first"))
     elif st.get('pick') == 'CROP':
@@ -942,13 +944,20 @@ def _draw_dim_draft(shader, st, scene, s):
     if len(pts) < 2 and snapped:
         draw_round_rect_outline(shader, cx - h - 1, cy - h - 1, 2 * h + 2,
                                 2 * h + 2, 1, SELECTED)
-    if len(pts) == 1:
+    chain = pending.get('chain') if pending else None
+    if chain is not None and len(pts) == 1:
+        # A chain carried on: the next dimension, from the last point
+        # to the cursor, on the chain's line.
+        pts = [pts[0], cursor]
+        cursor = chain[0]
+        cx, cy = to_px(cursor)
+    elif len(pts) == 1:
         draw_lines(shader, [to_px(pts[0]), (cx, cy)], HOVERED)
         return
     if len(pts) != 2:
         return
     a, b = pts
-    axis = sheets.dim_axis(a, b, cursor)
+    axis = chain[1] if chain is not None else sheets.dim_axis(a, b, cursor)
     (ax, ay), (bx, by) = to_px(a), to_px(b)
     if axis == 'V':
         segs = [(ax, ay), (cx, ay), (bx, by), (cx, by), (cx, ay), (cx, by)]

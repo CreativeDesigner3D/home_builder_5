@@ -527,15 +527,17 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                         best, near = q, d
         return (best, True) if best else (pt, False)
 
-    def _place_dim(self, context, pending, at):
-        """The third click: where the new dimension's line runs."""
+    def _place_dim(self, context, pending, at, axis=None):
+        """The third click: where the new dimension's line runs (or a
+        chain's next point, `axis` then the chain's). Returns
+        (b, at, axis) once one is added, for the chain to carry on."""
         st = _st
         a, b = pending['pts']
         o, k = pending['origin'], pending['k']
-        axis = sheets.dim_axis(a, b, at)
+        axis = axis or sheets.dim_axis(a, b, at)
         if sheets.dim_value(a, b, axis) < 0.5:
             st['note'] = "nothing to measure that way"
-            return
+            return None
         scene = page_scene(st, context)
         dims = sheets.view_dims(scene, pending['view'])
         dims.append({'a': [(a[0] - o[0]) / k, (a[1] - o[1]) / k],
@@ -544,6 +546,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                      'axis': axis})
         sheets.set_view_dims(scene, pending['view'], dims)
         self._edited(context, "dimension added")
+        return b, at, axis
 
     def _finish_crop(self, context, drag, b):
         st = _st
@@ -1193,12 +1196,26 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                         'view': {'kind': item['kind'], 'wall': item['wall'],
                                  'key': item['key']},
                         'origin': item['origin'], 'k': item['k'], 'pts': []}
-                if len(pending['pts']) < 2:
+                chain = pending.get('chain')
+                if chain is not None:
+                    # Carrying a chain on: the next point is the next
+                    # dimension, on the same line.
+                    pending['pts'].append(self._snap(event, region)[0])
+                    done = self._place_dim(context, pending, chain[0],
+                                           chain[1])
+                    pending['pts'] = [pending['pts'][-1] if done
+                                      else pending['pts'][0]]
+                elif len(pending['pts']) < 2:
                     pending['pts'].append(self._snap(event, region)[0])
                 else:
                     st['dim_draft'] = None
-                    self._place_dim(context, pending,
-                                    self._sheet_point(event, region))
+                    done = self._place_dim(context, pending,
+                                           self._sheet_point(event, region))
+                    if done is not None:
+                        # The next click carries it on from its end.
+                        b, at, axis = done
+                        st['dim_draft'] = dict(pending, pts=[b],
+                                               chain=(at, axis))
                 area.tag_redraw()
                 return {'RUNNING_MODAL'}
             if st.get('pick') == 'NOTE' and st.get('rect'):
