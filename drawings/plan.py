@@ -726,8 +726,8 @@ def _opening(it, W, thickness, deps):
 
 def _from_above(context, scene, k, box):
     """The room's products seen straight down at k points to the metre
-    over box (x0, x1, y0, y1, world metres), countertops and model text
-    left off; None
+    over box (x0, x1, y0, y1, world metres), countertops, mouldings and
+    model text left off; None
     when there is nothing to see."""
     from . import iso
     names, objs = set(), []
@@ -746,14 +746,17 @@ def _from_above(context, scene, k, box):
             if o.get('IS_COUNTERTOP') or o.get('IS_2D_ANNOTATION')}
     names = {n for n in names if n not in tops and not any(
         a.name in tops for a in _ancestors(bpy.data.objects[n]))}
+    names -= em._molding_names(scene)   # crown, base, light rail: not plan
     if not names:
         return None
     x0, x1, y0, y1 = box
     z = max((o.matrix_world @ Vector(c)).z for o in objs
             for c in o.bound_box) + 1.0
     C = Matrix.Translation((x0, y0, z))     # looks down -Z, +Y up
+    # Line work, never a picture: the preview paints pictures over the
+    # line work, and the walls and dimensions go over this.
     drawing = iso.draw_view(context, C, (0.0, x1 - x0, 0.0, y1 - y0),
-                            names, k=k)
+                            names, k=k, picture=False)
     return drawing if drawing.calls else None
 
 
@@ -795,8 +798,8 @@ def resolve_room(context, view, width, height):
         out.lines([(pp[i], pp[(i + 1) % len(pp)]) for i in range(len(pp))])
 
     # The cabinets as they are from above, every part's edges, with the
-    # tops left off so what is inside them shows; set first, since the
-    # picture it may come as is opaque. Boxes only if that finds nothing.
+    # tops left off so what is inside them shows; set first, under the
+    # walls and dimensions. Boxes only if that finds nothing.
     above = view.get('top_view', True) and _from_above(
         context, scene, k, (x0, x1, y0, y1))
     if above:
