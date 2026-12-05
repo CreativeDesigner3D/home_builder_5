@@ -379,6 +379,40 @@ LEG_ROLES = ('FRONT_LEFT_LEG', 'FRONT_RIGHT_LEG', 'BACK_LEFT_LEG',
              'BACK_RIGHT_LEG', 'LEG')
 
 
+RAIL_ROLES = ('BACK_RAIL', 'FRONT_RAIL')
+
+
+def _frame_reveals(group, G):
+    """[(x0, x1, y, reveal, y0, y1)] for each support frame in the
+    island whose longest rail stops short of the frame's ends by under
+    an inch: the rail's run along the island's length at the middle of
+    the frame's depth, the reveal at its ends, the frame's depth."""
+    from . import island
+    Gi = G.inverted_safe()
+    out = []
+    for product in island._products(group):
+        if not em._is_support_frame(product):
+            continue
+        pts = [Gi @ (product.matrix_world @ Vector(c))
+               for c in island._corners(product)]
+        fx0, fx1 = min(p.x for p in pts), max(p.x for p in pts)
+        fy0, fy1 = min(p.y for p in pts), max(p.y for p in pts)
+        rails = []
+        for part in product.children_recursive:
+            if (part.type == 'MESH' and not part.hide_render
+                    and part.get('hb_part_role') in RAIL_ROLES):
+                q = [Gi @ (part.matrix_world @ Vector(c))
+                     for c in part.bound_box]
+                rails.append((min(p.x for p in q), max(p.x for p in q)))
+        if not rails:
+            continue
+        ra, rb = max(rails, key=lambda r: r[1] - r[0])
+        reveal = min(ra - fx0, fx1 - rb)
+        if draft.INCH / 32 < reveal < draft.INCH:
+            out.append((ra, rb, (fy0 + fy1) / 2.0, reveal, fy0, fy1))
+    return out
+
+
 def _island_breaks(group, G, box, deps):
     """(xs, ys): where the island's pieces start and end along its
     length and across its depth, in its frame G, ends included: each
@@ -429,7 +463,8 @@ def _room_parts(context):
     deps = context.evaluated_depsgraph_get()
     out = {'walls': [], 'boxes': [], 'swings': [], 'tops': [], 'dims': [],
            'markers': {}, 'openings': [], 'names': [], 'islands': [],
-           'depths': [], 'angles': [], 'aisles': [], 'notes': []}
+           'depths': [], 'angles': [], 'aisles': [], 'notes': [],
+           'spans': []}
     info = []
 
     def world_hull(obj):
@@ -610,6 +645,14 @@ def _room_parts(context):
             p = G @ Vector((x, y, 0.0))
             return (p.x, p.y)
         xs, ys = _island_breaks(group, G, (x0, x1, y0, y1), deps)
+        # A support frame's rails held in from its ends: the rail's own
+        # length across the open bay, and the reveal noted at the end.
+        for ra, rb, ry, reveal, fy0, fy1 in _frame_reveals(group, G):
+            out['spans'].append((I(ra, ry), I(rb, ry), rb - ra))
+            out['notes'].append((I(x1, (fy0 + fy1) / 2.0),
+                                 (G.col[0][0], G.col[0][1]),
+                                 em.format_length(scene, reveal)
+                                 + " REVEAL TYP."))
         row = 0
         if len(xs) > 2:
             for a, b in zip(xs, xs[1:]):
@@ -855,7 +898,7 @@ def resolve_room(context, view, width, height):
     for a, b, outward, length, row in parts['islands']:
         dim(a, b, outward, length, 14.0 + 16.0 * row)
     # The aisles: drawn where they are measured, between the faces.
-    for a, b, length in parts['aisles']:
+    for a, b, length in parts['aisles'] + parts['spans']:
         draft.dim_aligned(out, P(a), P(b), (0.0, 0.0),
                           em.format_length(scene, length))
     for corner, into, text in parts['angles']:
