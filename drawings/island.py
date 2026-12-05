@@ -47,8 +47,11 @@ class Side:
         # (an end, the back of a one-sided island) is drawn plain: its
         # outline, not the insides of cabinets seen from behind.
         toward = frame.to_3x3() @ Vector((0.0, -1.0, 0.0))
+        # A support frame has no front: the side it stands at shows
+        # the cabinet's back, plain.
         self.facing = {p.name for p in _products(group)
-                       if (p.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0)))
+                       if not em._is_support_frame(p)
+                       and (p.matrix_world.to_3x3() @ Vector((0.0, -1.0, 0.0)))
                        .normalized().dot(toward) > 0.7}
         self.plain = not self.facing
 

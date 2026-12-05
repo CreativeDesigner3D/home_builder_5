@@ -1703,7 +1703,7 @@ def constrain_snap(op, context):
 
 class _Item:
     __slots__ = ('obj', 'name', 'x0', 'x1', 'z0', 'z1', 'kind', 'tall',
-                 'movable', 'width_edit', 'preview', 'shelf')
+                 'movable', 'width_edit', 'preview', 'shelf', 'legs')
 
 
 def _is_floating_shelf(obj):
@@ -1718,6 +1718,24 @@ def _is_support_frame(obj):
     return obj.get('PART_TYPE') == 'SUPPORT_FRAME' and bool(
         obj.get('IS_FACE_FRAME_PRODUCT_CAGE')
         or obj.get('IS_FRAMELESS_PRODUCT_CAGE'))
+
+
+def _support_legs(obj):
+    """A support frame's legs that are built (a leg switched off keeps
+    its part, hidden)."""
+    return [c for c in obj.children if c.type == 'MESH' and not c.hide_render
+            and str(c.get('hb_part_role') or '').endswith('_LEG')]
+
+
+def _support_rail_band(obj, Fi):
+    """(z0, z1) the built rails of a support frame span, or None."""
+    zs = [(Fi @ (c.matrix_world @ Vector(v))).z
+          for c in obj.children if c.type == 'MESH' and not c.hide_render
+          and str(c.get('hb_part_role') or '').endswith('_RAIL')
+          for v in c.bound_box]
+    if not zs or max(zs) - min(zs) <= MERGE:
+        return None
+    return min(zs), max(zs)
 
 
 def _is_product(obj):
@@ -1784,6 +1802,12 @@ def _make_item(obj, Fi, wall, preview=False):
         mw = obj.matrix_world
         box = _corner_footprint(obj) or [Vector(c) for c in obj.bound_box]
         pts = [Fi @ (mw @ c) for c in box]
+        # A support frame's cage is its rails: it stands on its legs.
+        legs = [[Fi @ (leg.matrix_world @ Vector(c)) for c in leg.bound_box]
+                for leg in (_support_legs(obj) if _is_support_frame(obj)
+                            else ())]
+        for leg in legs:
+            pts += leg
     except Exception:
         return None
     xs = [p.x for p in pts]
@@ -1792,6 +1816,8 @@ def _make_item(obj, Fi, wall, preview=False):
         return None
     it = _Item()
     it.obj, it.name = obj, obj.name
+    it.legs = _merge([(min(p.x for p in leg), max(p.x for p in leg))
+                      for leg in legs])
     it.x0, it.x1, it.z0, it.z1 = min(xs), max(xs), min(zs), max(zs)
     it.preview = preview
     it.shelf = _is_floating_shelf(obj)
@@ -1813,6 +1839,29 @@ def _make_item(obj, Fi, wall, preview=False):
     it.movable = (not preview) and obj.parent == wall and square
     it.width_edit = it.movable and _width_editor(obj)
     return it
+
+
+SLIVER = units.inch(1.0)
+
+
+def _close_slivers(pts, items):
+    """Seen end on, a sliver of air between two products (a cabinet
+    standing off its support frame) reads as part of the bigger one."""
+    out = list(pts)
+    for a, b in list(zip(pts, pts[1:])):
+        if b - a >= SLIVER or any(it.x0 < b - MERGE and it.x1 > a + MERGE
+                                  for it in items):
+            continue
+        left = [it for it in items if abs(it.x1 - a) <= MERGE]
+        right = [it for it in items if abs(it.x0 - b) <= MERGE]
+        if not left or not right:
+            continue
+        size = max(it.x1 - it.x0 for it in right) - max(
+            it.x1 - it.x0 for it in left)
+        drop = b if size > 0.0 else a
+        if drop in out and drop not in (pts[0], pts[-1]):
+            out.remove(drop)
+    return out
 
 
 def _drop_contents(items):
@@ -3086,8 +3135,14 @@ def _face_frame_layout(items, Fi):
                            or [fz1])
                 mine = [b for b in verticals if b[3] >= edge - BAND_REACH]
             else:
-                edge = max([b[3] for b in rails if b[2] <= fz0 + MERGE]
-                           or [fz0])
+                low = [b for b in rails if b[2] <= fz0 + MERGE]
+                if not low and rails:
+                    # End stiles run to the floor past a raised bottom
+                    # rail: that rail is still the frame's bottom band.
+                    first = min(rails, key=lambda b: b[2])
+                    if first[2] - fz0 < KICK_MAX:
+                        low = [first]
+                edge = max([b[3] for b in low] or [fz0])
                 mine = [b for b in verticals if b[2] <= edge + BAND_REACH]
             band = _merge([(b[0], b[1]) for b in mine]) or stiles
             xs = _chain([v for a, b in band for v in (a, b)], fx0, fx1)
@@ -3363,6 +3418,7 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
     F, _Fi, length, height = fr
     s = _s()
     items = _items(scene, wall, extra, preview)
+    plain = getattr(wall, 'plain', False)
     if face_frame is None:
         face_frame = show_option(scene, 'FACE_FRAME')
 
@@ -3461,7 +3517,8 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
     floor_y = sy(0.0)
     # Measured always (a stepped upper's sections show either way); the
     # frame's own chains only with Face Frame on.
-    ff_all = _face_frame_layout(items, fr[1])
+    # A cabinet seen end on has no stiles and openings to measure.
+    ff_all = _face_frame_layout([] if plain else items, fr[1])
     ff = ff_all if face_frame else None
 
     def add_ff_widths(segs, pos, from_y, side):
@@ -3511,8 +3568,13 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
     products = [it for it in items if it.kind != 'OPENING']
     oa = ((min(it.x0 for it in products), max(it.x1 for it in products))
           if products else None)
-    pts = (_chain([v for it in lower for v in (it.x0, it.x1)], 0.0, length)
+    # A support frame's legs break the run: leg, opening, leg.
+    pts = (_chain([v for it in lower for v in (it.x0, it.x1)]
+                  + [v for it in lower for a, b in getattr(it, 'legs', ())
+                     for v in (a, b)], 0.0, length)
            if lower else [])
+    if plain:
+        pts = _close_slivers(pts, lower)
     # One product as wide as the overall is said once: as OA (still
     # typed into for the product's width) when it is the whole chain,
     # else in the chain between its gaps, with no OA under it.
@@ -3919,6 +3981,20 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
                          'item': st[0], 'w0': a, 'horiz': True,
                          'outward': True,
                          'key': ('SHELF', st[0].name, round(a, 4))})
+
+    # A support frame's rails: their depth said once, just inside its
+    # first leg, named for what it is.
+    for it in items:
+        legs = getattr(it, 'legs', ())
+        band = _support_rail_band(it.obj, fr[1]) if legs else None
+        if band is None or it.preview:
+            continue
+        z0, z1 = band
+        dims.append({'axis': 'V', 'a': sy(z0), 'b': sy(z1),
+                     'pos': sx(legs[0][1]) + FF_INSET_PX * s, 'side': 1,
+                     'value': z1 - z0, 'target': None, 'item': it,
+                     'w0': z0, 'horiz': True, 'tag': "SUPPORT FRAME",
+                     'key': ('RAIL', it.name)})
 
     # A selected product carries its own height, just inside its right
     # edge, so a tall or an odd-height cabinet can be sized here too.

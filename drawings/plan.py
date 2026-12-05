@@ -989,6 +989,40 @@ def resolve_room(context, view, width, height):
 
 # ---- An island ---------------------------------------------------------------------
 
+def _island_steps(products, Fi, length, deepest):
+    """(xs, ys): where an island's pieces break along its length and
+    down its depth, in the plan's frame, ends included. A support
+    frame's edges and legs come first; a cabinet's edges only where
+    they are an inch or more from those, so the sliver of air between
+    a cabinet and the frame it stands off reads with the cabinet."""
+    def extent(obj, corners):
+        pts = [Fi @ (obj.matrix_world @ Vector(c)) for c in corners]
+        return (min(p.x for p in pts), max(p.x for p in pts),
+                min(p.y for p in pts), max(p.y for p in pts))
+
+    first, then = ([0.0, length], [deepest, 0.0]), ([], [])
+    for obj in products:
+        frame = em._is_support_frame(obj)
+        xs, ys = first if frame else then
+        a, b, c, d = extent(obj, obj.bound_box)
+        xs += [a, b]
+        ys += [c, d]
+        for leg in em._support_legs(obj) if frame else ():
+            a, b, c, d = extent(leg, leg.bound_box)
+            first[0].extend((a, b))
+            first[1].extend((c, d))
+
+    def steps(lead, rest, lo, hi):
+        out = []
+        for v in [v for v in lead] + [v for v in rest]:
+            v = min(max(v, lo), hi)
+            if all(abs(v - u) >= draft.INCH for u in out):
+                out.append(v)
+        return sorted(out)
+    return (steps(first[0], then[0], 0.0, length),
+            steps(first[1], then[1], deepest, 0.0))
+
+
 def resolve_island(context, view, _width, _height):
     """ISLAND_PLAN view: an island from above, square to its front side
     (the view's 'wall') and at the view's 'k', so it stands under that
@@ -1060,16 +1094,11 @@ def resolve_island(context, view, _width, _height):
         if above:
             above.place(out, bx0 * k, by0 * k)
     deepest = 0.0
-    bands = []                  # each cabinet's depth, front to back
     for obj in products:
         poly = footprint(obj)
         if len(poly) < 3:
             continue
         deepest = min(deepest, min(p[1] for p in poly))
-        band = (min(p[1] for p in poly), max(p[1] for p in poly))
-        if all(abs(band[0] - b[0]) > 0.003 or abs(band[1] - b[1]) > 0.003
-               for b in bands):
-            bands.append(band)
         appliance = bool(obj.get('IS_APPLIANCE'))
         if not above:
             _fill(out, obj, appliance, [P(p) for p in poly])
@@ -1120,22 +1149,26 @@ def resolve_island(context, view, _width, _height):
             h = M @ Vector((hinge, front, 0.0))
             out.lines([(P((h.x, h.y)), arc[-1])]
                       + [(arc[i], arc[i + 1]) for i in range(len(arc) - 1)])
-    # Its length over the top, its depth down the left.
-    draft.dim_h(out, 0.0, length * k, 22.0, em.format_length(scene, length),
-                ext_to=0.0)
+    # Over the top its length, broken at a support frame's legs (the
+    # length again under the front then); down the right its depth,
+    # broken where each piece starts (leg, frame, cabinet); down the
+    # left its whole depth.
+    xs, ys = _island_steps(products, Fi, length, deepest)
+    for a, b in zip(xs, xs[1:]):
+        draft.dim_h(out, a * k, b * k, 22.0, em.format_length(scene, b - a),
+                    ext_to=0.0)
+    if len(xs) > 2:
+        low = deepest * k
+        draft.dim_h(out, 0.0, length * k, low - 30.0,
+                    em.format_length(scene, length), ext_to=low)
     if deepest < -0.01:
-        # Back to back: each cabinet's depth down the left, the whole
-        # depth down the right. One depth: down the left.
-        x_all = -22.0
-        if len(bands) > 1:
-            x_all = length * k + 22.0
-            for y0, y1 in bands:
-                draft.dim_v(out, y0 * k, y1 * k, -22.0,
-                            em.format_length(scene, y1 - y0), ext_to=0.0)
-        draft.dim_v(out, deepest * k, 0.0, x_all,
-                    em.format_length(scene, -deepest),
-                    ext_to=length * k if x_all > 0 else 0.0,
-                    side=1 if x_all > 0 else -1)
+        if len(ys) > 2:
+            for a, b in zip(ys, ys[1:]):
+                draft.dim_v(out, a * k, b * k, length * k + 22.0,
+                            em.format_length(scene, b - a),
+                            ext_to=length * k, side=1)
+        draft.dim_v(out, deepest * k, 0.0, -22.0,
+                    em.format_length(scene, -deepest), ext_to=0.0)
     out.anchors['wall_start'] = (0.0, 0.0)
     out.info = {'k': k, 'scale': None}
     return out
