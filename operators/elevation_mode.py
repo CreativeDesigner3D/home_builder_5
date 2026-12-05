@@ -56,6 +56,7 @@ the view the room had before.
 """
 
 import contextlib
+import functools
 import json
 import math
 import re
@@ -367,6 +368,8 @@ def island_pages(scene):
 def _default_pages():
     out = []
     for scene in _room_scenes():
+        if plan_wanted(scene):
+            out.append(plan_page(scene))
         for wall in room_walls(scene):
             if wall_has_products(wall):
                 out.append(wall_page(scene, wall))
@@ -399,6 +402,134 @@ def evaluate_island_rooms(context):
         except Exception as exc:
             print(f"Island pages: {exc}")
     _page_cache.clear()
+
+
+# ---- The room's floor plan page ---------------------------------------------
+#
+# The whole room from above (the drawings' ROOM_PLAN view): shown as a
+# picture of the page, printed as vectors on the paper and drafting
+# scale it picks from the same list a wall's page does.
+
+PLAN_PAD = 60.0             # pt the plan view keeps round the room
+PLAN_STRIP = 34.0           # pt the title strip takes along the bottom
+PLAN_PICTURE_DPI = 130
+
+
+def plan_wanted(scene):
+    """A room worth a floor plan of its own: products on two walls or
+    more, or an island."""
+    walls = [w for w in room_walls(scene) if wall_has_products(w)]
+    if len(walls) > 1:
+        return True
+    try:
+        from ..drawings import island
+        return bool(island.islands(scene))
+    except Exception:
+        return False
+
+
+def plan_page(scene, title=None):
+    return {'key': f"PLAN:{scene.name}", 'kind': 'PICTURE',
+            'room': scene.name, 'plan': scene.name,
+            'title': title or f"{scene.name} - Floor Plan",
+            'picture': functools.partial(plan_picture, scene.name)}
+
+
+def _plan_extent(context):
+    from ..drawings import plan
+    parts = plan._room_parts(context)
+    pts = [p for poly in parts['walls'] for p in poly]
+    pts += [p for b in parts['boxes'] for p in b['poly']]
+    if not pts:
+        return None
+    return (max(p[0] for p in pts) - min(p[0] for p in pts),
+            max(p[1] for p in pts) - min(p[1] for p in pts))
+
+
+def plan_setup(context, inset=(0.0, 0.0), paper=None, title=False):
+    """(paper, n, W, H) the floor plan of the context's room prints on,
+    picked as a wall's page is: the largest drafting scale that goes on
+    a paper of the list, the smaller paper first. n is None when none
+    does. `inset` (pt across, pt down) is kept for the caller's title
+    block; `title` keeps the strip draw_plan titles the page in."""
+    from ..drawings import plan
+    papers = (paper,) if paper in _SHEET_INCHES else _paper_ladder()
+    ext = _plan_extent(context)
+    result = None
+    if ext is not None:
+        for n, _text in plan.ROOM_SCALES:
+            k = 72.0 / 0.0254 / n
+            for p in papers:
+                W, H = paper_points(p)
+                H -= PLAN_STRIP if title else 0.0
+                if (ext[0] * k + 2 * PLAN_PAD <= W - inset[0]
+                        and ext[1] * k + 2 * PLAN_PAD <= H - inset[1]):
+                    result = (p, n)
+                    break
+            if result is not None:
+                break
+    if result is None:
+        result = (papers[-1], None)
+    return result + paper_points(result[0])
+
+
+def draw_plan(page, context, W, H, scale=None, title=True):
+    """Draw the context's room in plan onto `page`, W x H points with
+    its origin bottom left, at 1:`scale` (or the largest that fits).
+    `title` False leaves the bottom strip to the caller. Returns the
+    drafting scale's label, or None when it was fitted off scale."""
+    from ..drawings import views
+    strip = PLAN_STRIP if title else 0.0
+    view = {'kind': 'ROOM_PLAN'}
+    if scale:
+        view['scale'] = scale
+    drawing = views.resolve(context, view, W, H - strip)
+    if drawing is None:
+        raise RuntimeError("The room has nothing to draw in plan")
+    drawing.place(page, 0.0, strip)
+    label = (drawing.info or {}).get('scale')
+    if title:
+        _print_strip(page, f"{context.scene.name}  -  Floor Plan", label, W)
+    return label
+
+
+def plan_picture(room_name, context):
+    """The floor plan page drawn to a PNG for the view to show. Returns
+    its path, or None."""
+    import os
+    import tempfile
+    import numpy as np
+    from ..drawings import gpu_painter
+    from ..drawings.drawing import Drawing
+    room = bpy.data.scenes.get(room_name)
+    if room is None:
+        return None
+    with _print_in_room(context, room) as ctx:
+        _paper, n, W, H = plan_setup(ctx, title=True)
+        sheet = Drawing(W, H)
+        draw_plan(sheet, ctx, W, H, scale=n)
+    scale = PLAN_PICTURE_DPI / 72.0
+    off = gpu_painter.render(gpu_painter.Compiled(sheet), scale)
+    try:
+        w, h = off.width, off.height
+        buf = off.texture_color.read()
+        buf.dimensions = w * h * 4
+        px = np.asarray(buf, dtype=np.float32)
+        if px.max() > 1.0:
+            px /= 255.0
+    finally:
+        off.free()
+    img = bpy.data.images.new("HB Plan Picture", w, h, alpha=False)
+    try:
+        img.pixels.foreach_set(px)
+        path = os.path.join(tempfile.gettempdir(),
+                            f"hb_plan_{abs(hash(room_name))}.png")
+        img.filepath_raw = path
+        img.file_format = 'PNG'
+        img.save()
+    finally:
+        bpy.data.images.remove(img)
+    return path
 
 
 def pages(context=None):
@@ -7112,13 +7243,17 @@ def _print_title(page, scene, wall, label, W):
     walls = room_walls(scene)
     idx = walls.index(wall) + 1 if wall in walls else 0
     name = f"Wall {idx} of {len(walls)}" if idx else wall.name
+    _print_strip(page, f"{scene.name}  -  {name}", label, W)
+
+
+def _print_strip(page, name, label, W):
+    """The title strip along the bottom of a printed page."""
     y = PRINT_MARGIN
     page.stroke_color(PRINT_OUTLINE)
     page.line_width(0.5)
     page.lines([((PRINT_MARGIN, y + 18), (W - PRINT_MARGIN, y + 18))])
     page.fill_color(TEXT)
-    page.text(PRINT_MARGIN, y + 4, f"{scene.name}  -  {name}", 11,
-              font=hb_pdf.BOLD)
+    page.text(PRINT_MARGIN, y + 4, name, 11, font=hb_pdf.BOLD)
     import datetime
     right = (f"Scale {label}" if label else "Not to scale") \
         + "    " + datetime.date.today().strftime("%b %d, %Y")
@@ -7326,6 +7461,16 @@ def print_pages(context, filepath, keys, paper='AUTO',
         if page is None and key == here and _picture is None:
             wall = active_wall(context)
             page = wall_page(context.scene, wall) if wall else None
+        if page is not None and page.get('plan'):
+            room = bpy.data.scenes.get(page['plan'])
+            if room is None:
+                continue
+            with _print_in_room(context, room) as ctx:
+                _paper, n, W, H = plan_setup(
+                    ctx, paper=None if paper == 'AUTO' else paper,
+                    title=True)
+                draw_plan(doc.add_page(W, H), ctx, W, H, scale=n)
+            continue
         if page is None or page.get('kind') != 'WALL':
             continue
         room = bpy.data.scenes.get(page.get('room') or "")

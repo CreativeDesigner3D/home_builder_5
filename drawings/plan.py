@@ -143,6 +143,14 @@ DOOR_OPEN = math.radians(30.0)
 DOOR_ROLES = {'LEFT_DOOR': -1, 'RIGHT_DOOR': 1}     # the side it is hinged
 
 
+def _housed(obj):
+    """The name of the appliance a cabinet houses, or None."""
+    for child in obj.children_recursive:
+        if child.get('IS_APPLIANCE'):
+            return child.name.upper()[:14]
+    return None
+
+
 def _ancestors(obj):
     obj = obj.parent
     while obj is not None:
@@ -156,7 +164,8 @@ def _room_parts(context):
     scene = context.scene
     deps = context.evaluated_depsgraph_get()
     out = {'walls': [], 'boxes': [], 'swings': [], 'tops': [], 'dims': [],
-           'markers': {}}
+           'markers': {}, 'openings': [], 'runs': [], 'names': [],
+           'islands': []}
 
     def world_hull(obj):
         ev = obj.evaluated_get(deps)
@@ -164,7 +173,7 @@ def _room_parts(context):
         return draft.hull([(p.x, p.y) for p in pts])
 
     on_walls = set()
-    for wall in scope.room_walls(scene):
+    for number, wall in enumerate(scope.room_walls(scene), 1):
         F, Fi, length, _Hw = em._frame(wall)
         thickness = em._wall_dims(wall)[2]
         out['walls'].append(world_hull(wall))
@@ -174,8 +183,11 @@ def _room_parts(context):
             return (p.x, p.y)
 
         deepest = 0.0
-        items = [it for it in views.wall_items(scene, wall)
-                 if it.kind != 'OPENING']
+        found = views.wall_items(scene, wall)
+        for it in found:
+            if it.kind == 'OPENING':
+                out['openings'].append(_opening(it, W, thickness, deps))
+        items = [it for it in found if it.kind != 'OPENING']
         for it in items:
             on_walls.add(it.obj.name)
             ev = it.obj.evaluated_get(deps)
@@ -190,6 +202,8 @@ def _room_parts(context):
                 'fill': em.part_fill(it.obj),
                 'label': (it.name.upper()[:12] if appliance
                           else _number(it.obj)),
+                'text': None if appliance or _number(it.obj)
+                else _housed(it.obj),
                 'at': W((it.x0 + it.x1) / 2.0,
                         y0 * (0.5 if it.kind == 'UPPER' else 0.72))})
             for part in it.obj.children_recursive:
@@ -211,9 +225,19 @@ def _room_parts(context):
                     arc.append(W(hinge - side * width * math.cos(a),
                                  front - width * math.sin(a)))
                 out['swings'].append((W(hinge, front), arc))
+        out['names'].append((W(length / 2.0, thickness / 2.0),
+                             W(length / 2.0 + 1.0, thickness / 2.0),
+                             f"Wall {number}"))
         if items:
             out['dims'].append((W(0.0, thickness), W(length, thickness),
                                 W(0.0, thickness + 1.0), length))
+            # The run's overall, where it is not the wall's length.
+            run = [it for it in items if it.kind != 'UPPER'] or items
+            r0 = max(0.0, min(it.x0 for it in run))
+            r1 = min(length, max(it.x1 for it in run))
+            if r1 - r0 > 0.01 and abs((r1 - r0) - length) > draft.INCH / 16:
+                out['runs'].append((W(r0, thickness), W(r1, thickness),
+                                    W(r0, thickness + 1.0), r1 - r0))
             # Its elevation looks at it from out in the room.
             stand = W(length / 2.0, deepest - 0.25)
             toward = W(length / 2.0, deepest)
@@ -223,16 +247,71 @@ def _room_parts(context):
         if obj.get('IS_COUNTERTOP') and obj.type == 'MESH':
             out['tops'].append(world_hull(obj))
         elif (em._is_product(obj) and obj.name not in on_walls
-                and em._wall_of(obj) is None and not obj.hide_render
-                and not any(em._is_product(p) for p in _ancestors(obj))):
+                and not obj.get('IS_CAGE_GROUP')
+                and em._wall_of(obj) is None
+                and (obj.get('IS_GEONODE_CAGE') or not obj.hide_render)
+                and not any(em._is_product(p) and not p.get('IS_CAGE_GROUP')
+                            for p in _ancestors(obj))):
             poly = world_hull(obj)
             if len(poly) >= 3:
                 cx = sum(p[0] for p in poly) / len(poly)
                 cy = sum(p[1] for p in poly) / len(poly)
-                out['boxes'].append({'poly': poly, 'kind': 'LOWER',
-                                     'fill': em.part_fill(obj),
-                                     'label': _number(obj), 'at': (cx, cy)})
+                appliance = bool(obj.get('IS_APPLIANCE'))
+                out['boxes'].append({
+                    'poly': poly,
+                    'kind': 'APPLIANCE' if appliance else 'LOWER',
+                    'fill': em.part_fill(obj),
+                    'label': (obj.name.upper()[:12] if appliance
+                              else _number(obj)),
+                    'text': None if appliance or _number(obj)
+                    else _housed(obj),
+                    'at': (cx, cy)})
+    # Each island's overall size, along its front and down its end.
+    from . import island
+    for group in island.islands(scene):
+        found = island._box(group)
+        if found is None:
+            continue
+        G, x0, x1, y0, y1, _z1 = found
+
+        def I(x, y, G=G):
+            p = G @ Vector((x, y, 0.0))
+            return (p.x, p.y)
+        out['islands'].append(((I(x0, y0), I(x1, y0), I(x0, y0 - 1.0),
+                                x1 - x0),
+                               (I(x0, y0), I(x0, y1), I(x0 - 1.0, y0),
+                                y1 - y0)))
     return out
+
+
+def _opening(it, W, thickness, deps):
+    """A door or window in a wall, from above: the gap it leaves in the
+    wall, and the swing its model draws on the floor."""
+    gap = [W(it.x0, -0.002), W(it.x1, -0.002), W(it.x1, thickness + 0.002),
+           W(it.x0, thickness + 0.002)]
+    faces = []
+    for child in it.obj.children_recursive:
+        if child.type != 'MESH' or not child.get('IS_2D_ANNOTATION'):
+            continue
+        ev = child.evaluated_get(deps)
+        try:
+            mesh = ev.to_mesh()
+        except RuntimeError:
+            continue
+        if mesh is None:
+            continue
+        try:
+            m = ev.matrix_world
+            pts = [m @ v.co for v in mesh.vertices]
+            if pts and max(abs(p.z) for p in pts) < 0.05:     # on the floor
+                for poly in mesh.polygons:
+                    faces.append([(pts[i].x, pts[i].y)
+                                  for i in poly.vertices])
+        finally:
+            ev.to_mesh_clear()
+    return {'gap': gap, 'faces': faces,
+            'jambs': [(W(it.x0, 0.0), W(it.x0, thickness)),
+                      (W(it.x1, 0.0), W(it.x1, thickness))]}
 
 
 def resolve_room(context, view, width, height):
@@ -275,6 +354,32 @@ def resolve_room(context, view, width, height):
     for poly in parts['walls']:
         if len(poly) >= 3:
             draft.hatch(out, [P(p) for p in poly])
+    # Doors and windows: a gap in the wall, its jambs, its swing.
+    for opening in parts['openings']:
+        out.fill_color(draft.WHITE)
+        out.polygon([P(p) for p in opening['gap']], fill=True, stroke=False)
+        out.stroke_color(draft.INK)
+        out.line_width(0.6)
+        out.lines([(P(a), P(b)) for a, b in opening['jambs']])
+        out.fill_color(draft.INK)
+        for face in opening['faces']:
+            if len(face) >= 3:
+                out.polygon([P(p) for p in face], fill=True, stroke=False)
+    for at, toward, name in parts['names']:
+        (cx, cy), (tx, ty) = P(at), P(toward)
+        angle = math.atan2(ty - cy, tx - cx)
+        if angle > math.pi / 2.0 + 1e-6 or angle < -math.pi / 2.0 - 1e-6:
+            angle += math.pi            # never upside down
+        w = hb_pdf.text_width(name, 6.0)
+        ca, sa = math.cos(angle), math.sin(angle)
+        hw, hh = w / 2.0 + 3.0, 4.5
+        out.fill_color(draft.WHITE)
+        out.polygon([(cx + ca * x - sa * y, cy + sa * x + ca * y)
+                     for x, y in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))],
+                    fill=True, stroke=False)
+        out.fill_color(draft.INK)
+        out.text(cx - ca * w / 2.0 + sa * 2.1, cy - sa * w / 2.0 - ca * 2.1,
+                 name, 6.0, angle=angle)
     out.stroke_color(draft.GREY)
     out.line_width(0.35)
     for poly in parts['tops']:
@@ -304,6 +409,9 @@ def resolve_room(context, view, width, height):
         out.lines([(P(hinge), aa[-1])]
                   + [(aa[i], aa[i + 1]) for i in range(len(aa) - 1)])
     for box in parts['boxes']:
+        if box.get('text'):
+            cx, cy = P(box['at'])
+            draft.text_centered(out, cx, cy - 2.0, box['text'], 5.0)
         if not box['label']:
             continue
         cx, cy = P(box['at'])
@@ -311,11 +419,19 @@ def resolve_room(context, view, width, height):
             draft.text_centered(out, cx, cy - 2.0, box['label'], 5.0)
             continue
         views.number_tag(out, cx, cy, box['label'])
-    for a, b, outward, length in parts['dims']:
+    def dim(a, b, outward, length, gap):
         pa, pb, po = P(a), P(b), P(outward)
         n = math.hypot(po[0] - pa[0], po[1] - pa[1]) or 1.0
-        off = ((po[0] - pa[0]) / n * 24.0, (po[1] - pa[1]) / n * 24.0)
+        off = ((po[0] - pa[0]) / n * gap, (po[1] - pa[1]) / n * gap)
         draft.dim_aligned(out, pa, pb, off, em.format_length(scene, length))
+
+    for a, b, outward, length in parts['runs']:
+        dim(a, b, outward, length, 14.0)
+    for a, b, outward, length in parts['dims']:
+        dim(a, b, outward, length, 32.0 if parts['runs'] else 24.0)
+    for along, down in parts['islands']:
+        dim(*along, 18.0)
+        dim(*down, 18.0)
     out.anchors['origin'] = P((0.0, 0.0))       # the room's own zero
     for name, (stand, toward) in parts['markers'].items():
         sx, sy = P(stand)
