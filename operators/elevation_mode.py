@@ -4091,7 +4091,7 @@ def _text(d, color, s, halo=None, plain=False):
 # The bar's menus, left to right: (key, label). A menu is listed when it
 # has something in it; its rows are _menu_items'.
 BAR_MENUS = (('SHOW', "Show"), ('ADD', "Add"), ('EDIT', "Edit"),
-             ('PAGE', "Page"))
+             ('PAGE', "Page"), ('PRINT', "Print"))
 
 # What each Show toggle does, under its name in the menu.
 SHOW_HINTS = {
@@ -4145,10 +4145,55 @@ def _menu_items(context, menu, full=True):
                 rows.append(MENU_LINE)
             rows.append(('SWAP', label, hint, None, True))
         return rows
+    if menu == 'PRINT':
+        return _print_rows(context)
     return []
 
 
 MENU_LINE = (None, "", "", None, False)
+
+
+def _page_count(n):
+    return "1 page" if n == 1 else f"{n} pages"
+
+
+def _print_room(context):
+    here = current_page(context)
+    if here is not None:
+        return here.get('room')
+    return None if _picture is not None else context.scene.name
+
+
+def print_scope_keys(context, scope):
+    """The keys of the pages a Print menu row prints, in print order:
+    'PAGE' the page on screen, 'ROOM' every page of its room, 'ALL'
+    every page."""
+    listed = pages(context)
+    if scope == 'ALL':
+        return [p['key'] for p in listed]
+    room = _print_room(context)
+    if scope == 'ROOM' and room:
+        return [p['key'] for p in listed if p.get('room') == room]
+    key = current_page_key(context)
+    return [key] if key else []
+
+
+def _print_rows(context):
+    listed = pages(context)
+    room = _print_room(context)
+    in_room = [p for p in listed if room and p.get('room') == room]
+    return [('PRINT:PAGE', "This Page",
+             _page_title(context) or "The page on screen", None, True),
+            ('PRINT:ROOM', "This Room",
+             f"{room}: {_page_count(len(in_room))}" if room
+             else "This page is not one room's", None, len(in_room) > 1),
+            ('PRINT:ALL', "All Pages",
+             f"The whole set: {_page_count(len(listed))}", None,
+             len(listed) > 1),
+            MENU_LINE,
+            ('PRINT:PICK', "Choose Pages...",
+             "Tick the pages to print, from any room", None,
+             len(listed) > 1)]
 
 
 def _hold_page(wall, part):
@@ -4216,7 +4261,6 @@ def _bar_layout(context, area):
     for key, label in BAR_MENUS:
         if _menu_items(context, key, full=False):
             row.append(('MENU:' + key, label, wide(label) + 12 * s))
-    row.append(('PRINT', "Print PDF", wide("Print PDF")))
     row.append(('EXIT', "Exit  Esc", wide("Exit  Esc")))
     total = sum(w for _p, _l, w in row) + gap * (len(row) - 1)
     xmin, xmax, ymin, _ymax = get_visible_window_bounds(area)
@@ -6940,10 +6984,22 @@ def draw_wall(page, context, wall, W, H, text_scale=PRINT_TEXT_SCALE,
     return label
 
 
-# Another add-on may take over the bar's Print PDF (to print its own
-# sheet set round the wall): fn(context, filepath, wall) returning the
-# path it wrote, or None to leave this print to the view.
+# Another add-on may take over the bar's Print menu (to print its own
+# pages): fn(context, filepath, wall, keys=[page key, ...]) returning the
+# path it wrote, or None to leave this print to the view. A handler
+# without `keys` is called as fn(context, filepath, wall).
 _print_handlers = []
+
+
+def _call_print_handler(fn, context, path, wall, keys):
+    import inspect
+    try:
+        takes = 'keys' in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        takes = False
+    if takes:
+        return fn(context, path, wall, keys=keys)
+    return fn(context, path, wall)
 
 
 def register_print_handler(fn):
@@ -6971,7 +7027,9 @@ def _print_save(doc, filepath):
     raise PermissionError(f"Could not write {filepath}")
 
 
-def _print_default_path(context):
+def _print_default_path(context, keys=None):
+    """Beside the .blend, named for what is printed: the wall on
+    screen, one other page, a room's pages, or the set."""
     import os
     import re
     import tempfile
@@ -6980,7 +7038,21 @@ def _print_default_path(context):
     walls = room_walls(scene)
     tag = (f"Wall {walls.index(wall) + 1}" if wall in walls
            else (wall.name if wall else "Wall"))
-    stem = re.sub(r'[\\/:*?"<>|]+', '_', f"{scene.name} - {tag} elevation")
+    stem = f"{scene.name} - {tag} elevation"
+    if keys and keys != [current_page_key(context)]:
+        listed = pages(context)
+        chosen = [p for p in listed if p['key'] in keys]
+        rooms = {p.get('room') for p in chosen}
+        if len(chosen) == 1:
+            stem = chosen[0].get('title') or stem
+        elif len(chosen) == len(listed):
+            stem = "Drawings"
+        elif len(rooms) == 1 and None not in rooms and len(chosen) == len(
+                [p for p in listed if p.get('room') in rooms]):
+            stem = f"{next(iter(rooms))} drawings"
+        else:
+            stem = "Drawings (selected pages)"
+    stem = re.sub(r'[\\/:*?"<>|]+', '_', stem)
     if bpy.data.filepath:
         folder = os.path.dirname(bpy.data.filepath)
     else:
@@ -6988,12 +7060,83 @@ def _print_default_path(context):
     return os.path.join(folder, stem + ".pdf")
 
 
+@contextlib.contextmanager
+def _print_in_room(context, room):
+    """Draw in a room that may not be the one on screen, its cabinets'
+    cages shown while it is measured."""
+    same = context.scene == room
+    layer = context.view_layer if same else room.view_layers[0]
+    cages = [o for o in room.objects
+             if o.get('IS_GEONODE_CAGE') and o.hide_viewport]
+    for obj in cages:
+        obj.hide_viewport = False
+    try:
+        if same:
+            if cages:
+                layer.update()
+                _bump_gen()
+            yield context
+        else:
+            with context.temp_override(scene=room, view_layer=layer):
+                layer.update()
+                _bump_gen()
+                yield bpy.context
+    finally:
+        for obj in cages:
+            try:
+                obj.hide_viewport = True
+            except ReferenceError:
+                pass
+        if cages:
+            layer.update()
+        _bump_gen()
+
+
+def print_pages(context, filepath, keys, paper='AUTO',
+                text_scale=PRINT_TEXT_SCALE):
+    """Write the wall pages among `keys` to one PDF, in order, each on
+    its own paper and scale. A picture page (one another add-on draws)
+    is left out. Returns the path written."""
+    by_key = {p['key']: p for p in pages(context)}
+    here = current_page_key(context)
+    doc = hb_pdf.Document()
+    for key in keys:
+        page = by_key.get(key)
+        if page is None and key == here and _picture is None:
+            wall = active_wall(context)
+            page = wall_page(context.scene, wall) if wall else None
+        if page is None or page.get('kind') != 'WALL':
+            continue
+        room = bpy.data.scenes.get(page.get('room') or "")
+        wall = bpy.data.objects.get(page.get('wall') or "")
+        if room is None or wall is None:
+            continue
+        with _print_in_room(context, room) as ctx:
+            _paper, n, W, H = page_setup(
+                room, wall, paper=None if paper == 'AUTO' else paper,
+                text_scale=text_scale)
+            draw_wall(doc.add_page(W, H), ctx, wall, W, H, text_scale,
+                      scale=n)
+    if not doc.pages:
+        raise RuntimeError("none of those pages can be printed here")
+    return _print_save(doc, filepath)
+
+
 class home_builder_OT_elevation_print(bpy.types.Operator):
-    """Print the wall on screen to a PDF at a drafting scale, with the
-    dimensions and notes the view shows"""
+    """Print pages of the drawings to a PDF at a drafting scale, with
+    the dimensions and notes the view shows"""
     bl_idname = "home_builder.elevation_print"
     bl_label = "Print Elevation PDF"
 
+    scope: bpy.props.EnumProperty(
+        name="Pages", default='PAGE',
+        items=(('PAGE', "This Page", "The page on screen"),
+               ('ROOM', "This Room", "Every page of the room on screen"),
+               ('ALL', "All Pages", "Every page of the project"),
+               ('KEYS', "Listed", "The pages listed in Keys")))
+    keys: bpy.props.StringProperty(
+        name="Keys", default="", options={'SKIP_SAVE'},
+        description="The pages to print, one page key a line")
     filepath: bpy.props.StringProperty(
         name="File", subtype='FILE_PATH', default="",
         description="Where to write the PDF (blank: beside the .blend)")
@@ -7015,16 +7158,28 @@ class home_builder_OT_elevation_print(bpy.types.Operator):
         return is_active(context)
 
     def execute(self, context):
+        if self.scope == 'KEYS':
+            keys = [k for k in self.keys.splitlines() if k]
+        else:
+            keys = print_scope_keys(context, self.scope)
+        if not keys:
+            self.report({'WARNING'}, "There are no pages to print")
+            return {'CANCELLED'}
         path = bpy.path.abspath(self.filepath) if self.filepath \
-            else _print_default_path(context)
+            else _print_default_path(context, keys)
+        try:
+            context.window.cursor_set('WAIT')
+        except Exception:
+            pass
         try:
             done = None
             for fn in list(_print_handlers):
-                done = fn(context, path, active_wall(context))
+                done = _call_print_handler(fn, context, path,
+                                           active_wall(context), keys)
                 if done:
                     break
-            path = done or print_wall(context, path, self.paper,
-                                      self.text_scale)
+            path = done or print_pages(context, path, keys, self.paper,
+                                       self.text_scale)
         except Exception as exc:
             self.report({'ERROR'}, f"Could not print: {exc}")
             return {'CANCELLED'}
@@ -7035,6 +7190,60 @@ class home_builder_OT_elevation_print(bpy.types.Operator):
             except Exception:
                 pass
         return {'FINISHED'}
+
+
+class HB_ElevationPrintPage(bpy.types.PropertyGroup):
+    key: bpy.props.StringProperty()
+    title: bpy.props.StringProperty()
+    room: bpy.props.StringProperty()
+    use: bpy.props.BoolProperty(name="Print", default=False)
+
+
+class home_builder_OT_elevation_print_pick(bpy.types.Operator):
+    """Tick the pages to print, from any room, to one PDF"""
+    bl_idname = "home_builder.elevation_print_pick"
+    bl_label = "Choose Pages to Print"
+
+    pages: bpy.props.CollectionProperty(type=HB_ElevationPrintPage,
+                                        options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return is_active(context)
+
+    def invoke(self, context, event):
+        self.pages.clear()
+        here = current_page_key(context)
+        for page in pages(context):
+            item = self.pages.add()
+            item.key = page['key']
+            item.title = page.get('title') or page['key']
+            item.room = page.get('room') or ""
+            item.use = page['key'] == here
+        if not self.pages:
+            self.report({'WARNING'}, "There are no pages to print")
+            return {'CANCELLED'}
+        return context.window_manager.invoke_props_dialog(
+            self, width=380, confirm_text="Print")
+
+    def draw(self, context):
+        col = self.layout.column(align=True)
+        room = None
+        for i, item in enumerate(self.pages):
+            if i == 0 or item.room != room:
+                room = item.room
+                if i:
+                    col.separator()
+                col.label(text=room or "Project")
+            col.prop(item, "use", text=item.title)
+
+    def execute(self, context):
+        keys = [item.key for item in self.pages if item.use]
+        if not keys:
+            self.report({'WARNING'}, "No pages are ticked")
+            return {'CANCELLED'}
+        return bpy.ops.home_builder.elevation_print(scope='KEYS',
+                                                    keys="\n".join(keys))
 
 
 # ---- Hit testing -----------------------------------------------------------------
@@ -7655,8 +7864,10 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
             elif got[1] == 'SWAP':
                 if not swap_page(context):
                     self.report({'WARNING'}, "That page could not be shown")
-            elif got[1] == 'PRINT':
-                bpy.ops.home_builder.elevation_print()
+            elif got[1] == 'PRINT:PICK':
+                bpy.ops.home_builder.elevation_print_pick('INVOKE_DEFAULT')
+            elif got[1].startswith('PRINT:'):
+                bpy.ops.home_builder.elevation_print(scope=got[1][6:])
             else:
                 step(context, -1 if got[1] == 'PREV' else 1)
             context.area.tag_redraw()
@@ -8511,6 +8722,8 @@ classes = (
     home_builder_OT_elevation_add_note,
     home_builder_OT_elevation_drag_note,
     home_builder_OT_elevation_print,
+    HB_ElevationPrintPage,
+    home_builder_OT_elevation_print_pick,
 )
 
 
