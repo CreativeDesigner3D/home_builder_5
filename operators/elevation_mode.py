@@ -194,6 +194,8 @@ _adding = None          # a height string being clicked in
 _noting = None          # a note being placed or typed
 _picture = None         # the picture page showing in place of a wall
 _note_drag = None       # a note (or its leader's tip) being dragged
+_marking = False        # Numbers mode: marks can be moved and changed
+_mark_drag = None       # a mark being dragged
 _gen = 0
 _print_scale = None    # set while printing: px -> pt
 _print_measure = None  # (text, size) -> width in the face a sheet is set in
@@ -1408,12 +1410,13 @@ def enter(context, wall, keep_view=None):
 
 
 def leave(context=None, restore_view=True):
-    global _state, _edit, _noting, _note_drag, _menu
+    global _state, _edit, _noting, _note_drag, _menu, _marking, _mark_drag
     if _state is None:
         return
     st, _state, _edit = _state, None, None
     _menu = None
-    _noting = _note_drag = None
+    _noting = _note_drag = _mark_drag = None
+    _marking = False
     _picture_clear()
     _side_free()
     scene = bpy.data.scenes.get(st['scene'])
@@ -2431,6 +2434,12 @@ def _draw_annotations(context, region, rv3d, prims=None):
         if not show_option(context.scene, 'ANNOTATIONS'):
             return
         prims = _annotations(context.scene, wall)
+        if _mark_drag is not None and _mark_drag.get('moved') \
+                and _mark_drag.get('delta') is not None:
+            d = _mark_drag['delta']
+            prims = [dict(p, origin=p['origin'] + d)
+                     if p.get('mark') == _mark_drag['mark']
+                     and p.get('origin') is not None else p for p in prims]
         if _noting is not None and _noting.get('index') is not None:
             # The note being retyped shows as it is typed, not as it was.
             prims = [p for p in prims if p.get('user') != _noting['index']]
@@ -3746,7 +3755,8 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
                         round(d['w0'], 4))
     extra = {'ext': dims_ext, 'floor': (sx(0.0), sx(length), floor_y),
              'items': items, 'sx': sx, 'sy': sy, 'ext_n': len(dims_ext),
-             'side': {}, 'cards': [], 'notes': [], 'note_tips': []}
+             'side': {}, 'cards': [], 'notes': [], 'note_tips': [],
+             'marks': []}
     # The typed notes, where a click finds them: each one's text, and
     # the tip of its leader.
     try:
@@ -3754,6 +3764,7 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
             (pr['user'], rect)
             for pr, rect in _note_boxes(scene, wall, fr[1], sx, sy, s)
             if pr.get('user') is not None]
+        extra['marks'] = _mark_rects(scene, wall, fr[1], sx, sy, s)
         if show_option(scene, 'ANNOTATIONS'):
             extra['note_tips'] = [
                 (i, (sx(u['tip'][0]), sy(u['tip'][1])))
@@ -4088,6 +4099,146 @@ def _text(d, color, s, halo=None, plain=False):
     blf.disable(0, blf.SHADOW)
 
 
+# ---- Numbers mode -------------------------------------------------------------
+#
+# A note or bubble an annotation source sends with a 'mark' (an id of its
+# own) can be moved, changed and removed in Numbers mode, when a mark
+# editor is registered. The editor is a dict of callables, each run with
+# the mark's id; what a mark is and where its edits are kept is the
+# editor's business:
+#   'start'(context) -> str or None: Numbers mode is turned on (a message
+#       for the status bar, or None)
+#   'move'(context, mark, delta): the mark was dragged by `delta` (a
+#       world Vector, in the wall's plane)
+#   'edit'(context, mark): it was clicked (change its text)
+#   'remove'(context, mark): Delete was pressed over it
+#   'menu'(context, mark, obj): right-click on it (mark), or on a product
+#       with no mark under the cursor (mark None, obj the product)
+
+_mark_editors = []
+
+
+def register_mark_editor(editor):
+    if editor not in _mark_editors:
+        _mark_editors.append(editor)
+
+
+def unregister_mark_editor(editor):
+    global _marking
+    if editor in _mark_editors:
+        _mark_editors.remove(editor)
+    if not _mark_editors:
+        _marking = False
+
+
+def _mark_call(name, *args):
+    """Run the first registered editor's `name`; its result."""
+    for editor in list(_mark_editors):
+        fn = editor.get(name)
+        if fn is not None:
+            try:
+                return fn(*args)
+            except Exception as exc:
+                import traceback
+                traceback.print_exc()
+                print(f"Elevation marks: {exc}")
+                return None
+    return None
+
+
+def set_marking(context, on):
+    """Turn Numbers mode on or off. Returns the editor's message."""
+    global _marking
+    _marking = bool(on) and bool(_mark_editors)
+    said = _mark_call('start', context) if _marking else None
+    _bump_gen()
+    return said
+
+
+MARK_OUTLINE = (0.05, 0.38, 0.85, 0.45)
+MARK_HINT = ("Numbers:  drag to move  -  click to change  -  "
+             "right-click for more  -  Delete removes  -  Esc when done")
+
+
+def _mark_rects(scene, wall, Fi, sx, sy, s):
+    """[(mark, (x, y, w, h))] on the sheet of the marked notes and
+    bubbles, where a click finds them."""
+    out = []
+    if not _mark_editors or not show_option(scene, 'ANNOTATIONS'):
+        return out
+    for pr, rect in _note_boxes(scene, wall, Fi, sx, sy, s):
+        if pr.get('mark'):
+            out.append((pr['mark'], rect))
+    size = BUBBLE_FONT_SIZE * s
+    for pr in _annotations(scene, wall):
+        if pr.get('kind') != 'BUBBLE' or not pr.get('mark') \
+                or not pr.get('text'):
+            continue
+        o = Fi @ pr['origin']
+        r = max(_blf_measure(pr['text'], size), size * 0.75) / 2.0 + 5 * s
+        out.append((pr['mark'], (sx(o.x) - r, sy(o.z) - r, 2 * r, 2 * r)))
+    return out
+
+
+def _product_at(context, mx, my):
+    """The product drawn under a region point (the smallest that holds
+    it), or None."""
+    at = _wall_point(context, mx, my)
+    if at is None:
+        return None
+    _dims, extra = _layout(context, context.region, context.region_data)
+    best = None
+    for it in (extra or {}).get('items', ()):
+        try:
+            if it.x0 <= at[0] <= it.x1 and it.z0 <= at[1] <= it.z1:
+                area = (it.x1 - it.x0) * (it.z1 - it.z0)
+                if best is None or area < best[0]:
+                    best = (area, it.obj)
+        except (AttributeError, ReferenceError):
+            continue
+    return best[1] if best else None
+
+
+def _draw_marks(context, region, extra, s):
+    """Numbers mode: an outline round every mark (the one under the
+    cursor in the hover colour) and what the mouse does, over the bar."""
+    if not _marking or extra is None:
+        return
+    dragged = _mark_drag['mark'] if _mark_drag is not None \
+        and _mark_drag.get('moved') else None
+    p = 2 * s
+    by_color = {}
+    for mark, (x, y, w, h) in extra.get('marks', ()):
+        if mark == dragged:
+            continue
+        hot = _hover == ('MARK', mark)
+        seg = by_color.setdefault((HOVER if hot else MARK_OUTLINE, hot), [])
+        x0, y0, x1, y1 = x - p, y - p, x + w + p, y + h + p
+        seg += [(x0, y0), (x1, y0), (x1, y0), (x1, y1),
+                (x1, y1), (x0, y1), (x0, y1), (x0, y0)]
+    for (color, hot), seg in by_color.items():
+        _stroke(region, seg, (2.0 if hot else 1.0) * s, color)
+    if _menu is not None:
+        return
+    parts = _bar_layout(context, context.area)
+    if not parts:
+        return
+    x0 = parts[0][1][0]
+    x1 = parts[-1][1][0] + parts[-1][1][2]
+    top = parts[0][1][1] + parts[0][1][3]
+    blf.size(0, 11 * s)
+    tw, th = blf.dimensions(0, MARK_HINT)
+    w, h = tw + 20 * s, th + 12 * s
+    x = (x0 + x1) / 2.0 - w / 2.0
+    y = top + 8 * s
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    shader.bind()
+    draw_round_rect(shader, x, y, w, h, 5 * s, Theme.ACCENT_BG)
+    blf.color(0, *Theme.TEXT_PRIMARY)
+    blf.position(0, x + 10 * s, y + (h - th) / 2.0 + 1, 0)
+    draw_glyphs(0, MARK_HINT)
+
+
 # The bar's menus, left to right: (key, label). A menu is listed when it
 # has something in it; its rows are _menu_items'.
 BAR_MENUS = (('SHOW', "Show"), ('ADD', "Add"), ('EDIT', "Edit"),
@@ -4130,9 +4281,14 @@ def _menu_items(context, menu, full=True):
                  None, True)]
     if menu == 'EDIT' and on_wall:
         store = _heights(wall)
-        return [('RESET_V', "Reset Heights",
-                 "Put moved and removed height strings back", None,
-                 bool(store['moved'] or store['hidden']))]
+        rows = []
+        if _mark_editors:
+            rows += [('MARKS', "Numbers",
+                      "Move, change or remove numbers and letters",
+                      _marking, True), MENU_LINE]
+        return rows + [('RESET_V', "Reset Heights",
+                        "Put moved and removed height strings back", None,
+                        bool(store['moved'] or store['hidden']))]
     if menu == 'PAGE':
         rows = []
         if on_wall:
@@ -4338,6 +4494,7 @@ def _draw_bar(context, area):
         on = part == 'MENU:' + str(_menu)
         on = on or (part == 'MENU:ADD' and (_adding is not None
                                             or _noting is not None))
+        on = on or (part == 'MENU:EDIT' and _marking)
         if part == 'TITLE':
             bg = Theme.ACCENT_BG
         elif on:
@@ -5643,6 +5800,7 @@ def _draw():
         try:
             _draw_annotations(context, region, rv3d)
             _draw_noting(context, region, rv3d)
+            _draw_marks(context, region, extra, s)
         except Exception as exc:
             print(f"Elevation annotations: {exc}")
         if _adding is not None and extra is not None:
@@ -7268,6 +7426,10 @@ def _hit(context, mx, my):
         return None                     # a picture: nothing under it
     dims, extra = _layout(context, context.region, context.region_data)
     p = 4 * _s()
+    if _marking:
+        for mark, (x, y, w, h) in (extra or {}).get('marks', ()):
+            if x - p <= mx <= x + w + p and y - p <= my <= y + h + p:
+                return ('MARK', mark)
     for d in dims:
         x, y, w, h = d['rect']
         if x - p <= mx <= x + w + p and y - p <= my <= y + h + p:
@@ -7593,6 +7755,11 @@ class home_builder_OT_exit_elevation(bpy.types.Operator):
             if context.area is not None:
                 context.area.tag_redraw()
             return {'FINISHED'}
+        if _marking:
+            set_marking(context, False)  # then Numbers mode
+            if context.area is not None:
+                context.area.tag_redraw()
+            return {'FINISHED'}
         leave(context)
         return {'FINISHED'}
 
@@ -7678,7 +7845,8 @@ class home_builder_OT_elevation_hover(bpy.types.Operator):
         if got is not None and got[0] == 'TAB':
             key = ('TAB', got[1]['key'])
         elif got is not None:
-            key = (got[0], got[1]) if got[0] in ('BAR', 'NOTE', 'MENU') else (
+            key = (got[0], got[1]) if got[0] in (
+                'BAR', 'NOTE', 'MENU', 'MARK') else (
                 ('DIM', got[1]['key']) if got[1]['target'] is not None
                 else None)
         chain = None
@@ -7728,9 +7896,10 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
                 return {'PASS_THROUGH'}
         except Exception:
             pass
-        global _drag, _hover_chain, _note_drag
+        global _drag, _hover_chain, _note_drag, _mark_drag
         if _drag is not None or _adding is not None \
-                or _noting is not None or _note_drag is not None:
+                or _noting is not None or _note_drag is not None \
+                or _mark_drag is not None:
             return {'PASS_THROUGH'}
         got = _hit(context, mx, my)
         global _menu
@@ -7759,6 +7928,11 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
             return {'FINISHED'}
         if _picture is not None and got is None:
             return {'FINISHED'}         # a picture page takes the click
+        if got is not None and got[0] == 'MARK':
+            _mark_drag = {'mark': got[1], 'mx': mx, 'my': my,
+                          'dx': 0.0, 'dz': 0.0, 'moved': False}
+            bpy.ops.home_builder.elevation_drag_mark('INVOKE_DEFAULT')
+            return {'FINISHED'}
         if got is None or got[0] == 'NOTE':
             # A typed note: drag it (or its leader's tip) to move it, a
             # plain click retypes it.
@@ -7864,6 +8038,10 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
             elif got[1] == 'SWAP':
                 if not swap_page(context):
                     self.report({'WARNING'}, "That page could not be shown")
+            elif got[1] == 'MARKS':
+                said = set_marking(context, not _marking)
+                if said:
+                    self.report({'INFO'}, said)
             elif got[1] == 'PRINT:PICK':
                 bpy.ops.home_builder.elevation_print_pick('INVOKE_DEFAULT')
             elif got[1].startswith('PRINT:'):
@@ -8025,13 +8203,21 @@ class home_builder_OT_elevation_reset_height(bpy.types.Operator):
     def poll(cls, context):
         return (is_active(context)
                 and (_hover_chain is not None
-                     or (_hover is not None and _hover[0] == 'NOTE'))
+                     or (_hover is not None and _hover[0] in ('NOTE',
+                                                              'MARK')))
                 and _edit is None and _drag is None and _adding is None
-                and _noting is None and _note_drag is None)
+                and _noting is None and _note_drag is None
+                and _mark_drag is None)
 
     def execute(self, context):
         global _hover_chain, _hover
         wall = active_wall(context)
+        if _hover is not None and _hover[0] == 'MARK':
+            mark, _hover = _hover[1], None
+            _mark_call('remove', context, mark)
+            _bump_gen()
+            context.area.tag_redraw()
+            return {'FINISHED'}
         if wall is not None and _hover is not None and _hover[0] == 'NOTE':
             # The typed note under the cursor.
             notes = _user_notes(wall)
@@ -8400,6 +8586,95 @@ class home_builder_OT_elevation_drag_note(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+class home_builder_OT_elevation_drag_mark(bpy.types.Operator):
+    """Drag a number or letter to a new place. A plain click changes it.
+    Esc or right-click puts it back"""
+    bl_idname = "home_builder.elevation_drag_mark"
+    bl_label = "Move Mark"
+    bl_options = {'INTERNAL', 'UNDO'}
+
+    def invoke(self, context, event):
+        if _mark_drag is None:
+            return {'CANCELLED'}
+        _mark_drag['owner'] = id(self)
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def _end(self, context):
+        global _mark_drag
+        _mark_drag = None
+        if context.area:
+            context.area.tag_redraw()
+
+    def modal(self, context, event):
+        drag = _mark_drag
+        if drag is None or drag.get('owner') != id(self):
+            return {'CANCELLED'}
+        wall = active_wall(context)
+        fr = _frame(wall) if wall is not None else None
+        if fr is None:
+            self._end(context)
+            return {'CANCELLED'}
+        if event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
+            mx, my = event.mouse_region_x, event.mouse_region_y
+            far = max(abs(mx - drag['mx']), abs(my - drag['my']))
+            if not drag['moved'] and far < NOTE_DRAG_PX * _s():
+                return {'RUNNING_MODAL'}
+            a = _wall_point(context, drag['mx'], drag['my'])
+            b = _wall_point(context, mx, my)
+            if a is None or b is None:
+                return {'RUNNING_MODAL'}
+            drag['moved'] = True
+            drag['dx'], drag['dz'] = b[0] - a[0], b[1] - a[1]
+            drag['delta'] = fr[0].to_3x3() @ Vector(
+                (drag['dx'], 0.0, drag['dz']))
+            context.area.tag_redraw()
+            return {'RUNNING_MODAL'}
+        if event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            moved, mark = drag['moved'], drag['mark']
+            delta = drag.get('delta')
+            self._end(context)
+            if moved and delta is not None:
+                _mark_call('move', context, mark, delta)
+                _bump_gen()
+                return {'FINISHED'}
+            _mark_call('edit', context, mark)
+            return {'CANCELLED'}
+        if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
+            self._end(context)
+            return {'CANCELLED'}
+        return {'RUNNING_MODAL'}
+
+
+class home_builder_OT_elevation_mark_menu(bpy.types.Operator):
+    """Numbers mode: the options for the mark, or the product, under
+    the cursor"""
+    bl_idname = "home_builder.elevation_mark_menu"
+    bl_label = "Mark Options"
+    bl_options = {'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        return (_marking and context.region is not None
+                and context.region.type == 'WINDOW' and is_active(context)
+                and _edit is None and _mark_drag is None
+                and _picture is None)
+
+    def invoke(self, context, event):
+        mx, my = event.mouse_region_x, event.mouse_region_y
+        got = _hit(context, mx, my)
+        if got is not None and got[0] == 'MARK':
+            _mark_call('menu', context, got[1], None)
+            return {'FINISHED'}
+        if got is not None:
+            return {'PASS_THROUGH'}
+        obj = _product_at(context, mx, my)
+        if obj is None:
+            return {'PASS_THROUGH'}
+        _mark_call('menu', context, None, obj)
+        return {'FINISHED'}
+
+
 def _edit_begin(d):
     global _edit
     if _edit is not None:
@@ -8721,6 +8996,8 @@ classes = (
     home_builder_OT_elevation_add_height,
     home_builder_OT_elevation_add_note,
     home_builder_OT_elevation_drag_note,
+    home_builder_OT_elevation_drag_mark,
+    home_builder_OT_elevation_mark_menu,
     home_builder_OT_elevation_print,
     HB_ElevationPrintPage,
     home_builder_OT_elevation_print_pick,
@@ -8740,6 +9017,8 @@ def _register_keymaps():
             (home_builder_OT_exit_elevation.bl_idname, 'ESC', 'PRESS', {}),
             (home_builder_OT_elevation_pan.bl_idname, 'MIDDLEMOUSE', 'PRESS',
              {'head': True}),
+            (home_builder_OT_elevation_mark_menu.bl_idname, 'RIGHTMOUSE',
+             'PRESS', {'head': True}),
             (home_builder_OT_elevation_reset_height.bl_idname, 'X', 'PRESS',
              {'head': True}),
             (home_builder_OT_elevation_reset_height.bl_idname, 'DEL', 'PRESS',
