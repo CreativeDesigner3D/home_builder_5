@@ -6675,8 +6675,9 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
             ev = ev.reshape(-1, 2)
         finally:
             ob.to_mesh_clear()
-        if _inside_out(co, lv, start, total, M):
-            nrm = -nrm
+        inward = _inward_faces(co, lv, start, total, ev, M)
+        if inward is not None:
+            nrm[inward] *= -1.0
         facing = nrm[:, 1] < -1e-4
         if not facing.any():
             continue
@@ -6731,26 +6732,54 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
     return faces
 
 
-def _inside_out(co, lv, start, total, M):
-    """Whether a mesh's faces are wound inward (a sweep run backward
-    along its path): its signed volume, in its own space, is below
-    zero. Its normals then point in, and the faces turned to the viewer
-    are its far side."""
+def _inward_faces(co, lv, start, total, ev, M):
+    """Which faces are wound inward (a sweep, or one of its pieces, run
+    backward along its path), or None when none are: each separate
+    piece of the mesh whose signed volume, in its own space, is below
+    zero. Its normals point in, and the faces turned to the viewer are
+    its far side."""
     import numpy as np
+    nv = len(co)
+    if not nv or not len(start):
+        return None
+    # The pieces: vertices joined by edges share the lowest index.
+    label = np.arange(nv)
+    if len(ev):
+        a, b = ev[:, 0], ev[:, 1]
+        for _ in range(nv):
+            low = np.minimum(label[a], label[b])
+            new = label.copy()
+            np.minimum.at(new, a, low)
+            np.minimum.at(new, b, low)
+            new = new[new]
+            if np.array_equal(new, label):
+                break
+            label = new
     n = total - 2
-    keep = n > 0
-    if not keep.any():
-        return False
+    keep = np.nonzero(n > 0)[0]
+    if not len(keep):
+        return None
     n, first = n[keep], start[keep]
-    poly = np.repeat(np.arange(len(n)), n)
+    tri = np.repeat(np.arange(len(n)), n)
     k = np.arange(int(n.sum())) - np.repeat(np.cumsum(n) - n, n) + 1
-    # About its own middle: an open end then tips the sum less.
-    mid = co.mean(axis=0)
-    a = co[lv[first[poly]]] - mid
-    b = co[lv[first[poly] + k]] - mid
-    c = co[lv[first[poly] + k + 1]] - mid
-    vol = float(np.einsum('ij,ij->i', a, np.cross(b, c)).sum())
-    return vol * np.linalg.det(M[:3, :3]) < -1e-12
+    piece = label[lv[first[tri]]]
+    # About each piece's own middle: an open end then tips the sum less.
+    count = np.bincount(label, minlength=nv).astype(float)
+    mid = np.stack([np.bincount(label, co[:, d], minlength=nv)
+                    for d in range(3)], axis=1)
+    mid /= np.maximum(count, 1.0)[:, None]
+    m = mid[piece]
+    a = co[lv[first[tri]]] - m
+    b = co[lv[first[tri] + k]] - m
+    c = co[lv[first[tri] + k + 1]] - m
+    vol = np.bincount(piece, np.einsum('ij,ij->i', a, np.cross(b, c)),
+                      minlength=nv)
+    if np.linalg.det(M[:3, :3]) < 0:
+        vol = -vol
+    out = vol < -1e-12
+    if not out.any():
+        return None
+    return out[label[lv[start]]]
 
 
 INTERIOR_MARKERS = ('IS_FACE_FRAME_INTERIOR_PART',
