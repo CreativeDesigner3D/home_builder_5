@@ -127,7 +127,7 @@ def default_set(scene, room_index=0):
         if kept['together'].get(wall.name):
             on_sheet += mine[:SECTIONS_WITH_ELEVATION]
             mine = mine[SECTIONS_WITH_ELEVATION:]
-        sheets.append({'views': on_sheet})
+        sheets.append({'views': on_sheet, 'alone': not whole_room})
         cuts += mine
     # Each island on a sheet of its own: its four sides round its plan.
     for group in islands:
@@ -309,11 +309,14 @@ SHEET_PRESETS = {
 # What a sheet hides before the user has chosen: a company's drawing
 # standard sets it (set_default_hidden) for every new job.
 _default_hidden = {}
+_alone = set()              # ids of the wall sheets that are a whole room
 
 
 def set_default_hidden(kind, hidden):
     """The views a kind of sheet ('WALL', 'ISLAND') leaves off until the
-    user says otherwise."""
+    user says otherwise. 'WALL:ALONE' is a room drawn on its one wall
+    sheet (no plan or 3D sheet of its own); it follows 'WALL' unless
+    set."""
     _default_hidden[kind] = tuple(hidden or ())
 
 
@@ -348,6 +351,8 @@ def sheet_hidden(kept, kind, sid):
     conf = kept['sheets'].get(sid) or {}
     if isinstance(conf.get('hide'), list):
         return tuple(conf['hide'])
+    if sid in _alone and kind + ':ALONE' in _default_hidden:
+        return _default_hidden[kind + ':ALONE']
     return _default_hidden.get(kind, ())
 
 
@@ -508,6 +513,10 @@ def _lay_out_sheet(kept, sheet):
     sheet['_kind'], sheet['_id'] = kind, sid
     if sid is None:
         return
+    if sheet.get('alone'):
+        _alone.add(sid)
+    else:
+        _alone.discard(sid)
     conf = kept['sheets'].get(sid) or {}
     if conf.get('name'):
         sheet['name'] = str(conf['name'])
@@ -784,7 +793,7 @@ def drawing_set(scene, counters=None, source=None):
                          if isinstance(v, dict)],
                'island': s.get('island'), 'name': s.get('name'),
                'paper': s.get('paper'), 'label': s.get('label'),
-               'added': s.get('added')}
+               'added': s.get('added'), 'alone': s.get('alone')}
               for s in data['sheets']]
     _arrange(kept, sheets)
     for sheet in sheets:

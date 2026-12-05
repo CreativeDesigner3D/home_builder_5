@@ -5529,7 +5529,7 @@ def _cards(scene, wall):
     return cards
 
 
-def _cards_flow(cards, limit, s):
+def _cards_flow(cards, limit, s, wide_pt=None, min_shrink=None):
     """Cards flowed top to bottom into columns no taller than `limit`:
     ([(card, x from the first column's left, y down from the top,
     scale, w, h)], total width). Every card is the same width whatever
@@ -5543,7 +5543,7 @@ def _cards_flow(cards, limit, s):
         cw, ch = card['size']
         big = max(0.25, min(4.0, card.get('scale') or 1.0))
         if _print_scale is not None:
-            wide = CARD_PRINT_W * big
+            wide = (wide_pt or CARD_PRINT_W) * big
         else:
             wide = CARD_SCREEN_W * s * big
         sizes.append(min(wide / cw, wide * CARD_PRINT_TALL / ch))
@@ -5551,7 +5551,8 @@ def _cards_flow(cards, limit, s):
     room = limit - gap * (len(cards) - 1)
     shrink = 1.0
     if tall > room > 0.0:
-        shrink = max(CARD_MIN_SHRINK, room / tall)
+        shrink = max(CARD_MIN_SHRINK if min_shrink is None else min_shrink,
+                     room / tall)
     out = []
     x = y = col_w = 0.0
     for card, k in zip(cards, sizes):
@@ -5773,6 +5774,12 @@ def _print_cards(page, extra):
 
 LEGEND_TITLE = "LEGEND"
 LEGEND_GAP_PX = 22          # between the legend and the drawing
+LEGEND_PRINT_GROW = 1.5     # the printed legend's letters, of the screen's
+
+
+def _legend_font(s):
+    return ANNOTATION_FONT_SIZE * s * (
+        LEGEND_PRINT_GROW if _print_scale is not None else 1.0)
 
 
 def _legend_lines(scene, wall):
@@ -5797,7 +5804,7 @@ def _legend_size(scene, wall, s):
     lines = _legend_lines(scene, wall)
     if not lines:
         return None
-    size = ANNOTATION_FONT_SIZE * s
+    size = _legend_font(s)
     texts = [LEGEND_TITLE] + lines
     w = max(_blf_measure(t, size) for t in texts) + 12 * s
     return w, len(texts) * size * 1.5 + 8 * s
@@ -5809,7 +5816,7 @@ def _legend_box(scene, wall, dims, extra, s):
     lines = _legend_lines(scene, wall)
     if not lines or extra is None or not extra.get('page'):
         return None
-    size = ANNOTATION_FONT_SIZE * s
+    size = _legend_font(s)
     lh = size * 1.5
     pad = 6 * s
     texts = [LEGEND_TITLE] + lines
@@ -5850,14 +5857,23 @@ def _print_legend(page, scene, wall, dims, extra, ps):
     if box is None:
         return
     x, y, w, h, texts = box
-    page.stroke_color(ANNOTATION_LINE)
-    page.line_width(0.75 * ps)
+    size = _legend_font(ps)
+    # The box's top line runs through the title, broken round it.
+    _t, tx, ty, _title = texts[0]
+    top = ty + size * 0.35
+    gap = 3.0 * ps
+    tw = hb_pdf.text_width(LEGEND_TITLE, size)
     page.fill_color(PAPER)
-    page.rect(x, y, w, h, fill=True, stroke=True)
+    page.rect(x, y, w, top - y, fill=True, stroke=False)
+    page.stroke_color(ANNOTATION_LINE)
+    page.line_width(1.6 * ps)
+    page.lines([((x, top), (x, y)), ((x, y), (x + w, y)),
+                ((x + w, y), (x + w, top)),
+                ((x + w, top), (tx + tw + gap, top)),
+                ((x, top), (max(x, tx - gap), top))])
     page.fill_color(TEXT)
-    for text, tx, ty, title in texts:
-        page.text(tx, ty, text, ANNOTATION_FONT_SIZE * ps,
-                  font=hb_pdf.BOLD if title else hb_pdf.REGULAR)
+    for text, tx, ty, _title in texts:
+        page.text(tx, ty, text, size)
 
 
 def _draw_adding(region, extra, s):
@@ -6218,6 +6234,9 @@ def _print_needs(scene, wall, W, H, extra=None):
     return m
 
 
+_scale_cap = None   # while set: the n of the largest scale a fit may pick
+
+
 def _print_fit(scene, wall, W, H, extra=None, scale=None):
     """(view, scale label) that fits the wall and every dimension on the
     page at the largest drafting scale that will go, or at `scale` (the
@@ -6235,6 +6254,8 @@ def _print_fit(scene, wall, W, H, extra=None, scale=None):
     else:
         zone, k = max(zones, key=lambda zk: zk[1])
         for n, text in PRINT_SCALES:
+            if _scale_cap and n < _scale_cap:
+                continue
             if _pt_per_m(n) <= k:
                 k, label = _pt_per_m(n), f"{text} = 1'-0\""
                 break

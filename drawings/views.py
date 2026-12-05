@@ -220,9 +220,15 @@ def _elevation(context, view, width, height):
     if getattr(wall, 'plain', False):
         # Cabinets seen from the side or behind: no insides through them.
         shows = dict(ELEVATION_SHOWS, INTERIORS=False)
-    with em.show_overrides(shows):
-        em.draw_wall(drawing, context, wall, width, height, title=False,
-                     info=info, scale=view.get('scale'))
+    # 'largest' (the n of 1:n) keeps a fitted elevation from drawing
+    # bigger than a set's standard scale.
+    em._scale_cap = view.get('largest')
+    try:
+        with em.show_overrides(shows):
+            em.draw_wall(drawing, context, wall, width, height, title=False,
+                         info=info, scale=view.get('scale'))
+    finally:
+        em._scale_cap = None
     k = info['k']
     try:
         _elevation_marks(drawing, context, wall, k, info['ox'],
@@ -354,7 +360,11 @@ def _details(context, view, _width, height):
         if not cards:
             return None
         limit = height if height > 1.0 else 1e9
-        flow, total = em._cards_flow(cards, limit, s)
+        # A set may ask for its cards wider ('card_width', points) and
+        # in a second column before they shrink ('card_shrink').
+        flow, total = em._cards_flow(cards, limit, s,
+                                     view.get('card_width'),
+                                     view.get('card_shrink'))
         tall = max(y + h for _c, _x, y, _k, _w, h in flow)
         drawing = Drawing(total, tall)
         for card, cx, cy, k, w, h in flow:
