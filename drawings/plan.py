@@ -12,7 +12,8 @@ depths. Door swings, countertops and whole-room plans come later.
 import math
 import re
 
-from mathutils import Vector
+import bpy
+from mathutils import Matrix, Vector
 
 from .. import hb_pdf, hb_types
 
@@ -138,6 +139,7 @@ def resolve(context, view, _width, _height):
 
 # ---- The whole room ------------------------------------------------------------
 
+WALL_FILL = (0.8, 0.8, 0.8)            # a wall cut through, on the room plan
 ROOM_SCALES = ((24, '1/2"'), (32, '3/8"'), (48, '1/4"'), (64, '3/16"'),
                (96, '1/8"'), (128, '3/32"'))
 DOOR_OPEN = math.radians(30.0)
@@ -362,6 +364,17 @@ def _ancestors(obj):
         obj = obj.parent
 
 
+def _free_product(obj, on_walls):
+    """Whether obj is a product standing on its own (an island's
+    cabinet), not on a wall nor inside another product."""
+    return (em._is_product(obj) and obj.name not in on_walls
+            and not obj.get('IS_CAGE_GROUP')
+            and em._wall_of(obj) is None
+            and (obj.get('IS_GEONODE_CAGE') or not obj.hide_render)
+            and not any(em._is_product(p) and not p.get('IS_CAGE_GROUP')
+                        for p in _ancestors(obj)))
+
+
 def _room_parts(context):
     """The room from above, in metres: walls, product footprints, door
     swings, countertops, and where each wall's elevation looks from."""
@@ -518,12 +531,7 @@ def _room_parts(context):
     for obj in scope.objects(scene):
         if obj.get('IS_COUNTERTOP') and obj.type == 'MESH':
             out['tops'].append(world_hull(obj))
-        elif (em._is_product(obj) and obj.name not in on_walls
-                and not obj.get('IS_CAGE_GROUP')
-                and em._wall_of(obj) is None
-                and (obj.get('IS_GEONODE_CAGE') or not obj.hide_render)
-                and not any(em._is_product(p) and not p.get('IS_CAGE_GROUP')
-                            for p in _ancestors(obj))):
+        elif _free_product(obj, on_walls):
             poly = world_hull(obj)
             if len(poly) >= 3:
                 cx = sum(p[0] for p in poly) / len(poly)
@@ -610,6 +618,39 @@ def _opening(it, W, thickness, deps):
                       (W(it.x1, 0.0), W(it.x1, thickness))]}
 
 
+def _from_above(context, scene, k, box):
+    """The room's products seen straight down at k points to the metre
+    over box (x0, x1, y0, y1, world metres), countertops and model text
+    left off; None
+    when there is nothing to see."""
+    from . import iso
+    names, objs = set(), []
+    for wall in scope.room_walls(scene):
+        items = [it for it in views.wall_items(scene, wall)
+                 if it.kind != 'OPENING']
+        names |= em._print_owners(items, scene, molding=True)
+        objs += [it.obj for it in items]
+    on_walls = {o.name for o in objs}
+    for obj in scope.objects(scene):
+        if _free_product(obj, on_walls):
+            objs.append(obj)
+            names |= {obj.name} | {c.name for c in obj.children_recursive}
+    # Tops, and the notes the elevations print (text set in the model).
+    tops = {o.name for o in scope.objects(scene)
+            if o.get('IS_COUNTERTOP') or o.get('IS_2D_ANNOTATION')}
+    names = {n for n in names if n not in tops and not any(
+        a.name in tops for a in _ancestors(bpy.data.objects[n]))}
+    if not names:
+        return None
+    x0, x1, y0, y1 = box
+    z = max((o.matrix_world @ Vector(c)).z for o in objs
+            for c in o.bound_box) + 1.0
+    C = Matrix.Translation((x0, y0, z))     # looks down -Z, +Y up
+    drawing = iso.draw_view(context, C, (0.0, x1 - x0, 0.0, y1 - y0),
+                            names, k=k)
+    return drawing if drawing.calls else None
+
+
 def resolve_room(context, view, width, height):
     """ROOM_PLAN view: the whole room from above, at the largest
     drafting scale that goes in the room the sheet gives it."""
@@ -647,8 +688,23 @@ def resolve_room(context, view, width, height):
         pp = [P(p) for p in poly]
         out.lines([(pp[i], pp[(i + 1) % len(pp)]) for i in range(len(pp))])
 
+    # The cabinets as they are from above, every part's edges, with the
+    # tops left off so what is inside them shows; set first, since the
+    # picture it may come as is opaque. Boxes only if that finds nothing.
+    above = view.get('top_view', True) and _from_above(
+        context, scene, k, (x0, x1, y0, y1))
+    if above:
+        above.place(out, ox, oy)
     for poly in parts['walls']:
-        if len(poly) >= 3:
+        if len(poly) < 3:
+            continue
+        if above:
+            out.fill_color(WALL_FILL)
+            out.polygon([P(p) for p in poly], fill=True, stroke=False)
+            out.stroke_color(draft.INK)
+            out.line_width(0.8)
+            outline(poly)
+        else:
             draft.hatch(out, [P(p) for p in poly])
     # Doors and windows: a gap in the wall, its jambs, its swing.
     for opening in parts['openings']:
@@ -678,11 +734,12 @@ def resolve_room(context, view, width, height):
                  name, 6.0, angle=angle)
     out.stroke_color(draft.GREY)
     out.line_width(0.35)
-    for poly in parts['tops']:
+    for poly in ([] if above else parts['tops']):
         if len(poly) >= 3:
             outline(poly)
     order = {'UPPER': 0, 'APPLIANCE': 1, 'LOWER': 2}
-    for box in sorted(parts['boxes'], key=lambda b: order.get(b['kind'], 2)):
+    for box in sorted([] if above else parts['boxes'],
+                      key=lambda b: order.get(b['kind'], 2)):
         if box['kind'] == 'LOWER' and box.get('fill') and len(box['poly']) >= 3:
             out.fill_color(box['fill'])
             out.polygon([P(p) for p in box['poly']], fill=True, stroke=False)
@@ -700,7 +757,7 @@ def resolve_room(context, view, width, height):
         out.dash()
     out.stroke_color(draft.GREY)
     out.line_width(0.3)
-    for hinge, arc in parts['swings']:
+    for hinge, arc in ([] if above else parts['swings']):
         aa = [P(p) for p in arc]
         out.lines([(P(hinge), aa[-1])]
                   + [(aa[i], aa[i + 1]) for i in range(len(aa) - 1)])
