@@ -107,6 +107,8 @@ def _read(context, st):
     st['placed'] = [list((p.info or {}).get('placed', ())) for p in pages]
     st['notes'] = [list((p.info or {}).get('notes', ())) for p in pages]
     st['dims'] = [list((p.info or {}).get('dims', ())) for p in pages]
+    st['sheet_info'] = [dict((p.info or {}).get('sheet') or {})
+                        for p in pages]
     st['page'] = min(st.get('page', 0), max(len(pages) - 1, 0))
     st['stale'] = fresh
     st['scene'] = context.scene.name
@@ -577,6 +579,11 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             self._edited(context, "layout reset")
         elif ident == 'CLOSE':
             return self._close(context)
+        elif ident == 'SHEET':
+            st['sheet_menu'] = not st.get('sheet_menu')
+        elif ident in ('RENAME', 'SHEET_RESET') or (
+                isinstance(ident, tuple) and ident[0] in ('SHOW', 'PRESET')):
+            self._act_sheet(context, scene, ident)
         else:
             item = hud.selected_item(st)
             if item is None:
@@ -611,6 +618,36 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 st['dim_draft'] = st['dim_cursor'] = None
         return None
 
+    def _act_sheet(self, context, scene, ident):
+        """A row of the Sheet menu: show or leave off one of its views,
+        take a named layout, rename it, put it back."""
+        st = _st
+        info = hud.sheet_info(st)
+        kind, sid = info.get('kind'), info.get('id')
+        if not sid:
+            return
+        if ident == 'RENAME':
+            names = st.get('names') or []
+            current = names[st['page']] if st['page'] < len(names) else ""
+            bpy.ops.home_builder.drawings_rename_sheet(
+                'INVOKE_DEFAULT', scene_name=scene.name, sheet_id=sid,
+                name=current)
+        elif ident == 'SHEET_RESET':
+            sheets.reset_sheet(scene, sid)
+            self._edited(context, "sheet reset")
+        elif ident[0] == 'SHOW':
+            shown = next((on for k, _l, on in info.get('options') or ()
+                          if k == ident[1]), True)
+            sheets.show_sheet_view(scene, kind, sid, ident[1], not shown)
+            self._edited(context, "views on the sheet changed")
+        elif ident[0] == 'PRESET':
+            hidden = next((h for name, _l, h
+                           in sheets.SHEET_PRESETS.get(kind, ())
+                           if name == ident[1]), None)
+            if hidden is not None:
+                sheets.set_sheet_preset(scene, sid, hidden)
+                self._edited(context, "sheet layout changed")
+
     def _act_note(self, context, ident):
         st = _st
         entry = hud.selected_note(st)
@@ -639,6 +676,11 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         if st.get('quiet', 0) > 0:
             st['quiet'] -= 1
             st['gen'] = st['seen_gen'] = gen
+        if st.pop('reread', False):
+            # Changed from outside the preview (the Rename dialog).
+            _read(context, st)
+            area.tag_redraw()
+            return
         if context.scene.name != st['scene']:
             # The model went to another room: show that room's sheets.
             st['scene'] = context.scene.name
@@ -1004,6 +1046,29 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+class HOME_BUILDER_OT_drawings_rename_sheet(bpy.types.Operator):
+    """Give a drawing sheet a name of its own"""
+    bl_idname = 'home_builder.drawings_rename_sheet'
+    bl_label = "Rename Sheet"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    scene_name: bpy.props.StringProperty(options={'HIDDEN'})
+    sheet_id: bpy.props.StringProperty(options={'HIDDEN'})
+    name: bpy.props.StringProperty(
+        name="Name", description="Leave it empty for the name the "
+        "drawings give it")
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        scene = bpy.data.scenes.get(self.scene_name) or context.scene
+        sheets.rename_sheet(scene, self.sheet_id, self.name)
+        if _st:
+            _st['reread'] = True
+        return {'FINISHED'}
+
+
 def _menu(self, context):
     # Still being built: only offered with Developer Extras on.
     if context.preferences.view.show_developer_ui:
@@ -1016,6 +1081,7 @@ def _menu(self, context):
 
 def register():
     bpy.utils.register_class(HOME_BUILDER_OT_drawings_preview)
+    bpy.utils.register_class(HOME_BUILDER_OT_drawings_rename_sheet)
     bpy.types.VIEW3D_MT_view.append(_menu)
 
 
@@ -1027,4 +1093,5 @@ def unregister():
             pass
     _st.clear()
     bpy.types.VIEW3D_MT_view.remove(_menu)
+    bpy.utils.unregister_class(HOME_BUILDER_OT_drawings_rename_sheet)
     bpy.utils.unregister_class(HOME_BUILDER_OT_drawings_preview)

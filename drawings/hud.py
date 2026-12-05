@@ -5,7 +5,9 @@ Three groups of buttons, drawn like the rest of the viewport HUD:
 - down the left, the page list: each room, and the sheets of that room
   under it,
 - a bar at the bottom centre (previous / next sheet, fit, read again,
-  print, reset, close),
+  print, the sheet's own menu, reset, close),
+- with Sheet pressed, a panel down the right: which views the sheet
+  shows, its layouts, its name,
 - a small toolbar over the view that is selected on the sheet, with
   what can be done to that view (its scale, its place, its sections).
 
@@ -39,6 +41,9 @@ HINTS = {
     'PRINT': "Write the sheets to a PDF and open it",
     'RESET': "Put every sheet back to the automatic layout",
     'CLOSE': "Back to the 3D model",
+    'SHEET': "Choose what this sheet shows and what it is called",
+    'RENAME': "Give this sheet a name of its own",
+    'SHEET_RESET': "Put this sheet back to what the drawings show by rule",
     'SCALE_DOWN': "Draw this view at the next smaller scale",
     'SCALE_UP': "Draw this view at the next larger scale",
     'HOME': "Put this view back where the layout placed it",
@@ -120,6 +125,9 @@ def _bar(st, bounds, scene, s):
     for ident, label in (('FIT', "Fit"), ('REFRESH', "Refresh"),
                          ('PRINT', "Print PDF")):
         items.append((ident, label, _wide(label, s), None))
+    if count and sheet_info(st).get('id'):
+        items.append(('SHEET', "Sheet", _wide("Sheet", s),
+                      'ON' if st.get('sheet_menu') else None))
     if scene is not None and sheets.has_layout_edits(scene):
         items.append(('RESET', "Reset Layout", _wide("Reset Layout", s),
                       None))
@@ -200,7 +208,54 @@ def _pages(st, bounds, s):
     return out
 
 
-LIST_STATES = ('HEAD', 'ROW', 'ROW_ON')
+SHEET_W = 220.0             # the sheet's panel down the right
+
+
+def sheet_info(st):
+    """What the sheet on show says about itself (sheets.compose):
+    {'kind', 'id', 'options': [(kind, label, shown)], 'preset',
+    'renamed'}."""
+    info = st.get('sheet_info') or []
+    return (info[st['page']] or {}) if st.get('page', 0) < len(info) else {}
+
+
+def _sheet_panel(st, bounds, s):
+    """The Sheet menu: the views the sheet can show, ticked when it
+    does; its named layouts, the one it matches lit; rename, reset."""
+    info = sheet_info(st)
+    if not st.get('sheet_menu') or not info.get('id'):
+        return []
+    rows = []
+    if info.get('options'):
+        rows.append((('SHEAD', 0), "VIEWS ON THIS SHEET", HEAD_H * s, 'HEAD'))
+        for kind, label, shown in info['options']:
+            rows.append((('SHOW', kind), label, ROW_H * s,
+                         'CHECK_ON' if shown else 'CHECK'))
+    presets = sheets.SHEET_PRESETS.get(info.get('kind'), ())
+    if presets:
+        rows.append((('SHEAD', 1), "LAYOUT", HEAD_H * s, 'HEAD'))
+        for name, label, _hidden in presets:
+            rows.append((('PRESET', name), label, ROW_H * s,
+                         'ROW_ON' if info.get('preset') == name else 'ROW'))
+    rows.append((('SHEAD', 2), "SHEET", HEAD_H * s, 'HEAD'))
+    rows.append(('RENAME', "Rename Sheet...", ROW_H * s, 'ROW'))
+    rows.append(('SHEET_RESET', "Reset This Sheet", ROW_H * s, 'ROW'))
+    _xmin, xmax, _ymin, ymax = bounds
+    w = SHEET_W * s
+    x = xmax - w - 10 * s
+    top = ymax - 10 * s
+    total = sum(h for _i, _l, h, _st in rows)
+    out = [('PANEL', (x - 4 * s, top - total - 4 * s, w + 8 * s,
+                      total + 8 * s), None, 'LABEL')]
+    y = top
+    for ident, label, h, state in rows:
+        y -= h
+        out.append((ident, (x, y, w, h - 2 * s),
+                    _fit_label(label, w - 40 * s, s), state))
+    return out
+
+
+LIST_STATES = ('HEAD', 'ROW', 'ROW_ON', 'CHECK', 'CHECK_ON')
 
 
 def _draw_list(shader, listed, hover, s):
@@ -221,6 +276,22 @@ def _draw_list(shader, listed, hover, s):
         bright = hovered or state == 'ROW_ON'
         blf.color(0, *(Theme.TEXT_PRIMARY if bright else Theme.TEXT_NORMAL))
         pad = (8 if state == 'HEAD' else 14) * s
+        if state in ('CHECK', 'CHECK_ON'):
+            # A box, filled when the view is on the sheet.
+            b = 10 * s
+            bx, by = rx + pad, ry + (rh - b) / 2.0
+            shader.bind()
+            if state == 'CHECK_ON':
+                draw_round_rect(shader, bx, by, b, b, 2 * s, SELECTED)
+                draw_lines(shader, [(bx + 2 * s, by + 5 * s),
+                                    (bx + 4 * s, by + 2.5 * s),
+                                    (bx + 4 * s, by + 2.5 * s),
+                                    (bx + 8 * s, by + 8 * s)],
+                           (1.0, 1.0, 1.0, 1.0))
+            else:
+                draw_round_rect_outline(shader, bx, by, b, b, 2 * s,
+                                        Theme.BTN_BORDER)
+            pad += b + 8 * s
         y = ry + (rh - th) / 2.0 + 1
         if state == 'HEAD':
             y = ry + 4 * s
@@ -371,7 +442,7 @@ def layout(st, area, scene=None):
     bounds = get_visible_window_bounds(area)
     # The page list last: hit() takes the first thing under the cursor,
     # and its panel stands behind its rows.
-    pages = _pages(st, bounds, s)
+    pages = _pages(st, bounds, s) + _sheet_panel(st, bounds, s)
     return ([p for p in pages if p[0] != 'PANEL']
             + _bar(st, bounds, scene, s) + _tools(st, bounds, scene, s)
             + [p for p in pages if p[0] == 'PANEL'])

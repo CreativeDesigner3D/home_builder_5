@@ -152,8 +152,8 @@ def default_set(scene, room_index=0):
 # ---- The user's edits ----------------------------------------------------------
 
 EDIT_KEYS = ('moved', 'scales', 'cuts', 'together', 'notes', 'dims',
-             'crops')
-LAYOUT_KEYS = ('moved', 'scales', 'cuts', 'together', 'crops')
+             'crops', 'sheets')
+LAYOUT_KEYS = ('moved', 'scales', 'cuts', 'together', 'crops', 'sheets')
 SCALE_LADDER = (8, 12, 16, 24, 32, 48, 64, 96)      # the n of 1:n
 
 
@@ -162,7 +162,9 @@ def edits(scene):
     'cuts': {wall: [metres along it, ...]}, 'together': {wall: True},
     'notes': {view key: [{'x', 'y', 'text', 'tip'}]},
     'dims': {view key: [{'a', 'b', 'at', 'axis'}]},
-    'crops': {view key: [x0, y0, x1, y1]}} -- a note's place, a crop,
+    'crops': {view key: [x0, y0, x1, y1]},
+    'sheets': {sheet id: {'hide': [view kind, ...], 'name': str}}}
+    -- a note's place, a crop,
     its leader's tip and a dimension's points are in the view's own
     metres, so they stay on what they point at when the view is moved
     or drawn at another scale."""
@@ -274,6 +276,125 @@ def reset_edits(scene):
 def has_layout_edits(scene):
     kept = edits(scene)
     return any(kept[k] for k in LAYOUT_KEYS)
+
+
+# ---- What is on each sheet --------------------------------------------------
+#
+# The rule decides which sheets there are and which views each one may
+# show; the user picks which of those it does show, and what the sheet
+# is called. Kept by the sheet's id, so a sheet keeps its choices while
+# the model under it changes.
+
+# Views a sheet can go without, by the kind of sheet: (kind, label).
+SHEET_OPTIONS = {
+    'WALL': (('PLAN', "Plan strip"), ('ISO', "3D view"),
+             ('DETAILS', "Details")),
+    'ISLAND': (('ISO', "3D view"),),
+}
+# Named sets of views a sheet leaves off: (name, label, hidden kinds).
+SHEET_PRESETS = {
+    'WALL': (('FULL', "Plan, 3D and elevation", ()),
+             ('DETAILS', "Elevation and details", ('PLAN', 'ISO')),
+             ('ELEVATION', "Elevation only", ('PLAN', 'ISO', 'DETAILS'))),
+    'ISLAND': (('FULL', "Sides, plan and 3D", ()),
+               ('NO_ISO', "Sides and plan", ('ISO',))),
+}
+# What a sheet hides before the user has chosen: a company's drawing
+# standard sets it (set_default_hidden) for every new job.
+_default_hidden = {}
+
+
+def set_default_hidden(kind, hidden):
+    """The views a kind of sheet ('WALL', 'ISLAND') leaves off until the
+    user says otherwise."""
+    _default_hidden[kind] = tuple(hidden or ())
+
+
+def sheet_id(sheet):
+    """(kind of sheet, id) for a sheet the user can lay out: a wall's
+    sheet, an island's, the room's plan or 3D, or one named by an
+    extension. (None, None) for the rest (the sheets of sections)."""
+    if sheet.get('island'):
+        return 'ISLAND', 'ISLAND:' + str(sheet['island'])
+    kinds = [v.get('kind') for v in sheet.get('views', ())]
+    for view in sheet.get('views', ()):
+        if view.get('kind') == 'ELEVATION':
+            return 'WALL', 'WALL:' + str(view.get('wall'))
+    for kind in ('ROOM_PLAN', 'ROOM_ISO'):
+        if kind in kinds:
+            view = sheet['views'][kinds.index(kind)]
+            return kind, ':'.join([kind] + ([str(view['room'])]
+                                            if view.get('room') else []))
+    if sheet.get('name'):
+        return 'NAMED', 'NAMED:' + str(sheet['name'])
+    return None, None
+
+
+def sheet_hidden(kept, kind, sid):
+    conf = kept['sheets'].get(sid) or {}
+    if isinstance(conf.get('hide'), list):
+        return tuple(conf['hide'])
+    return _default_hidden.get(kind, ())
+
+
+def _sheet_conf(scene, sid, change):
+    data = edits(scene)
+    conf = dict(data['sheets'].get(sid) or {})
+    change(conf)
+    conf = {k: v for k, v in conf.items() if v is not None}
+    if conf:
+        data['sheets'][sid] = conf
+    else:
+        data['sheets'].pop(sid, None)
+    store_edits(scene, data)
+
+
+def show_sheet_view(scene, kind, sid, view_kind, shown):
+    hidden = [k for k in sheet_hidden(edits(scene), kind, sid)
+              if k != view_kind]
+    if not shown:
+        hidden.append(view_kind)
+    _sheet_conf(scene, sid, lambda c: c.update(hide=hidden))
+
+
+def set_sheet_preset(scene, sid, hidden):
+    _sheet_conf(scene, sid, lambda c: c.update(hide=list(hidden)))
+
+
+def rename_sheet(scene, sid, name):
+    name = (name or '').strip()
+    _sheet_conf(scene, sid, lambda c: c.update(name=name or None))
+
+
+def reset_sheet(scene, sid):
+    """The sheet back to its rule: its views and its name."""
+    _sheet_conf(scene, sid, lambda c: c.clear())
+
+
+def _lay_out_sheet(kept, sheet):
+    """Mark a sheet with its id and the user's choices: the views it
+    leaves off go, '_options' says which could show and which do,
+    '_preset' which named set it matches."""
+    kind, sid = sheet_id(sheet)
+    sheet['_kind'], sheet['_id'] = kind, sid
+    if sid is None:
+        return
+    conf = kept['sheets'].get(sid) or {}
+    if conf.get('name'):
+        sheet['name'] = str(conf['name'])
+        sheet['_renamed'] = True
+    hidden = sheet_hidden(kept, kind, sid)
+    there = {v.get('kind') for v in sheet['views']}
+    sheet['_options'] = [(k, label, k not in hidden)
+                         for k, label in SHEET_OPTIONS.get(kind, ())
+                         if k in there]
+    sheet['_preset'] = next(
+        (name for name, _label, h in SHEET_PRESETS.get(kind, ())
+         if set(h) & there == set(hidden) & there), None)
+    sheet['views'] = [v for v in sheet['views']
+                      if v.get('kind') not in hidden
+                      or v.get('kind') not in dict(
+                          SHEET_OPTIONS.get(kind, ()))]
 
 
 # ---- Typed notes ---------------------------------------------------------------
@@ -526,6 +647,8 @@ def drawing_set(scene, counters=None, source=None):
                'paper': s.get('paper'), 'label': s.get('label')}
               for s in data['sheets']]
     for sheet in sheets:
+        _lay_out_sheet(kept, sheet)
+    for sheet in sheets:
         for view in sheet['views']:
             key = view_key(view)
             view['_key'] = key
@@ -691,6 +814,10 @@ def compose(context, sheets, index, count=None):
     page.info['room'] = source.title if source is not None else scene.name
     page.info['scene'] = scene.name
     page.info['name'] = sheet_name(scene, sheet)
+    page.info['sheet'] = {'kind': sheet.get('_kind'), 'id': sheet.get('_id'),
+                          'options': list(sheet.get('_options') or ()),
+                          'preset': sheet.get('_preset'),
+                          'renamed': bool(sheet.get('_renamed'))}
     info = {'number': sheet.get('_number', index + 1),
             'count': count or len(sheets), 'sheet': sheet}
     area = None
