@@ -342,6 +342,9 @@ def _menu_layout(st, bounds, scene, bar, s):
 
 
 def _draw_menu(shader, rows, hover, s):
+    # The panel first, the rows over it (layout lists it last, so the
+    # rows are found first under the cursor).
+    rows = sorted(rows, key=lambda r: r[0] != 'MENU_PANEL')
     for ident, rect, label, state in rows:
         rx, ry, rw, rh = rect
         shader.bind()

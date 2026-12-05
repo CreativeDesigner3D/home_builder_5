@@ -1012,7 +1012,8 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             # A click off the open menu closes it; a row that is not a
             # tick closes it once it has done its part.
             rows = {part for part, *_r in hud.menu_items(st, scene,
-                                                         st['menu'])}
+                                                         st['menu'])
+                    if part}
             menu_button = isinstance(button, str) and button.startswith(
                 'MENU:')
             if button not in rows and not menu_button:
