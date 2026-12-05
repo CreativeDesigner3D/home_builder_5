@@ -733,16 +733,17 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                     sheets.show_sheet_marks(room, info['id'], shown)
             self._edited(context, "elevation markers "
                          + ("on" if shown else "off"))
-        elif ident == 'DECIMAL':
+        elif ident in ('DECIMAL', 'TITLES'):
             # The whole set reads one way: every room, as Show Elevation
             # keeps it for each.
             em = sheets.em
-            value = not em.show_option(scene, 'DECIMAL')
+            key = 'NO_TITLES' if ident == 'TITLES' else ident
+            value = not em.show_option(scene, key)
             for each in bpy.data.scenes:
                 if each != scene and not scope.room_walls(each):
                     continue
-                if em.show_option(each, 'DECIMAL') != value:
-                    em.toggle_show_option(each, 'DECIMAL')
+                if em.show_option(each, key) != value:
+                    em.toggle_show_option(each, key)
                     views.touch(each)       # its drawings read again
             _load(context, st)
         elif ident == 'PRINT':
@@ -1135,7 +1136,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 return {'RUNNING_MODAL'}
             if button in rows and button.split(':')[0] not in (
                     'SHOW', 'PRESET', 'PAPER', 'MARKS', 'DECIMAL',
-                    'MARKS_ALL'):
+                    'TITLES', 'MARKS_ALL'):
                 st['menu'] = None
         if event.type == 'LEFTMOUSE' and press:
             if button is not None:

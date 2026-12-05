@@ -477,7 +477,9 @@ def _room_parts(context):
 
     on_walls = set()
     outlines = []
-    for number, wall in enumerate(scope.room_walls(scene), 1):
+    numbers = scope.wall_numbers(scene)
+    for index, wall in enumerate(scope.room_walls(scene)):
+        number = numbers.get(wall.name, index + 1)
         F, Fi, length, _Hw = em._frame(wall)
         thickness = em._wall_dims(wall)[2]
 
@@ -574,7 +576,7 @@ def _room_parts(context):
             lowers = [it for it in items if it.kind != 'UPPER']
             uppers = [it for it in items if it.kind == 'UPPER']
             info.append({
-                'index': number - 1, 'W': W, 'Fi': Fi, 'r0': r0, 'r1': r1,
+                'index': index, 'W': W, 'Fi': Fi, 'r0': r0, 'r1': r1,
                 'x0': min(it.x0 for it in items),
                 'x1': max(it.x1 for it in items),
                 'front': min([b['y0'] for b in out['boxes'][-len(items):]

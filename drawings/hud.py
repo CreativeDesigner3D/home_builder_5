@@ -245,7 +245,10 @@ def menu_items(st, scene, menu):
             rows += [MENU_LINE,
                      ('DECIMAL', "Decimal Inches",
                       "25.875\" instead of 25 7/8\", on every sheet",
-                      sheets.em.show_option(scene, 'DECIMAL'), True)]
+                      sheets.em.show_option(scene, 'DECIMAL'), True),
+                     ('TITLES', "View Titles",
+                      "The bubble, name and scale under each view, on "
+                      "every sheet", sheets.titles_shown(scene), True)]
         marked = [i for i in st.get('sheet_info') or () if i.get('has_marks')]
         if marked:
             rows.append(('MARKS_ALL', "Elevation Markers",

@@ -113,6 +113,27 @@ def room_walls(scene):
     return [w for w in walls if w.name in kept]
 
 
+def wall_numbers(scene):
+    """{wall name: n} for the room's walls, numbered along the connected
+    runs of wall (find_wall_chains: closed loops first, then open runs)
+    as the room's wall labels count them. A part of a house keeps to
+    its own walls, in their order."""
+    walls = room_walls(scene)
+    if _limited(scene):
+        return {w.name: i for i, w in enumerate(walls, 1)}
+    numbers = {}
+    try:
+        from ..operators import walls as wall_ops
+        for chain in wall_ops.find_wall_chains(scene):
+            for wall in chain:
+                numbers.setdefault(wall.name, len(numbers) + 1)
+    except Exception:
+        numbers = {}
+    for wall in walls:
+        numbers.setdefault(wall.name, len(numbers) + 1)
+    return numbers
+
+
 def _root(obj):
     while obj.parent is not None:
         obj = obj.parent

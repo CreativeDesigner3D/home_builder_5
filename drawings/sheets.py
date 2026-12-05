@@ -114,8 +114,8 @@ def default_set(scene, room_index=0):
         source = scope.current()
         here = ({'room': source.room}
                 if source is not None and source.room else {})
-        sheets.append({'views': [{'kind': 'ROOM_PLAN', **here}]})
         sheets.append({'views': [{'kind': 'ROOM_ISO', **here}]})
+        sheets.append({'views': [{'kind': 'ROOM_PLAN', **here}]})
     cuts = []
     for wall in walls:
         on_sheet = [{'kind': 'ELEVATION', 'wall': wall.name},
@@ -843,10 +843,24 @@ def _letter(i):
 # ---- Composing a sheet ---------------------------------------------------------
 
 def _wall_title(scene, wall_name):
-    names = [w.name for w in scope.room_walls(scene)]
-    if wall_name in names:
-        return f"WALL {names.index(wall_name) + 1}"
+    number = scope.wall_numbers(scene).get(wall_name)
+    if number is not None:
+        return f"WALL {number}"
     return str(wall_name).upper()
+
+
+_titles = [True]
+
+
+def titles_shown(scene):
+    """Whether the sheets title their views (a bubble, the view's name,
+    its scale): one switch for the set, kept on each room."""
+    return not em.show_option(scene, 'NO_TITLES')
+
+
+def _view_title(page, *args, **kw):
+    if _titles[0]:
+        draft.view_title(page, *args, **kw)
 
 
 def _scale_text(label):
@@ -948,6 +962,7 @@ def compose(context, sheets, index, count=None):
     one room's part of it."""
     scene = context.scene
     sheet = sheets[index]
+    _titles[0] = titles_shown(scene)
     width, height = sheet.get('paper') or PAPER
     page = Drawing(width, height)
     source = scope.current()
@@ -1052,7 +1067,7 @@ def compose(context, sheets, index, count=None):
         dy = (y0 + 50.0 + ((y1 - y0) - 50.0 - d.height) / 2.0
               + view['_move'][1])
         _put(page, view, d, dx, dy)
-        draft.view_title(page, x0 + 40.0, y0 + 30.0, '3D', view['_sheet'],
+        _view_title(page, x0 + 40.0, y0 + 30.0, '3D', view['_sheet'],
                          f"3D: {_room_title(scene).upper()}", "")
     if elevations:
         elev = elevations[0]
@@ -1069,7 +1084,7 @@ def compose(context, sheets, index, count=None):
             ax, ay = e.anchors['wall_start']
             k = e.info['k']
             _put(page, elev, e, ex, ey, zero=(ax, ay))
-            draft.view_title(
+            _view_title(
                 page, ex + 40.0, ey + 30.0, elev['_mark'], elev['_sheet'],
                 f"ELEVATION: {_wall_title(scene, elev.get('wall'))}",
                 _scale_text(e.info.get('scale')),
@@ -1102,7 +1117,7 @@ def compose(context, sheets, index, count=None):
         rx, ry = x0 + view['_move'][0], y0 + 50.0 + view['_move'][1]
         _put(page, view, room, rx, ry,
              zero=room.anchors.get('origin', (0.0, 0.0)))
-        draft.view_title(page, x0 + 40.0, y0 + 30.0, 'P', view['_sheet'],
+        _view_title(page, x0 + 40.0, y0 + 30.0, 'P', view['_sheet'],
                          f"PLAN: {_room_title(scene).upper()}",
                          _scale_text(room.info.get('scale')))
         for wall_name, (mark, number) in (
@@ -1131,7 +1146,7 @@ def compose(context, sheets, index, count=None):
                                              + view['_move'][1])
         _put(page, view, d, ox, oy)
         if d.info.get('title'):
-            draft.view_title(page, ox + 18.0, max(oy - 26.0, y0 + 30.0),
+            _view_title(page, ox + 18.0, max(oy - 26.0, y0 + 30.0),
                              d.info.get('mark') or '', view['_sheet'],
                              str(d.info['title']).upper(),
                              _scale_text(d.info.get('scale')),
@@ -1145,7 +1160,7 @@ def compose(context, sheets, index, count=None):
                   + view['_move'][0])
         base_y = y0 + view['_move'][1]
         _put(page, view, s, wall_x, base_y + 92.0)
-        draft.view_title(page, wall_x - 130.0, base_y + 26.0, view['_mark'],
+        _view_title(page, wall_x - 130.0, base_y + 26.0, view['_mark'],
                          view['_sheet'],
                          f"SECTION: {_wall_title(scene, view.get('wall'))}",
                          scale, width=150.0)
@@ -1200,7 +1215,7 @@ def _compose_guests(context, page, guests, area):
                  'ROOM_ISO': f"3D: {_room_title(scene).upper()}",
                  'ISO': "3D"}.get(view.get('kind'))
         if title:
-            draft.view_title(page, ox + b[0] + 18.0, oy + b[1] - 26.0,
+            _view_title(page, ox + b[0] + 18.0, oy + b[1] - 26.0,
                              'P' if view.get('kind') == 'ROOM_PLAN' else '3D',
                              view['_sheet'], title,
                              _scale_text(d.info.get('scale'))
@@ -1290,7 +1305,7 @@ def _compose_island(context, page, sheet, area):
         dy = y - by0 + view['_move'][1]
         zero = d.anchors.get('wall_start', (0.0, 0.0))
         _put(page, view, d, dx, dy, zero=zero)
-        draft.view_title(page, x + view['_move'][0] - 13.0,
+        _view_title(page, x + view['_move'][0] - 13.0,
                          y + view['_move'][1] - 20.0, mark,
                          view.get('_sheet', ''), title,
                          _scale_text(d.info.get('scale') or scale),
