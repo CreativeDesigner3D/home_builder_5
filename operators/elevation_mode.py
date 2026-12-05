@@ -340,13 +340,65 @@ def wall_page(scene, wall, title=None):
             'title': title or f"{scene.name} - {name}"}
 
 
+def island_pages(scene):
+    """Pages for the room's islands: one for each side that products
+    face, drawn as a wall would be."""
+    try:
+        from ..drawings import island
+    except Exception:
+        return []
+    out = []
+    for group in island.islands(scene):
+        try:
+            found = island.sides(scene, group)
+        except Exception as exc:
+            print(f"Island pages: {exc}")
+            continue
+        for side in island.SIDES:
+            obj = found.get(side)
+            if obj is None or obj.plain:
+                continue
+            title = f"{scene.name} - {group.name} {island.SIDE_NAMES[side]}"
+            out.append(dict(wall_page(scene, obj, title),
+                            island=group.name))
+    return out
+
+
 def _default_pages():
     out = []
     for scene in _room_scenes():
         for wall in room_walls(scene):
             if wall_has_products(wall):
                 out.append(wall_page(scene, wall))
+        out.extend(island_pages(scene))
     return out
+
+
+def page_wall(page):
+    """The wall a WALL page draws. An island's side is built afresh from
+    its room, so call it with the room current: a room not yet shown has
+    no evaluated geometry to build it from."""
+    room = bpy.data.scenes.get(page.get('room') or "")
+    if page.get('island') and room is not None:
+        island_pages(room)          # registers its sides again
+    return wall_object(page.get('wall'))
+
+
+def evaluate_island_rooms(context):
+    """Bring every room with an island up to date, so its sides list as
+    they stand. Not from a draw: it evaluates the rooms."""
+    try:
+        from ..drawings import island
+    except Exception:
+        return
+    for room in _room_scenes():
+        if room == context.scene or not island.islands(room):
+            continue
+        try:
+            room.view_layers[0].update()
+        except Exception as exc:
+            print(f"Island pages: {exc}")
+    _page_cache.clear()
 
 
 def pages(context=None):
@@ -463,7 +515,7 @@ def show_page(context, page):
             context.area.tag_redraw()
         return True
     room = bpy.data.scenes.get(page.get('room') or "")
-    wall = bpy.data.objects.get(page.get('wall') or "")
+    wall = wall_object(page.get('wall'))
     if room is None or wall is None or _frame(wall) is None:
         return False
     _picture_clear()
@@ -485,6 +537,10 @@ def show_page(context, page):
         except Exception:
             pass
         keep = None
+    if page.get('island'):
+        wall = page_wall(page)
+        if wall is None or _frame(wall) is None:
+            return False
     return enter(context, wall, keep_view=keep)
 
 
@@ -793,7 +849,7 @@ def active_wall(context=None):
     scene = (context or bpy.context).scene
     if scene is None or scene.name != _state['scene']:
         return None
-    return bpy.data.objects.get(_state['wall'])
+    return wall_object(_state['wall'])
 
 
 def is_active(context=None):
@@ -1027,7 +1083,7 @@ def _fit_step(area, region, r3d):
     handler queues (the projection is only current after a draw)."""
     if _state is None:
         return
-    wall = bpy.data.objects.get(_state['wall'])
+    wall = wall_object(_state['wall'])
     fr = _frame(wall) if wall else None
     if fr is None:
         _state['fit'] = 0
@@ -1278,7 +1334,10 @@ def _isolate(context, wall):
     fr = _frame(wall)
     _F, Fi, length, height = fr
     scene = context.scene
-    extra = _in_front_roots(scene, wall, Fi, length, height)
+    if getattr(wall, 'is_stand_in', False):
+        extra = []          # it names what it shows itself
+    else:
+        extra = _in_front_roots(scene, wall, Fi, length, height)
     keep = {wall}
     keep.update(wall.children_recursive)
     for root in extra:
@@ -1474,6 +1533,8 @@ def constrain_snap(op, context):
         except Exception:
             pass
     _state['preview'] = names
+    if getattr(wall, 'is_stand_in', False):
+        return              # no wall to lock to: placement snaps as usual
 
     hit = getattr(op, 'hit_object', None)
     if hit is not None and _wall_of(hit) == wall \
@@ -4324,6 +4385,8 @@ def print_scope_keys(context, scope):
     """The keys of the pages a Print menu row prints, in print order:
     'PAGE' the page on screen, 'ROOM' every page of its room, 'ALL'
     every page."""
+    if scope in {'ALL', 'ROOM'}:
+        evaluate_island_rooms(context)
     listed = pages(context)
     if scope == 'ALL':
         return [p['key'] for p in listed]
@@ -5067,7 +5130,7 @@ def _side_render():
     if _state is None:
         return None
     scene = bpy.data.scenes.get(_state['scene'])
-    wall = bpy.data.objects.get(_state['wall'])
+    wall = wall_object(_state['wall'])
     if scene is None or wall is None or _frame(wall) is None:
         return None
     try:
@@ -7266,10 +7329,12 @@ def print_pages(context, filepath, keys, paper='AUTO',
         if page is None or page.get('kind') != 'WALL':
             continue
         room = bpy.data.scenes.get(page.get('room') or "")
-        wall = bpy.data.objects.get(page.get('wall') or "")
-        if room is None or wall is None:
+        if room is None or wall_object(page.get('wall')) is None:
             continue
         with _print_in_room(context, room) as ctx:
+            wall = page_wall(page)
+            if wall is None:
+                continue
             _paper, n, W, H = page_setup(
                 room, wall, paper=None if paper == 'AUTO' else paper,
                 text_scale=text_scale)
@@ -7372,6 +7437,7 @@ class home_builder_OT_elevation_print_pick(bpy.types.Operator):
     def invoke(self, context, event):
         self.pages.clear()
         here = current_page_key(context)
+        evaluate_island_rooms(context)
         for page in pages(context):
             item = self.pages.add()
             item.key = page['key']

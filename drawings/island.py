@@ -13,6 +13,7 @@ import math
 import bpy
 from mathutils import Matrix, Vector
 
+from .. import hb_types
 from ..operators import elevation_mode as em
 from . import scope
 
@@ -130,8 +131,25 @@ def islands(scene):
     return sorted(out, key=lambda g: g.name)
 
 
+def _corners(obj):
+    """The product's box corners, local. A room not yet shown has no
+    evaluated geometry; its cages' size inputs give the box then."""
+    pts = [tuple(c) for c in obj.bound_box]
+    if any(any(v) for v in pts):
+        return pts
+    try:
+        cage = hb_types.GeoNodeCage(obj)
+        dx, dy, dz = (cage.get_input(k) for k in ('Dim X', 'Dim Y', 'Dim Z'))
+        xs = (-dx, 0.0) if cage.get_input('Mirror X') else (0.0, dx)
+        ys = (-dy, 0.0) if cage.get_input('Mirror Y') else (0.0, dy)
+        zs = (-dz, 0.0) if cage.get_input('Mirror Z') else (0.0, dz)
+    except Exception:
+        return pts
+    return [(x, y, z) for x in xs for y in ys for z in zs]
+
+
 def _width(obj):
-    xs = [c[0] for c in obj.bound_box]
+    xs = [c[0] for c in _corners(obj)]
     return max(xs) - min(xs)
 
 
@@ -151,7 +169,7 @@ def _box(group):
     Gi = G.inverted_safe()
     pts = []
     for p in products:
-        pts += [Gi @ (p.matrix_world @ Vector(c)) for c in p.bound_box]
+        pts += [Gi @ (p.matrix_world @ Vector(c)) for c in _corners(p)]
     if not pts:
         return None
     return (G, min(p.x for p in pts), max(p.x for p in pts),
