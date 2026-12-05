@@ -719,6 +719,20 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             st['zoom'], st['pan'] = 1.0, [0.0, 0.0]
         elif ident == 'REFRESH':
             _load(context, st)
+        elif ident == 'MARKS_ALL':
+            # Every sheet with a plan at once, each kept as its own
+            # Sheet menu switch keeps it.
+            infos = st.get('sheet_info') or []
+            rooms = st.get('scenes') or []
+            marked = [(i, info) for i, info in enumerate(infos)
+                      if info.get('has_marks') and info.get('id')]
+            shown = not all(info.get('marks', True) for _i, info in marked)
+            for i, info in marked:
+                room = bpy.data.scenes.get(rooms[i]) if i < len(rooms)                     else None
+                if room is not None:
+                    sheets.show_sheet_marks(room, info['id'], shown)
+            self._edited(context, "elevation markers "
+                         + ("on" if shown else "off"))
         elif ident == 'DECIMAL':
             # The whole set reads one way: every room, as Show Elevation
             # keeps it for each.
@@ -1120,7 +1134,8 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 area.tag_redraw()
                 return {'RUNNING_MODAL'}
             if button in rows and button.split(':')[0] not in (
-                    'SHOW', 'PRESET', 'PAPER', 'MARKS', 'DECIMAL'):
+                    'SHOW', 'PRESET', 'PAPER', 'MARKS', 'DECIMAL',
+                    'MARKS_ALL'):
                 st['menu'] = None
         if event.type == 'LEFTMOUSE' and press:
             if button is not None:

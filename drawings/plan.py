@@ -140,6 +140,7 @@ def resolve(context, view, _width, _height):
 # ---- The whole room ------------------------------------------------------------
 
 WALL_FILL = (0.8, 0.8, 0.8)            # a wall cut through, on the room plan
+WALL_NAME_SIZE, WALL_NAME_MIN = 6.5, 4.0    # points, lettered in the wall
 ROOM_SCALES = ((24, '1/2"'), (32, '3/8"'), (48, '1/4"'), (64, '3/16"'),
                (96, '1/8"'), (128, '3/32"'))
 DOOR_OPEN = math.radians(30.0)
@@ -208,8 +209,9 @@ def _end_notes(obj, deps):
     return out
 
 
-def _text_along(page, cx, cy, text, size, angle):
-    """Text centred on (cx, cy), running at `angle`, never upside down."""
+def _text_along(page, cx, cy, text, size, angle, halo=True):
+    """Text centred on (cx, cy), running at `angle`, never upside down;
+    with a white halo under it, so it reads over line work."""
     if angle > math.pi / 2.0 + 1e-6 or angle < -math.pi / 2.0 - 1e-6:
         angle += math.pi
     if angle > math.pi:
@@ -218,7 +220,8 @@ def _text_along(page, cx, cy, text, size, angle):
     ca, sa = math.cos(angle), math.sin(angle)
     page.fill_color(draft.INK)
     page.text(cx - ca * w / 2.0 + sa * size * 0.35,
-              cy - sa * w / 2.0 - ca * size * 0.35, text, size, angle=angle)
+              cy - sa * w / 2.0 - ca * size * 0.35, text, size, angle=angle,
+              halo=(draft.WHITE, 2.5) if halo else None)
 
 
 def _meet(p, d, q, e):
@@ -538,7 +541,8 @@ def _room_parts(context):
                 out['swings'].append((W(hinge, front), arc))
         out['names'].append((W(length / 2.0, thickness / 2.0),
                              W(length / 2.0 + 1.0, thickness / 2.0),
-                             f"Wall {number}"))
+                             f"Wall {number}", thickness,
+                             W(length / 2.0, thickness)))
         if items:
             # Outside the wall, one row each from the wall out: the sink
             # and range centerlines, the run's overall (where it is not
@@ -826,9 +830,22 @@ def resolve_room(context, view, width, height):
         for face in opening['faces']:
             if len(face) >= 3:
                 out.polygon([P(p) for p in face], fill=True, stroke=False)
-    for at, toward, name in parts['names']:
+    for at, toward, name, thickness, back in parts['names']:
         (cx, cy), (tx, ty) = P(at), P(toward)
         angle = math.atan2(ty - cy, tx - cx)
+        if above:
+            # Lettered in the wall itself, as a drafter does, small
+            # enough to sit inside it; past its back where it is too thin.
+            band = thickness * k
+            size = min(WALL_NAME_SIZE, band * 0.55)
+            if size < WALL_NAME_MIN:
+                bx, by = P(back)
+                n = math.hypot(bx - cx, by - cy) or 1.0
+                size = WALL_NAME_SIZE
+                cx += (bx - cx) / n * (band / 2.0 + size * 0.5 + 3.0)
+                cy += (by - cy) / n * (band / 2.0 + size * 0.5 + 3.0)
+            _text_along(out, cx, cy, name, size, angle, halo=False)
+            continue
         if angle > math.pi / 2.0 + 1e-6 or angle < -math.pi / 2.0 - 1e-6:
             angle += math.pi            # never upside down
         w = hb_pdf.text_width(name, 6.0)

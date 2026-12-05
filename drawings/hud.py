@@ -246,6 +246,11 @@ def menu_items(st, scene, menu):
                      ('DECIMAL', "Decimal Inches",
                       "25.875\" instead of 25 7/8\", on every sheet",
                       sheets.em.show_option(scene, 'DECIMAL'), True)]
+        marked = [i for i in st.get('sheet_info') or () if i.get('has_marks')]
+        if marked:
+            rows.append(('MARKS_ALL', "Elevation Markers",
+                         "On the plans of every sheet",
+                         all(i.get('marks', True) for i in marked), True))
         if scene is not None and sheets.has_layout_edits(scene):
             rows += [MENU_LINE,
                      ('RESET', "Reset Layout",
