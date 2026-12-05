@@ -976,6 +976,49 @@ def _clear_of_hud(area, xmin, xmax):
     return xmin, xmax
 
 
+def _page_rect(region):
+    """(x0, y0, x1, y1) the page's furniture is pinned in: the legend in
+    its top left corner, the detail cards down its right edge. On paper
+    the sheet inside its margins and title strip; on screen what the
+    HUD, the page tabs and the bar leave of the view."""
+    if _print_scale is not None:
+        return (PRINT_MARGIN, PRINT_MARGIN + PRINT_TITLE,
+                region.width - PRINT_MARGIN, region.height - PRINT_MARGIN)
+    page = (_state or {}).get('page')
+    if page:
+        return tuple(page)
+    s = _s()
+    return (14 * s, 60 * s, region.width - 14 * s, region.height - 64 * s)
+
+
+def _screen_page(area):
+    """_page_rect on screen, measured from the HUD."""
+    s = _s()
+    xmin, xmax, ymin, ymax = get_visible_window_bounds(area)
+    xmin, xmax = _clear_of_hud(area, xmin, xmax)
+    top = ymax - 64 * s
+    try:
+        tabs = _tabs_layout(bpy.context, area)
+        if tabs:
+            top = min(r[1] for _p, r, _l in tabs) - 10 * s
+    except Exception:
+        pass
+    # Clear of the bar along the bottom (18 off the edge, 28 tall).
+    return (xmin + 14 * s, ymin + 60 * s, xmax - 14 * s, top)
+
+
+def _fit_zones(page, legend, cards_w, gap):
+    """Where the drawing may go on a page: right of the cards' column,
+    and under the legend or beside it (whichever lets it draw bigger is
+    the caller's to find)."""
+    x0, y0, x1, y1 = page
+    x1 -= cards_w
+    if legend is None:
+        return [(x0, y0, x1, y1)]
+    lw, lh = legend
+    return [(x0, y0, x1, y1 - lh - gap), (x0 + lw + gap, y0, x1, y1)]
+
+
 def _fit_step(area, region, r3d):
     """Measure the wall on screen and scale / centre it into the visible
     region with room for the dimensions. Runs from a timer the draw
@@ -1000,21 +1043,12 @@ def _fit_step(area, region, r3d):
         _state['fit'] = 0
         return
     s = _s()
-    xmin, xmax, ymin, ymax = get_visible_window_bounds(area)
-    xmin, xmax = _clear_of_hud(area, xmin, xmax)
-    # Room for two dimension tiers each side, the HUD rows above and the
-    # elevation bar below.
-    side = 120 * s
-    top = 150 * s
-    bottom = 130 * s
-    try:
-        # Room for the legend under the elevation.
-        bottom += _legend_height(bpy.data.scenes.get(_state['scene']),
-                                 wall, s)
-    except Exception:
-        pass
-    avail_w = max(100.0, (xmax - xmin) - 2 * side)
-    avail_h = max(100.0, (ymax - ymin) - top - bottom)
+    page = _screen_page(area)
+    _state['page'] = page
+    # Room for the dimension tiers round the wall.
+    side = 110 * s
+    top = 95 * s
+    bottom = 75 * s
     px_per_m = cur_w / length
     # Side views switched on take their room: the plan above the
     # elevation, the iso to its left.
@@ -1032,20 +1066,26 @@ def _fit_step(area, region, r3d):
                     more_w = (r - l) * px_per_m + (SIDE_GAP_PX + 70) * s
     except Exception as exc:
         print("Elevation fit side views:", exc)
-    # Detail cards stand to the right, a share of the wall's height each.
-    cards_w = 0.0
+    # The detail cards down the page's right edge, the legend in its
+    # top left corner: the wall takes the space they leave.
+    scene = bpy.data.scenes.get(_state['scene'])
+    cards_w = legend = None
     try:
-        cards_w = _cards_width(bpy.data.scenes.get(_state['scene']), wall,
-                               cur_h, cur_h, s)
+        cards_w = _cards_width(scene, wall, page[3] - page[1], s)
+        legend = _legend_size(scene, wall, s)
     except Exception as exc:
-        print("Elevation fit detail cards:", exc)
-    k = min(avail_w / (cur_w + more_w + cards_w),
-            avail_h / (cur_h + more_h))
-    # Centre the wall in the space left for it.
-    want_x = (xmin + xmax) / 2.0
-    want_y = ymin + bottom + avail_h / 2.0
+        print("Elevation fit page furniture:", exc)
+    best = None
+    for zx0, zy0, zx1, zy1 in _fit_zones(page, legend, cards_w or 0.0,
+                                          LEGEND_GAP_PX * s):
+        avail_w = max(100.0, (zx1 - zx0) - 2 * side)
+        avail_h = max(100.0, (zy1 - zy0) - top - bottom)
+        k = min(avail_w / (cur_w + more_w), avail_h / (cur_h + more_h))
+        if best is None or k > best[0]:
+            best = (k, (zx0 + zx1) / 2.0, zy0 + bottom + avail_h / 2.0)
+    k, want_x, want_y = best
     # The iso stands to the left of the elevation, the plan above it.
-    have_x = (p0.x + p1.x) / 2.0 - more_w / 2.0 + cards_w / 2.0
+    have_x = (p0.x + p1.x) / 2.0 - more_w / 2.0
     have_y = (p0.y + p1.y) / 2.0 + more_h / 2.0
     dx = (have_x - want_x) / px_per_m
     dz = (have_y - want_y) / px_per_m
@@ -3075,7 +3115,8 @@ def _layout(context, region, rv3d):
            tuple(round(v, 5) for row in rv3d.perspective_matrix for v in row),
            selected, show_option(scene, 'FACE_FRAME'),
            frozenset(st.get('preview', ())), _s(),
-           _cards_stamp(scene, wall), wall.get(CARDS_PROP))
+           _cards_stamp(scene, wall), wall.get(CARDS_PROP),
+           tuple(st.get('page') or ()))
     if _layout_cache.get('key') == key:
         return _layout_cache['result']
     _watch_molding(scene)
@@ -3700,6 +3741,7 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
     except Exception as exc:
         print(f"Elevation notes: {exc}")
     if side_views:
+        extra['page'] = _page_rect(region)
         try:
             _layout_cards(scene, wall, region, dims, extra, s)
         except Exception as exc:
@@ -4001,10 +4043,12 @@ SHOW_HINTS = {
 _menu = None            # the bar menu that is open (a BAR_MENUS key)
 
 
-def _menu_items(context, menu):
+def _menu_items(context, menu, full=True):
     """[(part, label, hint, check, enabled)] of a bar menu. `check` is
     True / False for a toggle, None for an action; `part` is what a
-    click on the row does (the bar's own part names)."""
+    click on the row does (the bar's own part names), None for a line
+    between groups. `full` False skips working out what the hints say
+    (the bar only asks whether a menu has rows)."""
     wall = active_wall(context)
     if wall is None:
         return []
@@ -4025,12 +4069,61 @@ def _menu_items(context, menu):
                  "Put moved and removed height strings back", None,
                  bool(store['moved'] or store['hidden']))]
     if menu == 'PAGE':
+        rows = []
+        if on_wall:
+            rows = _page_rows(context, wall, full)
         shown = current_page(context)
         if shown is not None and shown.get('swap') is not None:
             label = shown.get('swap_label') or "Other View"
             hint = shown.get('swap_hint') or "Switch how this page is shown"
-            return [('SWAP', label, hint, None, True)]
+            if rows:
+                rows.append(MENU_LINE)
+            rows.append(('SWAP', label, hint, None, True))
+        return rows
     return []
+
+
+MENU_LINE = (None, "", "", None, False)
+
+
+def _hold_page(wall, part):
+    """A Page menu row clicked: hold the page to a paper or a scale, or
+    leave it to choose ('PAPER:AUTO', 'SCALE:0')."""
+    kind, value = part.split(':', 1)
+    prop = SHEET_PAPER_PROP if kind == 'PAPER' else SHEET_SCALE_PROP
+    if value in ('AUTO', '0'):
+        if prop in wall:
+            del wall[prop]
+    else:
+        wall[prop] = value if kind == 'PAPER' else int(value)
+    _setup_cache.clear()
+    _bump_gen()
+
+
+def _page_rows(context, wall, full):
+    """The Page menu's paper and scale rows: Auto or one held."""
+    held_paper = wall.get(SHEET_PAPER_PROP) or 'AUTO'
+    held_scale = int(wall.get(SHEET_SCALE_PROP, 0) or 0)
+    now_paper = now_scale = ""
+    if full:
+        try:
+            paper, n, _W, _H = page_setup(context.scene, wall)
+            now_paper = "Prints on " + paper_label(paper)
+            now_scale = ("Prints at " + scale_label(n) if n
+                         else "Fitted: no scale on the list fits")
+        except Exception as exc:
+            print(f"Elevation page setup: {exc}")
+    rows = [('PAPER:AUTO', "Auto Paper", now_paper if held_paper == 'AUTO'
+             else "The smallest sheet the wall fits at scale",
+             held_paper == 'AUTO', True)]
+    rows += [('PAPER:' + key, label, "", held_paper == key, True)
+             for key, label in SHEET_PAPERS]
+    rows.append(MENU_LINE)
+    rows.append(('SCALE:0', "Auto Scale", now_scale if not held_scale
+                 else "The largest scale that fits", not held_scale, True))
+    rows += [('SCALE:%d' % n, scale_label(n), "", held_scale == n, True)
+             for n in MENU_SCALES]
+    return rows
 
 
 def _bar_layout(context, area):
@@ -4056,7 +4149,7 @@ def _bar_layout(context, area):
     if many:
         row.append(('NEXT', None, 28 * s))
     for key, label in BAR_MENUS:
-        if _menu_items(context, key):
+        if _menu_items(context, key, full=False):
             row.append(('MENU:' + key, label, wide(label) + 12 * s))
     row.append(('PRINT', "Print PDF", wide("Print PDF")))
     row.append(('EXIT', "Exit  Esc", wide("Exit  Esc")))
@@ -4083,10 +4176,12 @@ def _menu_layout(context, area):
         return None
     s = _s()
     pad = 6 * s
-    row_h = 38 * s
+
+    def row_h(part, hint):
+        return 9 * s if part is None else (38 * s if hint else 26 * s)
     toggles = any(check is not None for _p, _l, _h, check, _e in items)
     icons = any(part[5:] in _SHOW_GLYPHS for part, *_rest in items
-                if part.startswith('SHOW:'))
+                if part and part.startswith('SHOW:'))
     lead = (22 * s if toggles else 0.0) + (24 * s if icons else 0.0)
     blf.size(0, 12 * s)
     text_w = max(blf.dimensions(0, label)[0] for _p, label, *_r in items)
@@ -4094,15 +4189,16 @@ def _menu_layout(context, area):
     text_w = max([text_w] + [blf.dimensions(0, hint)[0]
                              for _p, _l, hint, *_r in items])
     w = max(button[2], lead + text_w + 10 * s + 2 * pad + 8 * s)
-    h = len(items) * row_h + 2 * pad
+    h = sum(row_h(part, hint) for part, _l, hint, *_r in items) + 2 * pad
     xmin, xmax, _ymin, _ymax = get_visible_window_bounds(area)
     x = min(max(button[0], xmin + 8 * s), xmax - 8 * s - w)
     y = button[1] + button[3] + 6 * s
     rows = []
     top = y + h - pad
     for part, label, hint, check, enabled in items:
-        top -= row_h
-        rows.append((part, (x + pad, top, w - 2 * pad, row_h), label, hint,
+        rh = row_h(part, hint)
+        top -= rh
+        rows.append((part, (x + pad, top, w - 2 * pad, rh), label, hint,
                      check, enabled))
     return {'rect': (x, y, w, h), 'rows': rows, 'toggles': toggles,
             'icons': icons}
@@ -4182,6 +4278,11 @@ def _draw_menu(context, area):
     for part, rect, label, hint, check, enabled in menu['rows']:
         rx, ry, rw, rh = rect
         shader.bind()
+        if part is None:
+            draw_lines(shader, [(rx + 6 * s, ry + rh / 2.0),
+                                (rx + rw - 6 * s, ry + rh / 2.0)],
+                       Theme.SEPARATOR)
+            continue
         if enabled and _hover == ('BAR', part):
             draw_round_rect(shader, rx, ry, rw, rh, 4 * s,
                             Theme.ROW_HOVER_BG)
@@ -4216,8 +4317,10 @@ def _draw_menu(context, area):
             cx += 24 * s
         blf.size(0, 12 * s)
         blf.color(0, *(Theme.TEXT_PRIMARY if enabled else Theme.TEXT_DIM))
-        blf.position(0, cx, ry + rh * 0.54, 0)
+        blf.position(0, cx, ry + (rh * 0.54 if hint else rh * 0.32), 0)
         draw_glyphs(0, label)
+        if not hint:
+            continue
         blf.size(0, 10.5 * s)
         blf.color(0, *(Theme.TEXT_HEADER if enabled else Theme.TEXT_DIM))
         blf.position(0, cx, ry + rh * 0.18, 0)
@@ -4856,10 +4959,10 @@ CARDS_PROP = 'HB_ELEVATION_CARDS'
 
 CARD_INK = (0.07, 0.07, 0.08, 1.0)
 CARD_GAP_PX = 14            # between cards
-CARD_ROWS = 3               # cards down the wall's height, on screen
-CARD_WIDE = 1.5             # a card is at most this wide, of its height
+CARD_SCREEN_W = 190.0       # px a card is wide on screen (at UI scale 1)
 CARD_PRINT_W = 2.6 * 72.0   # pt a card is wide on paper
 CARD_PRINT_TALL = 1.3       # and at most this tall, of that width
+CARD_MIN_SHRINK = 0.6       # cards shrink this far to keep to one column
 CARD_MIN_LINE = 0.8         # px (pt) the lightest line is drawn
 CARD_CAP = 0.70             # a capital's height, of the letter size
 CARD_LEADING = 1.25
@@ -4966,25 +5069,34 @@ def _cards(scene, wall):
     return cards
 
 
-def _cards_flow(cards, wall_px, limit, s):
+def _cards_flow(cards, limit, s):
     """Cards flowed top to bottom into columns no taller than `limit`:
     ([(card, x from the first column's left, y down from the top,
-    scale, w, h)], total width). On screen a card's height is a share of
-    the wall's (`wall_px`), so the cards zoom with the drawing; on paper
-    every card is the same width whatever the drawing's scale."""
+    scale, w, h)], total width). Every card is the same width whatever
+    the drawing's scale or zoom: they are the page's, not the wall's.
+    Cards a little too many for one column are set smaller (down to
+    CARD_MIN_SHRINK) to keep to it: a second column costs the drawing
+    a card's width."""
     gap = CARD_GAP_PX * s
-    out = []
-    x = y = col_w = 0.0
+    sizes = []
     for card in cards:
         cw, ch = card['size']
         big = max(0.25, min(4.0, card.get('scale') or 1.0))
         if _print_scale is not None:
             wide = CARD_PRINT_W * big
-            k = min(wide / cw, wide * CARD_PRINT_TALL / ch)
         else:
-            slot = max(24.0, (wall_px - (CARD_ROWS - 1) * gap) / CARD_ROWS)
-            slot *= big
-            k = min(slot / ch, slot * CARD_WIDE / cw)
+            wide = CARD_SCREEN_W * s * big
+        sizes.append(min(wide / cw, wide * CARD_PRINT_TALL / ch))
+    tall = sum(c['size'][1] * k for c, k in zip(cards, sizes))
+    room = limit - gap * (len(cards) - 1)
+    shrink = 1.0
+    if tall > room > 0.0:
+        shrink = max(CARD_MIN_SHRINK, room / tall)
+    out = []
+    x = y = col_w = 0.0
+    for card, k in zip(cards, sizes):
+        cw, ch = card['size']
+        k *= shrink
         w, h = cw * k, ch * k
         if y > 0.0 and y + h > limit + 0.5:
             x += col_w + gap
@@ -5044,30 +5156,18 @@ def _card_text(scene, pr, ox, oy, k, wide):
 
 
 def _layout_cards(scene, wall, region, dims, extra, s):
-    """Place the wall's cards (extra['cards']) to the right of the
-    elevation and everything that dimensions it, ready to draw:
+    """Place the wall's cards (extra['cards']) down the right edge of
+    the page from its top, column by column, ready to draw:
     {'id', 'title', 'rect', 'lines': {width: [points]}, 'texts',
     'masks'} in the layout's own units."""
     extra['cards'] = []
     cards = _cards(scene, wall)
     if not cards:
         return
-    _F, _Fi, length, height = _frame(wall)
-    sx, sy = extra['sx'], extra['sy']
-    _x0, bx1, _y0, _y1 = _print_bounds(dims, extra, 1.0, length, height)
-    wall_px = abs(sy(height) - sy(0.0))
-    top = sy(height)
-    if _print_scale is not None:
-        limit = region.height - 2 * PRINT_MARGIN - PRINT_TITLE
-    else:
-        limit = wall_px
-    flow, _total = _cards_flow(cards, wall_px, limit, s)
-    if _print_scale is not None:
-        # On the page whatever the wall's place on it.
-        tall = max(y + h for _c, _x, y, _k, _w, h in flow)
-        top = max(top, PRINT_MARGIN + PRINT_TITLE + tall)
-        top = min(top, region.height - PRINT_MARGIN)
-    left = bx1 + SIDE_GAP_PX * s
+    px0, py0, px1, py1 = extra['page']
+    flow, total = _cards_flow(cards, py1 - py0, s)
+    left = px1 - total
+    top = py1
     for card, cx, cy, k, w, h in flow:
         ox, oy = left + cx, top - cy - h
         lines = {}
@@ -5092,12 +5192,12 @@ def _layout_cards(scene, wall, region, dims, extra, s):
                                'texts': texts, 'masks': masks})
 
 
-def _cards_width(scene, wall, wall_px, limit, s):
-    """Room the cards take to the right of the elevation, gap included."""
+def _cards_width(scene, wall, limit, s):
+    """Room the cards take along the page's right edge, gap included."""
     cards = _cards(scene, wall)
     if not cards:
         return 0.0
-    return _cards_flow(cards, wall_px, limit, s)[1] + SIDE_GAP_PX * s
+    return _cards_flow(cards, limit, s)[1] + SIDE_GAP_PX * s
 
 
 def _draw_cards(region, extra, s):
@@ -5212,7 +5312,7 @@ def _print_cards(page, extra):
 # ---- Legend ------------------------------------------------------------------
 
 LEGEND_TITLE = "LEGEND"
-LEGEND_GAP_PX = 22          # under the lowest dimension
+LEGEND_GAP_PX = 22          # between the legend and the drawing
 
 
 def _legend_lines(scene, wall):
@@ -5232,32 +5332,31 @@ def _legend_lines(scene, wall):
     return lines
 
 
-def _legend_height(scene, wall, s):
-    """Room the legend takes under the elevation, gap included."""
+def _legend_size(scene, wall, s):
+    """(w, h) of the legend box, or None with nothing to list."""
     lines = _legend_lines(scene, wall)
     if not lines:
-        return 0.0
+        return None
     size = ANNOTATION_FONT_SIZE * s
-    return (len(lines) + 1) * size * 1.5 + 8 * s + LEGEND_GAP_PX * s
+    texts = [LEGEND_TITLE] + lines
+    w = max(_blf_measure(t, size) for t in texts) + 12 * s
+    return w, len(texts) * size * 1.5 + 8 * s
 
 
 def _legend_box(scene, wall, dims, extra, s):
     """(x, y, w, h, [(text, x, baseline y, is title)]) of the legend:
-    a box under the elevation's lowest dimension, from the wall's
-    start. None with nothing to list."""
+    a box in the page's top left corner. None with nothing to list."""
     lines = _legend_lines(scene, wall)
-    if not lines or extra is None:
+    if not lines or extra is None or not extra.get('page'):
         return None
     size = ANNOTATION_FONT_SIZE * s
     lh = size * 1.5
     pad = 6 * s
-    _F, _Fi, length, height = _frame(wall)
-    _x0, _x1, by0, _y1 = _print_bounds(dims, extra, 1.0, length, height)
     texts = [LEGEND_TITLE] + lines
     w = max(_blf_measure(t, size) for t in texts) + 2 * pad
     h = len(texts) * lh + 8 * s
-    x = extra['sx'](0.0)
-    y = by0 - LEGEND_GAP_PX * s - h
+    x = extra['page'][0]
+    y = extra['page'][3] - h
     out = []
     for i, t in enumerate(texts):
         out.append((t, x + pad, y + h - 4 * s - (i + 1) * lh + lh * 0.3,
@@ -5480,8 +5579,6 @@ def _draw():
 
 # ---- Print -----------------------------------------------------------------------
 
-PRINT_PAPER = {'TABLOID': (17 * 72.0, 11 * 72.0),
-               'LETTER': (11 * 72.0, 8.5 * 72.0)}
 PRINT_MARGIN = 36.0         # pt round the drawing
 PRINT_TITLE = 30.0          # pt strip along the bottom for the title
 PRINT_TEXT_SCALE = 0.58     # screen px -> pt for text, tiers and strokes
@@ -5614,52 +5711,183 @@ def layout_pads(wall, dims, extra):
     return (sx(0.0) - x0, x1 - sx(length), sy(0.0) - y0, y1 - sy(height))
 
 
-def _print_fit(scene, wall, W, H, extra=None, scale=None):
-    """(view, scale label) that fits the wall and every dimension on the
-    page at the largest drafting scale that will go, or at `scale` (the
-    n of 1:n, one of PRINT_SCALES) whether it goes or not."""
+def _pt_per_m(n):
+    """Points to the metre at the drafting scale 1:n."""
+    return 72.0 / 0.0254 / n
+
+
+def _print_needs(scene, wall, W, H, extra=None):
+    """What the wall needs on a W x H pt page, whatever its scale: the
+    room its dimensions, side views, legend and cards take, and the
+    places the drawing may go with the largest k (pt to the metre) each
+    allows: {'zones': [(rect, k)], ...}."""
     _F, Fi, L, Hw = _frame(wall)
     region = _PrintRegion(W, H)
-    area_w = W - 2 * PRINT_MARGIN
-    area_h = H - 2 * PRINT_MARGIN - PRINT_TITLE
-    k0 = 0.5 * min(area_w / L, area_h / Hw)
-    view = _print_view(Fi, k0, PRINT_MARGIN, PRINT_MARGIN + PRINT_TITLE,
-                       W, H)
-    front = extra
-    dims, extra = _print_layout(scene, wall, region, view, front)
+    ax0, ay0, ax1, ay1 = _page_rect(region)
+    k0 = 0.5 * min((ax1 - ax0) / L, (ay1 - ay0) / Hw)
+    view = _print_view(Fi, k0, ax0, ay0, W, H)
+    dims, extra = _print_layout(scene, wall, region, view, extra)
     x0, x1, y0, y1 = _print_bounds(dims, extra, k0, L, Hw)
+    s = _s()
     # The dimension tiers keep their size in pt whatever the scale.
-    pad_l = extra['sx'](0.0) - x0
-    # The legend hangs under the lowest dimension, at a fixed size.
-    legend_h = _legend_height(scene, wall, _s())
-    pad_b = extra['sy'](0.0) - y0 + legend_h
-    extra_w = (x1 - x0) - k0 * L + _cards_width(scene, wall, 0.0, area_h,
-                                                 _s())
-    extra_h = (y1 - y0) - k0 * Hw + legend_h
+    m = {'Fi': Fi, 'L': L, 'Hw': Hw,
+         'pad_l': extra['sx'](0.0) - x0, 'pad_b': extra['sy'](0.0) - y0,
+         'dims_w': (x1 - x0) - k0 * L, 'dims_h': (y1 - y0) - k0 * Hw,
+         'more_w': 0.0, 'more_h': 0.0, 'gap_w': 0.0, 'gap_h': 0.0,
+         'iso_h': 0.0}
     # Side views scale with the wall; the gap to them does not.
-    more_w = more_h = gap_w = gap_h = iso_h = 0.0
     for kind, rect in (extra.get('side') or {}).items():
         l, r, b, t = rect[5]
         if kind == 'PLAN':
-            more_h, gap_h = t - b, SIDE_GAP_PX * _s()
+            m['more_h'], m['gap_h'] = t - b, SIDE_GAP_PX * s
         else:
-            more_w, gap_w, iso_h = r - l, SIDE_GAP_PX * _s(), t - b
-    k = min((area_w - extra_w - gap_w) / (L + more_w),
-            (area_h - extra_h - gap_h) / (Hw + more_h))
-    if iso_h:
-        k = min(k, area_h / iso_h)
+            m['more_w'], m['gap_w'], m['iso_h'] = r - l, SIDE_GAP_PX * s, t - b
+    zones = _fit_zones((ax0, ay0, ax1, ay1), _legend_size(scene, wall, s),
+                       _cards_width(scene, wall, ay1 - ay0, s),
+                       LEGEND_GAP_PX * s)
+    out = []
+    for z in zones:
+        zw, zh = z[2] - z[0], z[3] - z[1]
+        k = min((zw - m['dims_w'] - m['gap_w']) / (L + m['more_w']),
+                (zh - m['dims_h'] - m['gap_h']) / (Hw + m['more_h']))
+        if m['iso_h']:
+            k = min(k, zh / m['iso_h'])
+        out.append((z, k))
+    m['zones'] = out
+    return m
+
+
+def _print_fit(scene, wall, W, H, extra=None, scale=None):
+    """(view, scale label) that fits the wall and every dimension on the
+    page at the largest drafting scale that will go, or at `scale` (the
+    n of 1:n, one of PRINT_SCALES) whether it goes or not. The drawing
+    goes under the legend or beside it, whichever lets it draw bigger."""
+    m = _print_needs(scene, wall, W, H, extra)
+    zones = m['zones']
     label = None
-    for n, text in PRINT_SCALES:
-        pt_per_m = 72.0 / 0.0254 / n
-        if (n == scale) if scale else (pt_per_m <= k):
-            k, label = pt_per_m, f"{text} = 1'-0\""
-            break
+    if scale:
+        k = _pt_per_m(scale)
+        going = [zk for zk in zones if zk[1] >= k - 1e-9] or zones
+        zone = max(going, key=lambda zk: zk[1])[0]
+        label = next((f"{text} = 1'-0\"" for n, text in PRINT_SCALES
+                      if n == scale), None)
+    else:
+        zone, k = max(zones, key=lambda zk: zk[1])
+        for n, text in PRINT_SCALES:
+            if _pt_per_m(n) <= k:
+                k, label = _pt_per_m(n), f"{text} = 1'-0\""
+                break
+    zw, zh = zone[2] - zone[0], zone[3] - zone[1]
+    cw = k * (m['L'] + m['more_w']) + m['dims_w'] + m['gap_w']
+    ch = k * (m['Hw'] + m['more_h']) + m['dims_h'] + m['gap_h']
     # The iso to the left of the elevation, the plan above it.
-    ox = (PRINT_MARGIN + pad_l + gap_w + k * more_w
-          + (area_w - (k * (L + more_w) + extra_w + gap_w)) / 2.0)
-    oy = (PRINT_MARGIN + PRINT_TITLE + pad_b
-          + (area_h - (k * (Hw + more_h) + extra_h + gap_h)) / 2.0)
-    return _print_view(Fi, k, ox, oy, W, H), label
+    ox = zone[0] + m['pad_l'] + m['gap_w'] + k * m['more_w'] + (zw - cw) / 2.0
+    oy = zone[1] + m['pad_b'] + (zh - ch) / 2.0
+    return _print_view(m['Fi'], k, ox, oy, W, H), label
+
+
+# ---- Paper and scale ---------------------------------------------------------
+# Each wall's page picks its paper and drafting scale: the largest scale
+# on the list that fits, tried on every paper in turn before the scale
+# steps down (a wide wall grows onto the bigger sheet rather than print
+# smaller). The page can be held to one paper or one scale from the
+# bar's Page menu; that is kept on the wall.
+
+SHEET_PAPER_PROP = 'HB_ELEVATION_PAPER'     # paper key, absent = auto
+SHEET_SCALE_PROP = 'HB_ELEVATION_SCALE'     # n of 1:n, absent = auto
+SHEET_PAPERS = (('LETTER', '8.5" x 11"'), ('LEGAL', '8.5" x 14"'),
+                ('TABLOID', '11" x 17"'))
+_SHEET_INCHES = {'LETTER': (8.5, 11.0), 'LEGAL': (8.5, 14.0),
+                 'TABLOID': (11.0, 17.0)}
+# Scales the Page menu offers, n of 1:n.
+MENU_SCALES = (12, 16, 24, 32, 48, 64, 96)
+_page_rules = {'papers': None, 'scales': None}
+_setup_cache = {}
+
+
+def set_page_rules(papers=None, scales=None):
+    """How a page picks its paper and scale when it is left to choose.
+    `papers` is fn() -> paper keys to try, smallest first (default
+    Tabloid only); `scales` the n of 1:n to try, largest first (default
+    every drafting scale). None puts a rule back to its default."""
+    _page_rules['papers'] = papers
+    _page_rules['scales'] = tuple(scales) if scales else None
+    _setup_cache.clear()
+
+
+def paper_points(paper):
+    """(W, H) pt of a paper key, landscape."""
+    w, h = _SHEET_INCHES.get(paper, _SHEET_INCHES['TABLOID'])
+    return max(w, h) * 72.0, min(w, h) * 72.0
+
+
+def paper_label(paper):
+    return next((label for key, label in SHEET_PAPERS if key == paper),
+                paper.title())
+
+
+def scale_label(n):
+    return next((f"{text} = 1'-0\"" for m, text in PRINT_SCALES if m == n),
+                f"1:{n}")
+
+
+def _paper_ladder():
+    papers = None
+    if _page_rules['papers'] is not None:
+        try:
+            papers = tuple(p for p in _page_rules['papers']()
+                           if p in _SHEET_INCHES)
+        except Exception as exc:
+            print(f"Elevation paper rule: {exc}")
+    return papers or ('TABLOID',)
+
+
+def page_setup(scene, wall, inset=(0.0, 0.0), paper=None,
+               text_scale=PRINT_TEXT_SCALE):
+    """(paper, n, W, H) a wall's page prints on: the paper key, the n of
+    the 1:n drafting scale (None when nothing on the list fits: the print
+    then fits the wall off the list) and the paper's size in pt,
+    landscape. `inset` (pt across, pt down) is what the caller keeps of
+    the sheet for its own title block. `paper` holds the page to one
+    paper whatever the wall says."""
+    global _print_scale
+    held_paper = paper or wall.get(SHEET_PAPER_PROP)
+    held_scale = int(wall.get(SHEET_SCALE_PROP, 0) or 0)
+    papers = ((held_paper,) if held_paper in _SHEET_INCHES
+              else _paper_ladder())
+    scales = ((held_scale,) if held_scale
+              else _page_rules['scales'] or tuple(n for n, _t in PRINT_SCALES))
+    key = (_gen, scene.name, wall.name, papers, scales, tuple(inset),
+           text_scale)
+    if _setup_cache.get('key') == key:
+        return _setup_cache['result']
+    front = None
+    if _state is None or _state.get('wall') != wall.name:
+        front = _front_names(scene, wall)
+    saved = _print_scale
+    _print_scale = text_scale
+    result = None
+    try:
+        best = {}
+        for paper_key in papers:
+            W, H = paper_points(paper_key)
+            m = _print_needs(scene, wall, W - inset[0], H - inset[1],
+                               front)
+            best[paper_key] = max(k for _z, k in m['zones'])
+        for n in scales:
+            fit = next((p for p in papers
+                        if best[p] >= _pt_per_m(n) - 1e-9), None)
+            if fit is not None:
+                result = (fit, n)
+                break
+        if result is None:
+            result = (papers[-1], held_scale or None)
+    finally:
+        _print_scale = saved
+    result = result + paper_points(result[0])
+    _setup_cache['key'] = key
+    _setup_cache['result'] = result
+    return result
 
 
 # Line work: every face turned to the viewer, painted back to front in
@@ -6561,19 +6789,22 @@ def _print_title(page, scene, wall, label, W):
               right, 9)
 
 
-def print_wall(context, filepath, paper='TABLOID',
+def print_wall(context, filepath, paper='AUTO',
                text_scale=PRINT_TEXT_SCALE, wall=None):
     """Write a wall to `filepath` as a one-page PDF: the products' line
     work at a drafting scale with the view's dimensions and notes over
     it, all as vectors. The wall on screen, or `wall` of the context's
-    scene with no elevation showing. Returns the path written."""
+    scene with no elevation showing. `paper` 'AUTO' takes the page's own
+    paper and scale (page_setup). Returns the path written."""
     if wall is None:
         wall = active_wall(context)
         if wall is None:
             raise RuntimeError("No wall is shown in elevation")
-    W, H = PRINT_PAPER.get(paper, PRINT_PAPER['TABLOID'])
+    _paper, n, W, H = page_setup(
+        context.scene, wall, paper=None if paper == 'AUTO' else paper,
+        text_scale=text_scale)
     doc = hb_pdf.Document()
-    draw_wall(doc.add_page(W, H), context, wall, W, H, text_scale)
+    draw_wall(doc.add_page(W, H), context, wall, W, H, text_scale, scale=n)
     return _print_save(doc, filepath)
 
 
@@ -6694,9 +6925,11 @@ class home_builder_OT_elevation_print(bpy.types.Operator):
         name="File", subtype='FILE_PATH', default="",
         description="Where to write the PDF (blank: beside the .blend)")
     paper: bpy.props.EnumProperty(
-        name="Paper", default='TABLOID',
-        items=(('TABLOID', "Tabloid 17 x 11", ""),
-               ('LETTER', "Letter 11 x 8.5", "")))
+        name="Paper", default='AUTO',
+        items=(('AUTO', "Auto", "The paper and scale the page picks"),
+               ('LETTER', "Letter 11 x 8.5", ""),
+               ('LEGAL', "Legal 14 x 8.5", ""),
+               ('TABLOID', "Tabloid 17 x 11", "")))
     text_scale: bpy.props.FloatProperty(
         name="Text Size", default=PRINT_TEXT_SCALE, min=0.3, max=2.0,
         description="Text, spacing and line weight on paper, against "
@@ -7232,7 +7465,7 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
             context.area.tag_redraw()
             return {'FINISHED'}
         if got is not None and got[0] == 'BAR' \
-                and not got[1].startswith('SHOW:'):
+                and not got[1].startswith(('SHOW:', 'PAPER:', 'SCALE:')):
             _menu = None                # toggles keep the menu open
         if got is not None and got[0] == 'TAB':
             if got[1]['key'] != current_page_key(context) \
@@ -7338,6 +7571,14 @@ class home_builder_OT_elevation_click(bpy.types.Operator):
                 if got[1][5:] in ('PLAN', 'ISO', 'DETAILS') \
                         and _state is not None:
                     _state['fit'] = 3       # make room for it, or close up
+            elif got[1].startswith(('PAPER:', 'SCALE:')):
+                wall = active_wall(context)
+                if wall is not None:
+                    _hold_page(wall, got[1])
+                    try:
+                        bpy.ops.ed.undo_push(message="Page Paper and Scale")
+                    except Exception:
+                        pass
             elif got[1] == 'SWAP':
                 if not swap_page(context):
                     self.report({'WARNING'}, "That page could not be shown")
