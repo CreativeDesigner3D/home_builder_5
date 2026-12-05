@@ -6675,6 +6675,8 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
             ev = ev.reshape(-1, 2)
         finally:
             ob.to_mesh_clear()
+        if _inside_out(co, lv, start, total, M):
+            nrm = -nrm
         facing = nrm[:, 1] < -1e-4
         if not facing.any():
             continue
@@ -6727,6 +6729,28 @@ def _print_faces_now(context, owners, Fi, view, deep=False):
             faces.append((float(co[vs, 1].mean()), poly, edges, fill,
                           part))
     return faces
+
+
+def _inside_out(co, lv, start, total, M):
+    """Whether a mesh's faces are wound inward (a sweep run backward
+    along its path): its signed volume, in its own space, is below
+    zero. Its normals then point in, and the faces turned to the viewer
+    are its far side."""
+    import numpy as np
+    n = total - 2
+    keep = n > 0
+    if not keep.any():
+        return False
+    n, first = n[keep], start[keep]
+    poly = np.repeat(np.arange(len(n)), n)
+    k = np.arange(int(n.sum())) - np.repeat(np.cumsum(n) - n, n) + 1
+    # About its own middle: an open end then tips the sum less.
+    mid = co.mean(axis=0)
+    a = co[lv[first[poly]]] - mid
+    b = co[lv[first[poly] + k]] - mid
+    c = co[lv[first[poly] + k + 1]] - mid
+    vol = float(np.einsum('ij,ij->i', a, np.cross(b, c)).sum())
+    return vol * np.linalg.det(M[:3, :3]) < -1e-12
 
 
 INTERIOR_MARKERS = ('IS_FACE_FRAME_INTERIOR_PART',
