@@ -657,7 +657,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         elif ident == 'CLOSE':
             return self._close(context)
         elif ident in ('RENAME', 'SHEET_RESET', 'SHEET_UP', 'SHEET_DOWN',
-                       'SHEET_ADD', 'SHEET_REMOVE') or (
+                       'SHEET_ADD', 'SHEET_REMOVE', 'MARKS') or (
                 isinstance(ident, tuple) and ident[0] in ('SHOW', 'PRESET')):
             self._act_sheet(context, scene, ident)
         else:
@@ -714,6 +714,9 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             bpy.ops.home_builder.drawings_rename_sheet(
                 'INVOKE_DEFAULT', scene_name=scene.name, sheet_id=sid,
                 name=current)
+        elif ident == 'MARKS':
+            sheets.show_sheet_marks(scene, sid, not info.get('marks', True))
+            self._edited(context, "elevation markers changed")
         elif ident == 'SHEET_RESET':
             sheets.reset_sheet(scene, sid)
             self._edited(context, "sheet reset")
@@ -1021,7 +1024,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 area.tag_redraw()
                 return {'RUNNING_MODAL'}
             if button in rows and button.split(':')[0] not in (
-                    'SHOW', 'PRESET', 'PAPER'):
+                    'SHOW', 'PRESET', 'PAPER', 'MARKS'):
                 st['menu'] = None
         if event.type == 'LEFTMOUSE' and press:
             if button is not None:

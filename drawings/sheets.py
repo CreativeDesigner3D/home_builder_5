@@ -166,7 +166,9 @@ def edits(scene):
     'dims': {view key: [{'a', 'b', 'at', 'axis'}]},
     'crops': {view key: [x0, y0, x1, y1]},
     'sheets': {sheet id: {'hide': [view kind, ...], 'name': str,
-                          'paper': 'LETTER' | 'LEGAL' | 'TABLOID'}},
+                          'paper': 'LETTER' | 'LEGAL' | 'TABLOID',
+                          'marks': False when its plans leave off the
+                          elevation markers}},
     'on_sheet': {view key: sheet id it was moved to},
     'order': {'ids': [sheet id, ...]}, 'added': {sheet id: {}}}
     -- a note's place, a crop,
@@ -386,6 +388,13 @@ def set_sheet_paper(scene, sid, paper):
     _sheet_conf(scene, sid, lambda c: c.update(paper=paper))
 
 
+def show_sheet_marks(scene, sid, shown):
+    """Draw the elevation markers on the sheet's plans, or leave them
+    off."""
+    _sheet_conf(scene, sid, lambda c: c.update(
+        marks=None if shown else False))
+
+
 def reset_sheet(scene, sid):
     """The sheet back to its rule: its views and its name."""
     _sheet_conf(scene, sid, lambda c: c.clear())
@@ -503,6 +512,7 @@ def _lay_out_sheet(kept, sheet):
     if conf.get('name'):
         sheet['name'] = str(conf['name'])
         sheet['_renamed'] = True
+    sheet['_marks'] = conf.get('marks') is not False
     if conf.get('paper') in em._SHEET_INCHES:
         sheet['paper'] = em.paper_points(conf['paper'])
         sheet['_paper'] = conf['paper']
@@ -949,7 +959,11 @@ def compose(context, sheets, index, count=None):
                           'preset': sheet.get('_preset'),
                           'renamed': bool(sheet.get('_renamed')),
                           'added': bool(sheet.get('added')),
-                          'paper': sheet.get('_paper') or DEFAULT_PAPER}
+                          'paper': sheet.get('_paper') or DEFAULT_PAPER,
+                          'marks': sheet.get('_marks', True),
+                          'has_marks': any(v.get('kind') in ('PLAN',
+                                                             'ROOM_PLAN')
+                                           for v in sheet['views'])}
     info = {'number': sheet.get('_number', index + 1),
             'count': count or len(sheets), 'sheet': sheet}
     area = None
@@ -1076,7 +1090,8 @@ def compose(context, sheets, index, count=None):
                     py = y1 - 6.0 - p.info['top'] + plan['_move'][1]
                     _put(page, plan, p, px, py)
                     mx, my = p.anchors['marker']
-                    if _shows(page, px + mx, py + my, 40.0):
+                    if sheet.get('_marks', True) and _shows(
+                            page, px + mx, py + my, 40.0):
                         draft.elevation_marker(page, px + mx, py + my,
                                                elev['_mark'], elev['_sheet'])
     for view in by_kind.get('ROOM_PLAN', [])[:1]:
@@ -1090,7 +1105,9 @@ def compose(context, sheets, index, count=None):
         draft.view_title(page, x0 + 40.0, y0 + 30.0, 'P', view['_sheet'],
                          f"PLAN: {_room_title(scene).upper()}",
                          _scale_text(room.info.get('scale')))
-        for wall_name, (mark, number) in view.get('_marks', {}).items():
+        for wall_name, (mark, number) in (
+                view.get('_marks', {}) if sheet.get('_marks', True)
+                else {}).items():
             at = room.anchors.get('marker:' + wall_name)
             if at is not None and _shows(page, rx + at[0], ry + at[1],
                                          40.0):

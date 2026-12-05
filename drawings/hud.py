@@ -252,6 +252,10 @@ def menu_items(st, scene, menu):
             return []
         rows = [('SHOW:' + kind, label, "", shown, True)
                 for kind, label, shown in info.get('options') or ()]
+        if info.get('has_marks'):
+            rows.append(('MARKS', "Elevation Markers",
+                         "On the plan, pointing at each elevation",
+                         bool(info.get('marks', True)), True))
         presets = sheets.SHEET_PRESETS.get(info.get('kind'), ())
         if presets:
             rows.append(MENU_LINE)

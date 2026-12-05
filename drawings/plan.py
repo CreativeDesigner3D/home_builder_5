@@ -10,6 +10,7 @@ depths. Door swings, countertops and whole-room plans come later.
 """
 
 import math
+import re
 
 from mathutils import Vector
 
@@ -143,11 +144,91 @@ DOOR_OPEN = math.radians(30.0)
 DOOR_ROLES = {'LEFT_DOOR': -1, 'RIGHT_DOOR': 1}     # the side it is hinged
 
 
+def _label(name):
+    """An object's name as a label: upper case, without the '.001' Blender
+    adds to a copy."""
+    return re.sub(r'\.\d{3,}$', '', name).upper()
+
+
+def _meet(p, d, q, e):
+    """Where the line through p along d meets the line through q along
+    e, or None when they run (nearly) parallel."""
+    den = d[0] * e[1] - d[1] * e[0]
+    if abs(den) < 1e-6 * math.hypot(*d) * math.hypot(*e):
+        return None
+    t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / den
+    return (p[0] + d[0] * t, p[1] + d[1] * t)
+
+
+def _convex(poly):
+    """True when a quad turns the same way at every corner (no twist)."""
+    signs = set()
+    for i in range(len(poly)):
+        a, b, c = poly[i - 2], poly[i - 1], poly[i]
+        z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        if abs(z) > 1e-12:
+            signs.add(z > 0)
+    return len(signs) == 1
+
+
+def _mitred_walls(walls):
+    """Each wall's outline from above, its ends cut where it meets the
+    next wall: the faces of both run on to where they cross, so a corner
+    is one clean joint, not two boxes overlapping or a notch between
+    them. `walls` is [(W, length, thickness)] with W(x, y) the wall's
+    own frame (y 0 its room face, y thickness its back)."""
+    shapes = []
+    for W, length, t in walls:
+        shapes.append({'W': W, 't': t, 'faces': {
+            c: (W(0.0, c), (W(1.0, c)[0] - W(0.0, c)[0],
+                            W(1.0, c)[1] - W(0.0, c)[1])) for c in (0.0, t)},
+            'ends': {0: [W(0.0, 0.0), W(0.0, t)],
+                     1: [W(length, 0.0), W(length, t)]},
+            'mid': {0: W(0.0, t / 2.0), 1: W(length, t / 2.0)}})
+    for a in shapes:
+        for end in (0, 1):
+            ax, ay = a['mid'][end]
+            best = None
+            for b in shapes:
+                if b is a:
+                    continue
+                for other in (0, 1):
+                    bx, by = b['mid'][other]
+                    gap = math.hypot(bx - ax, by - ay)
+                    reach = 1.5 * max(a['t'], b['t'])
+                    if gap <= reach and (best is None or gap < best[0]):
+                        best = (gap, b)
+            if best is None:
+                continue
+            b = best[1]
+            # Room face to room face, back to back; the other way round
+            # when the walls were drawn facing opposite ways.
+            for pair in (((0.0, 0.0), (a['t'], b['t'])),
+                         ((0.0, b['t']), (a['t'], 0.0))):
+                cut = []
+                for ca, cb in pair:
+                    pa, da = a['faces'][ca]
+                    pb, db = b['faces'][cb]
+                    cut.append(_meet(pa, da, pb, db))
+                if None in cut or any(
+                        math.hypot(c[0] - ax, c[1] - ay)
+                        > 3.0 * max(a['t'], b['t']) for c in cut):
+                    continue
+                ends = dict(a['ends'])
+                ends[end] = cut
+                quad = [ends[0][0], ends[1][0], ends[1][1], ends[0][1]]
+                if _convex(quad):
+                    a['ends'][end] = cut
+                    break
+    return [[s['ends'][0][0], s['ends'][1][0], s['ends'][1][1],
+             s['ends'][0][1]] for s in shapes]
+
+
 def _housed(obj):
     """The name of the appliance a cabinet houses, or None."""
     for child in obj.children_recursive:
         if child.get('IS_APPLIANCE'):
-            return child.name.upper()[:14]
+            return _label(child.name)[:14]
     return None
 
 
@@ -173,15 +254,16 @@ def _room_parts(context):
         return draft.hull([(p.x, p.y) for p in pts])
 
     on_walls = set()
+    outlines = []
     for number, wall in enumerate(scope.room_walls(scene), 1):
         F, Fi, length, _Hw = em._frame(wall)
         thickness = em._wall_dims(wall)[2]
-        out['walls'].append(world_hull(wall))
 
         def W(x, y, F=F):
             p = F @ Vector((x, y, 0.0))
             return (p.x, p.y)
 
+        outlines.append((W, length, thickness))
         deepest = 0.0
         found = views.wall_items(scene, wall)
         for it in found:
@@ -200,7 +282,7 @@ def _room_parts(context):
                          W(it.x0, 0.0)],
                 'kind': 'APPLIANCE' if appliance else it.kind,
                 'fill': em.part_fill(it.obj),
-                'label': (it.name.upper()[:12] if appliance
+                'label': (_label(it.name)[:12] if appliance
                           else _number(it.obj)),
                 'text': None if appliance or _number(it.obj)
                 else _housed(it.obj),
@@ -243,6 +325,7 @@ def _room_parts(context):
             toward = W(length / 2.0, deepest)
             out['markers'][wall.name] = (
                 stand, (toward[0] - stand[0], toward[1] - stand[1]))
+    out['walls'] = _mitred_walls(outlines)
     for obj in scope.objects(scene):
         if obj.get('IS_COUNTERTOP') and obj.type == 'MESH':
             out['tops'].append(world_hull(obj))
@@ -261,7 +344,7 @@ def _room_parts(context):
                     'poly': poly,
                     'kind': 'APPLIANCE' if appliance else 'LOWER',
                     'fill': em.part_fill(obj),
-                    'label': (obj.name.upper()[:12] if appliance
+                    'label': (_label(obj.name)[:12] if appliance
                               else _number(obj)),
                     'text': None if appliance or _number(obj)
                     else _housed(obj),
