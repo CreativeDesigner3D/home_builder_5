@@ -33,6 +33,9 @@ MARGIN = 0.25               # of the viewport painted past each edge
 QUIET_TICKS = 2             # ticks after a reading that changes are its own
 
 _st = {}
+# A view to come back to when the preview is opened again: set when a
+# double-click went from it into Show Elevation, {'key', 'zoom', 'pan'}.
+_reopen = {}
 
 
 def is_open():
@@ -305,9 +308,20 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             self.report({'ERROR'}, "Start it over a 3D viewport")
             return {'CANCELLED'}
         st = _st
+        back = dict(_reopen)
+        _reopen.clear()
         st.update(area=context.area.as_pointer(), tex={}, zoom=1.0,
                   pan=[0.0, 0.0], page=0, drag=None)
         _read(context, st)
+        if back:
+            # Back from Show Elevation: the sheet the elevation is on,
+            # at the zoom it was left at.
+            for i, items in enumerate(st.get('placed') or ()):
+                if any(it['key'] == back['key'] for it in items):
+                    st['page'] = i
+                    st['zoom'], st['pan'] = back['zoom'], list(back['pan'])
+                    st['selected'] = back['key']
+                    break
         _paint(st, context.area)
         st['handle'] = bpy.types.SpaceView3D.draw_handler_add(
             _draw, (), 'WINDOW', 'POST_PIXEL')
@@ -316,6 +330,37 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         context.window_manager.modal_handler_add(self)
         context.area.tag_redraw()
         return {'RUNNING_MODAL'}
+
+    def _open_elevation(self, context, area, item):
+        """Close the preview and show the elevation's wall in Show
+        Elevation, in this view; Esc there opens the preview again on
+        this sheet."""
+        from ..operators import elevation_mode as em
+        st = _st
+        room = page_scene(st, context)
+        wall_name = item.get('wall') or ''
+        page = next((p for p in em.pages(context)
+                     if p.get('room') == room.name
+                     and p.get('wall') == wall_name), None)
+        if page is None:
+            wall = em.wall_object(wall_name)
+            if wall is None:
+                st['note'] = "This elevation can't be opened in Show Elevation"
+                return None
+            page = em.wall_page(room, wall)
+        _reopen.update(key=item['key'], zoom=st['zoom'], pan=list(st['pan']))
+        result = self._close(context)
+        region = _region(area)
+        with context.temp_override(area=area, region=region):
+            if not em.show_page(bpy.context, page):
+                _reopen.clear()
+                return result
+
+            def back(ctx):
+                with ctx.temp_override(area=area, region=_region(area)):
+                    bpy.ops.home_builder.drawings_preview('INVOKE_DEFAULT')
+            em.return_on_exit(back)
+        return result
 
     def _close(self, context):
         st = _st
@@ -954,6 +999,15 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 st['hover'], st['hover_view'] = button, under
                 area.tag_redraw()
             return {'PASS_THROUGH'}
+        if (event.type == 'LEFTMOUSE' and event.value == 'DOUBLE_CLICK'
+                and button is None and st.get('rect')):
+            # Double-click an elevation: work on it in Show Elevation.
+            item, _at = self._hit(event, region)
+            if item is not None and item['kind'] == 'ELEVATION':
+                st['move'] = st['drag'] = None
+                result = self._open_elevation(context, area, item)
+                if result is not None:
+                    return result
         if event.type == 'LEFTMOUSE' and press and st.get('menu'):
             # A click off the open menu closes it; a row that is not a
             # tick closes it once it has done its part.

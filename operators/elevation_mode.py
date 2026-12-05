@@ -7946,7 +7946,21 @@ class home_builder_OT_show_elevation(bpy.types.Operator):
         keep = _state['view'] if _state is not None else None
         if not enter(context, wall, keep_view=keep):
             return {'CANCELLED'}
+        # Opened from its own button: Esc goes back to the room view.
+        return_on_exit(None)
         return {'FINISHED'}
+
+
+# What Esc goes back to: set by whatever opened the elevation (the
+# drawings preview), called once after the elevation has closed.
+_on_exit = None
+
+
+def return_on_exit(fn):
+    """Call fn(context) when the user next exits the elevation (Esc),
+    instead of only going back to the room view. None forgets it."""
+    global _on_exit
+    _on_exit = fn
 
 
 class home_builder_OT_exit_elevation(bpy.types.Operator):
@@ -7972,6 +7986,13 @@ class home_builder_OT_exit_elevation(bpy.types.Operator):
                 context.area.tag_redraw()
             return {'FINISHED'}
         leave(context)
+        global _on_exit
+        fn, _on_exit = _on_exit, None
+        if fn is not None:
+            try:
+                fn(context)
+            except Exception as exc:
+                print(f"Elevation exit: {exc}")
         return {'FINISHED'}
 
 
