@@ -868,16 +868,25 @@ def titles_shown(scene):
     return not em.show_option(scene, 'NO_TITLES')
 
 
-def _sheet_legend(page, scene, wall_name, area):
-    """The wall's legend in the sheet's top left corner."""
-    wall = em.wall_object(wall_name or '')
-    if wall is None:
-        return
+def _sheet_legend(page, scene, wall_names, area):
+    """The walls' legends in the sheet's top left corner, one under
+    another. `wall_names`: a wall's name or a list of them."""
+    if isinstance(wall_names, str) or wall_names is None:
+        wall_names = [wall_names]
+    x0, y0, x1, y1 = area
     saved = em._print_scale
-    em._print_scale = em.PRINT_TEXT_SCALE
+    em._print_scale = s = em.PRINT_TEXT_SCALE
     try:
-        em._print_legend(page, scene, wall, None, {'page': area},
-                         em.PRINT_TEXT_SCALE)
+        for name in wall_names:
+            wall = em.wall_object(name or '')
+            if wall is None:
+                continue
+            here = {'page': (x0, y0, x1, y1)}
+            box = em._legend_box(scene, wall, None, here, s)
+            if box is None:
+                continue
+            em._print_legend(page, scene, wall, None, here, s)
+            y1 -= box[3] + 10.0
     except Exception as exc:
         print(f"Drawings: legend: {exc}")
     finally:
@@ -1272,14 +1281,26 @@ def _compose_island(context, page, sheet, area):
     """An island's sheet: its front over its plan over its back down
     the middle, an end each side of the plan, its 3D view in the corner
     left free -- all four sides at one scale, the largest that fits."""
+    whole = area
     x0, y0, x1, y1 = area
     x0, y0, x1, y1 = x0 + 20.0, y0 + 10.0, x1 - 20.0, y1 - 20.0
-    elevs = [v for v in sheet['views'] if v.get('kind') == 'ELEVATION'][:4]
+    # The sides' legends go in the sheet's corner, not each side's.
+    elevs = [dict(v, legend=False) for v in sheet['views']
+             if v.get('kind') == 'ELEVATION'][:4]
     plan_v = next((v for v in sheet['views']
                    if v.get('kind') == 'ISLAND_PLAN'), None)
-    iso_v = next((v for v in sheet['views'] if v.get('kind') == 'ISO'), None)
+    isos = [v for v in sheet['views'] if v.get('kind') == 'ISO']
+    iso_v = isos[0] if isos else None
+    cards_v = next((v for v in sheet['views']
+                    if v.get('kind') == 'DETAILS'), None)
     if len(elevs) < 4 or plan_v is None:
         return
+    # 'back_on_top' on the plan: the back over the plan over the front,
+    # and each 3D view (front, back) beside the side it shows.
+    back_on_top = bool(plan_v.get('back_on_top'))
+    if back_on_top and len(isos) > 1:
+        isos = [isos[1], isos[0]] + isos[2:]
+        iso_v = isos[0]
 
     def ext(d):
         b = d.bounds()
@@ -1349,18 +1370,35 @@ def _compose_island(context, page, sheet, area):
                          _scale_text(d.info.get('scale') or scale),
                          width=max(120.0, min(220.0, w - 20.0)))
 
-    # Down the middle: the front, its plan lined up under it, the back.
+    # Down the middle: the front, its plan lined up under it, the back
+    # (or the other way up). The front lines up with the plan.
     p_ws = p.anchors['wall_start'][0]
     px = cx - (P[0][0] + P[0][2]) / 2.0
     f_ws = ds[0].anchors['wall_start'][0]
     fx = px + p_ws - f_ws + F[0][0]           # the front's box left
-    fy = top - F[2]
-    put(elevs[0], ds[0], F, fx, fy, ISLAND_TITLES[0], elevs[0].get('_mark'))
-    py = fy - ISLAND_TITLE - ISLAND_GAP - P[2]
-    put(plan_v, p, P, px + P[0][0], py, "PLAN", "P")
-    by_ = py - ISLAND_TITLE - ISLAND_GAP - B[2]
-    put(elevs[1], ds[1], B, cx - B[1] / 2.0, by_, ISLAND_TITLES[1],
-        elevs[1].get('_mark'))
+    bx = cx - B[1] / 2.0
+    if back_on_top:
+        by_ = top - B[2]
+        put(elevs[1], ds[1], B, bx, by_, ISLAND_TITLES[1],
+            elevs[1].get('_mark'))
+        py = by_ - ISLAND_TITLE - ISLAND_GAP - P[2]
+        put(plan_v, p, P, px + P[0][0], py, "PLAN", "P")
+        fy = py - ISLAND_TITLE - ISLAND_GAP - F[2]
+        put(elevs[0], ds[0], F, fx, fy, ISLAND_TITLES[0],
+            elevs[0].get('_mark'))
+        low_x0, low_x1 = fx, fx + F[1]
+        top_x1 = bx + B[1]
+    else:
+        fy = top - F[2]
+        put(elevs[0], ds[0], F, fx, fy, ISLAND_TITLES[0],
+            elevs[0].get('_mark'))
+        py = fy - ISLAND_TITLE - ISLAND_GAP - P[2]
+        put(plan_v, p, P, px + P[0][0], py, "PLAN", "P")
+        by_ = py - ISLAND_TITLE - ISLAND_GAP - B[2]
+        put(elevs[1], ds[1], B, bx, by_, ISLAND_TITLES[1],
+            elevs[1].get('_mark'))
+        low_x0, low_x1 = bx, bx + B[1]
+        top_x1 = fx + F[1]
     # The ends either side of the plan.
     mid = py + P[2] / 2.0
     put(elevs[2], ds[2], L, cx - centre / 2.0 - ISLAND_GAP - L[1],
@@ -1368,19 +1406,44 @@ def _compose_island(context, page, sheet, area):
     put(elevs[3], ds[3], R, cx + centre / 2.0 + ISLAND_GAP,
         mid - R[2] / 2.0, ISLAND_TITLES[3], elevs[3].get('_mark'))
     # The 3D view in the top right corner, when there is room for it.
+    corner_y1 = mid - max(L[2], R[2]) / 2.0 - ISLAND_TITLE
     if iso_v is not None:
-        ix0 = max(cx + centre / 2.0, cx + F[1] / 2.0) + ISLAND_GAP
+        ix0 = max(cx + centre / 2.0, top_x1) + ISLAND_GAP
         iy0 = mid + R[2] / 2.0 + ISLAND_TITLE
-        w, h = x1 - ix0, y1 - iy0
-        if w >= 150.0 and h >= 110.0:
-            d = views.resolve(context, iso_v, min(w, ISO_WIDTH * 1.4),
-                              min(h, ISO_HEIGHT * 1.4))
-            if d is not None:
-                b = d.bounds()
-                dx = ix0 + (w - (b[2] - b[0])) / 2.0 - b[0]
-                dy = iy0 + (h - (b[3] - b[1])) / 2.0 - b[1]
-                _put(page, iso_v, d, dx + iso_v['_move'][0],
-                     dy + iso_v['_move'][1])
+        _island_iso(context, page, iso_v, (ix0, iy0, x1, y1))
+    # A second 3D view (from the other corner) in the bottom left.
+    for view in isos[1:2]:
+        _island_iso(context, page, view,
+                    (x0, y0, low_x0 - ISLAND_GAP, corner_y1))
+    # The detail cards in the bottom right.
+    if cards_v is not None:
+        cx0 = max(cx + centre / 2.0, low_x1) + ISLAND_GAP
+        room = corner_y1 - y0
+        d = views.resolve(context, cards_v, 0.0, room) if room > 60.0 \
+            else None
+        if d is not None:
+            dx = cx0 + max(0.0, (x1 - cx0 - d.width) / 2.0)
+            dy = corner_y1 - d.height
+            _put(page, cards_v, d, dx + cards_v['_move'][0],
+                 dy + cards_v['_move'][1])
+    _sheet_legend(page, context.scene, [v.get('wall') for v in elevs],
+                  whole)
+
+
+def _island_iso(context, page, view, box):
+    """An island's 3D view centred in `box`, when there is room."""
+    ix0, iy0, ix1, iy1 = box
+    w, h = ix1 - ix0, iy1 - iy0
+    if w < 150.0 or h < 110.0:
+        return
+    d = views.resolve(context, view, min(w, ISO_WIDTH * 1.4),
+                      min(h, ISO_HEIGHT * 1.4))
+    if d is None:
+        return
+    b = d.bounds()
+    dx = ix0 + (w - (b[2] - b[0])) / 2.0 - b[0]
+    dy = iy0 + (h - (b[3] - b[1])) / 2.0 - b[1]
+    _put(page, view, d, dx + view['_move'][0], dy + view['_move'][1])
 
 
 def compose_all(context):
