@@ -65,7 +65,7 @@ def resolve(context, view, _width, _height):
     scene = context.scene
     k = view.get('k') or views.HALF_INCH_SCALE
     depth = view.get('depth') or DEFAULT_DEPTH
-    _F, Fi, length, _Hw = em._frame(wall)
+    F, Fi, length, _Hw = em._frame(wall)
     thickness = em._wall_dims(wall)[2]
     deps = context.evaluated_depsgraph_get()
     floor = -depth
@@ -77,6 +77,21 @@ def resolve(context, view, _width, _height):
     def box(obj):
         ev = obj.evaluated_get(deps)
         return [Fi @ (ev.matrix_world @ Vector(c)) for c in ev.bound_box]
+
+    # The run seen from above, every part's edges, under the walls;
+    # boxes for the cabinets only if that finds nothing.
+    items = [it for it in views.wall_items(scene, wall)
+             if it.kind != 'OPENING']
+    above = None
+    if view.get('top_view', True) and items:
+        ax0 = min([0.0] + [it.x0 for it in items]) - 0.05
+        ax1 = max([length] + [it.x1 for it in items]) + 0.05
+        above = _top_view(context, scene, F,
+                          [it.obj for it in items],
+                          em._print_owners(items, scene, molding=True),
+                          k, (ax0, ax1, floor, 0.0))
+        if above:
+            above.place(out, ax0 * k, floor * k)
 
     # This wall, and whatever of the others shows in the strip: hatched,
     # or filled grey ('walls': 'FILL') with the wall's name in it.
@@ -112,21 +127,23 @@ def resolve(context, view, _width, _height):
     for it, x0, x1, y0 in sorted(boxes, key=lambda b: b[0].kind != 'UPPER'):
         a, b = P(x0, y0), P(x1, 0.0)
         appliance = bool(it.obj.get('IS_APPLIANCE'))
-        _fill(out, it.obj, it.kind == 'UPPER' or appliance,
-              [a, (b[0], a[1]), b, (a[0], b[1])])
-        out.stroke_color(draft.INK)
-        if it.kind == 'UPPER':
-            out.line_width(0.45)
-            out.dash(5.0, 3.0)
-        elif appliance:
-            out.line_width(0.45)
-            out.dash(8.0, 2.0)
-        else:
-            out.line_width(0.8)
+        if not above:
+            _fill(out, it.obj, it.kind == 'UPPER' or appliance,
+                  [a, (b[0], a[1]), b, (a[0], b[1])])
+            out.stroke_color(draft.INK)
+            if it.kind == 'UPPER':
+                out.line_width(0.45)
+                out.dash(5.0, 3.0)
+            elif appliance:
+                out.line_width(0.45)
+                out.dash(8.0, 2.0)
+            else:
+                out.line_width(0.8)
+                out.dash()
+            out.lines([((a[0], a[1]), (b[0], a[1])),
+                       ((b[0], a[1]), (b[0], b[1])),
+                       ((a[0], a[1]), (a[0], b[1]))])
             out.dash()
-        out.lines([((a[0], a[1]), (b[0], a[1])), ((b[0], a[1]), (b[0], b[1])),
-                   ((a[0], a[1]), (a[0], b[1]))])
-        out.dash()
         cx = (a[0] + b[0]) / 2.0
         cy = a[1] + (b[1] - a[1]) * (0.5 if it.kind == 'UPPER' else 0.28)
         number = _number(it.obj)
@@ -753,7 +770,6 @@ def _from_above(context, scene, k, box):
     over box (x0, x1, y0, y1, world metres), countertops, mouldings and
     model text left off; None
     when there is nothing to see."""
-    from . import iso
     names, objs = set(), []
     for wall in scope.room_walls(scene):
         items = [it for it in views.wall_items(scene, wall)
@@ -765,18 +781,29 @@ def _from_above(context, scene, k, box):
         if _free_product(obj, on_walls):
             objs.append(obj)
             names |= {obj.name} | {c.name for c in obj.children_recursive}
-    # Tops, and the notes the elevations print (text set in the model).
+    return _top_view(context, scene, Matrix.Identity(4), objs, names, k,
+                     box)
+
+
+def _top_view(context, scene, F, objs, names, k, box):
+    """`objs` (and the parts called `names`) seen straight down at k
+    points to the metre over box (x0, x1, y0, y1, metres in frame F, a
+    wall's or the world's), countertops, mouldings and model text left
+    off; None when there is nothing to see."""
+    from . import iso
     tops = {o.name for o in scope.objects(scene)
             if o.get('IS_COUNTERTOP') or o.get('IS_2D_ANNOTATION')}
-    names = {n for n in names if n not in tops and not any(
-        a.name in tops for a in _ancestors(bpy.data.objects[n]))}
+    names = {n for n in names if n in bpy.data.objects and n not in tops
+             and not any(a.name in tops
+                         for a in _ancestors(bpy.data.objects[n]))}
     names -= em._molding_names(scene)   # crown, base, light rail: not plan
-    if not names:
+    if not names or not objs:
         return None
     x0, x1, y0, y1 = box
-    z = max((o.matrix_world @ Vector(c)).z for o in objs
+    Fi = F.inverted_safe()
+    z = max((Fi @ (o.matrix_world @ Vector(c))).z for o in objs
             for c in o.bound_box) + 1.0
-    C = Matrix.Translation((x0, y0, z))     # looks down -Z, +Y up
+    C = F @ Matrix.Translation((x0, y0, z))     # looks down -Z, +Y up
     # Line work, never a picture: the preview paints pictures over the
     # line work, and the walls and dimensions go over this.
     drawing = iso.draw_view(context, C, (0.0, x1 - x0, 0.0, y1 - y0),
@@ -972,7 +999,7 @@ def resolve_island(context, view, _width, _height):
         return None
     scene = context.scene
     k = view.get('k') or views.HALF_INCH_SCALE
-    _F, Fi, length, _Hw = em._frame(side)
+    F, Fi, length, _Hw = em._frame(side)
     deps = context.evaluated_depsgraph_get()
     out = Drawing()
 
@@ -1015,6 +1042,23 @@ def resolve_island(context, view, _width, _height):
         return [(p.x, p.y) for p in pts]
 
     products = [c for c in side.group.children if em._is_product(c)]
+    # The island seen from above, every part's edges; footprints for the
+    # cabinets only if that finds nothing.
+    above = None
+    shapes = [footprint(obj) for obj in products]
+    pts = [p for poly in shapes for p in poly]
+    if view.get('top_view', True) and pts:
+        bx0 = min(p[0] for p in pts) - 0.05
+        bx1 = max(p[0] for p in pts) + 0.05
+        by0 = min(p[1] for p in pts) - 0.05
+        by1 = max(p[1] for p in pts) + 0.05
+        names = {n for obj in products
+                 for n in [obj.name] + [c.name
+                                        for c in obj.children_recursive]}
+        above = _top_view(context, scene, F, products, names, k,
+                          (bx0, bx1, by0, by1))
+        if above:
+            above.place(out, bx0 * k, by0 * k)
     deepest = 0.0
     bands = []                  # each cabinet's depth, front to back
     for obj in products:
@@ -1027,16 +1071,17 @@ def resolve_island(context, view, _width, _height):
                for b in bands):
             bands.append(band)
         appliance = bool(obj.get('IS_APPLIANCE'))
-        _fill(out, obj, appliance, [P(p) for p in poly])
-        out.stroke_color(draft.INK)
-        if appliance:
-            out.line_width(0.45)
-            out.dash(8.0, 2.0)
-        else:
-            out.line_width(0.8)
+        if not above:
+            _fill(out, obj, appliance, [P(p) for p in poly])
+            out.stroke_color(draft.INK)
+            if appliance:
+                out.line_width(0.45)
+                out.dash(8.0, 2.0)
+            else:
+                out.line_width(0.8)
+                out.dash()
+            outline(poly)
             out.dash()
-        outline(poly)
-        out.dash()
         xs = [P(p)[0] for p in poly]
         cx = sum(xs) / len(xs)
         cy = sum(P(p)[1] for p in poly) / len(poly)
@@ -1046,6 +1091,8 @@ def resolve_island(context, view, _width, _height):
         elif appliance:
             _fitted_label(out, cx, cy, obj.name.upper(),
                           max(xs) - min(xs) - 4.0)
+        if above:
+            continue
         # Its doors' swings, worked in the product's own frame (its
         # front is its -y) and turned into the island's.
         M = Fi @ obj.matrix_world
