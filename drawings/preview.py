@@ -71,16 +71,72 @@ def _region(area):
 def _read(context, st):
     """Compose every sheet from the model as it stands."""
     started = time.perf_counter()
-    names = []
     try:
         pages = sheets.compose_project(context)
-        names = [(p.info or {}).get('name') or "Sheet" for p in pages]
         st['error'] = None
     except Exception as exc:
         import traceback
         traceback.print_exc()
         pages = []
         st['error'] = str(exc)
+    _take(context, st, pages, started)
+
+
+LOAD_TICK = 0.01            # s between the steps of a reading on show
+
+
+def _load(context, st):
+    """Start reading the model a sheet at a time, the progress shown
+    over the viewport (what was on show stays under it); the timer that
+    drives it is started here and stopped when the reading is done."""
+    _load_stop(context, st)
+    st['loading'] = {'steps': sheets.compose_steps(context), 'done': 0,
+                     'total': None, 'label': "Reading the rooms",
+                     'started': time.perf_counter()}
+    st['load_timer'] = context.window_manager.event_timer_add(
+        LOAD_TICK, window=context.window)
+
+
+def _load_stop(context, st):
+    """Stop a reading part way (its rooms' cages put back as they were)."""
+    loading = st.pop('loading', None)
+    if loading is not None:
+        try:
+            loading['steps'].close()
+        except Exception as exc:
+            print("Drawings preview: stop reading:", exc)
+    timer = st.pop('load_timer', None)
+    if timer is not None:
+        context.window_manager.event_timer_remove(timer)
+
+
+def _load_step(context, st):
+    """One step of the reading on show: True once it is done."""
+    loading = st['loading']
+    try:
+        progress = next(loading['steps'])
+    except StopIteration as done:
+        st['error'] = None
+        pages = done.value or []
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        st['error'] = str(exc)
+        pages = []
+    else:
+        loading.update(progress)
+        return False
+    st.pop('loading', None)
+    timer = st.pop('load_timer', None)
+    if timer is not None:
+        context.window_manager.event_timer_remove(timer)
+    _take(context, st, pages, loading['started'])
+    return True
+
+
+def _take(context, st, pages, started):
+    """Put a reading's sheets on show."""
+    names = [(p.info or {}).get('name') or "Sheet" for p in pages]
     st['names'] = names
     st['rooms'] = [(p.info or {}).get('room') or '' for p in pages]
     st['scenes'] = [(p.info or {}).get('scene') or '' for p in pages]
@@ -224,6 +280,9 @@ def _draw():
         blf.color(0, 1.0, 1.0, 1.0, 1.0)
         blf.position(0, 14.0, 12.0, 0.0)
         scene = page_scene(st)
+        if not st['compiled'] and st.get('loading'):
+            hud.draw_progress(st, region)
+            return
         if not st['compiled']:
             blf.draw(0, "Drawings: " + (
                 st.get('error') or "no wall with products in this room"))
@@ -234,6 +293,7 @@ def _draw():
         if st['tex'].get(i) is None:
             blf.draw(0, "Drawings: preparing the sheet...")
             hud.draw(st, area, scene)
+            hud.draw_progress(st, region)
             return
         # The paper, then what was painted of it: one to one once the
         # view has settled, stretched to follow it until then.
@@ -262,6 +322,7 @@ def _draw():
             uni.uniform_float('color', (0.1, 0.45, 0.95, 1.0))
             ghost.draw(uni)
         hud.draw(st, area, scene)
+        hud.draw_progress(st, region)
     except Exception as exc:        # never break the viewport
         if st.get('draw_error') != repr(exc):
             st['draw_error'] = repr(exc)
@@ -311,18 +372,12 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         back = dict(_reopen)
         _reopen.clear()
         st.update(area=context.area.as_pointer(), tex={}, zoom=1.0,
-                  pan=[0.0, 0.0], page=0, drag=None)
-        _read(context, st)
-        if back:
-            # Back from Show Elevation: the sheet the elevation is on,
-            # at the zoom it was left at.
-            for i, items in enumerate(st.get('placed') or ()):
-                if any(it['key'] == back['key'] for it in items):
-                    st['page'] = i
-                    st['zoom'], st['pan'] = back['zoom'], list(back['pan'])
-                    st['selected'] = back['key']
-                    break
-        _paint(st, context.area)
+                  pan=[0.0, 0.0], page=0, drag=None, compiled=[],
+                  scene=context.scene.name, back=back)
+        # The sheets are read a step at a time from the timer, the
+        # progress drawn meanwhile: Blender would hang for the whole
+        # reading otherwise.
+        _load(context, st)
         st['handle'] = bpy.types.SpaceView3D.draw_handler_add(
             _draw, (), 'WINDOW', 'POST_PIXEL')
         st['timer'] = context.window_manager.event_timer_add(
@@ -362,8 +417,23 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             em.return_on_exit(back)
         return result
 
+    def _loaded(self):
+        """A reading is on show: back from Show Elevation, the sheet the
+        elevation is on, at the zoom it was left at."""
+        st = _st
+        back = st.pop('back', None)
+        if not back:
+            return
+        for i, items in enumerate(st.get('placed') or ()):
+            if any(it['key'] == back['key'] for it in items):
+                st['page'] = i
+                st['zoom'], st['pan'] = back['zoom'], list(back['pan'])
+                st['selected'] = back['key']
+                break
+
     def _close(self, context):
         st = _st
+        _load_stop(context, st)
         if st.get('handle'):
             bpy.types.SpaceView3D.draw_handler_remove(st['handle'], 'WINDOW')
         if st.get('timer'):
@@ -648,7 +718,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         elif ident == 'FIT':
             st['zoom'], st['pan'] = 1.0, [0.0, 0.0]
         elif ident == 'REFRESH':
-            _read(context, st)
+            _load(context, st)
         elif ident == 'DECIMAL':
             # The whole set reads one way: every room, as Show Elevation
             # keeps it for each.
@@ -660,7 +730,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 if em.show_option(each, 'DECIMAL') != value:
                     em.toggle_show_option(each, 'DECIMAL')
                     views.touch(each)       # its drawings read again
-            _read(context, st)
+            _load(context, st)
         elif ident == 'PRINT':
             self._print(context)
         elif ident == 'RESET':
@@ -899,6 +969,18 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         area = self._area(context)
         if area is None or st.get('close'):
             return self._close(context)
+        if st.get('loading'):
+            # Reading: a step each tick of its own timer; Esc gives up.
+            if event.type == 'ESC' and event.value == 'PRESS':
+                return self._close(context)
+            if event.type == 'TIMER' and event.timer == st.get('load_timer'):
+                if _load_step(context, st):
+                    self._loaded()
+                area.tag_redraw()
+            if event.type in ('TIMER', 'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE',
+                              'WINDOW_DEACTIVATE'):
+                return {'PASS_THROUGH'}
+            return {'RUNNING_MODAL'}
         if event.type == 'TIMER':
             self._tick(context, area)
             return {'PASS_THROUGH'}

@@ -1363,6 +1363,20 @@ def compose_project(context):
     """Every source's sheets as one set: numbered straight through, the
     marks of one room carrying on from the room before. A sheet whose
     room has not changed since it was last composed is reused."""
+    steps = compose_steps(context)
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def compose_steps(context):
+    """compose_project a step at a time, for a caller that shows its
+    progress: yields {'done', 'total', 'label'} before each room is read
+    and each sheet is drawn (total is None until the rooms are read),
+    and returns the pages. Every pause is outside a room's context
+    override, which cannot be held while Blender runs other events."""
     sources = project_sources(context)
     scenes = list(dict.fromkeys(s.scene for s in sources))
     pages = []
@@ -1370,6 +1384,8 @@ def compose_project(context):
         counters = {}
         made = []
         for source in sources:
+            yield {'done': 0, 'total': None,
+                   'label': f"Reading {source.title}"}
             with views.in_room(context, source.scene) as ctx,                     scope.active(source):
                 try:
                     sheets = drawing_set(ctx.scene, counters, source)
@@ -1385,23 +1401,30 @@ def compose_project(context):
                       'room': source.title, 'name': name}
                      for source, sheets, names in made
                      for sheet, name in zip(sheets, names)]
+        total = sum(len(sheets) for _s, sheets, _n in made)
         live = set()
-        for source, sheets, _names in made:
+        done = 0
+        for source, sheets, names in made:
             if not sheets:
                 continue
             room = source.scene
             stamp = (views._project_generation(room),
                      room.get(SET_PROP) or '', count)
-            with views.in_room(context, room) as ctx, scope.active(source):
-                for i, sheet in enumerate(sheets):
-                    key = (source.key, i, sheet.get('_number'),
-                           json.dumps(sheet, sort_keys=True, default=str))
-                    live.add(key)
-                    hit = _page_cache.get(key)
-                    if hit is None or hit[0] != stamp:
+            for i, sheet in enumerate(sheets):
+                key = (source.key, i, sheet.get('_number'),
+                       json.dumps(sheet, sort_keys=True, default=str))
+                live.add(key)
+                hit = _page_cache.get(key)
+                if hit is None or hit[0] != stamp:
+                    # Only a sheet that has to be drawn is worth a pause.
+                    yield {'done': done, 'total': total,
+                           'label': f"Drawing {names[i]}  ·  "
+                                    f"{source.title}"}
+                    with views.in_room(context, room) as ctx,                             scope.active(source):
                         hit = (stamp, compose(ctx, sheets, i, count))
-                        _page_cache[key] = hit
-                    pages.append(hit[1])
+                    _page_cache[key] = hit
+                pages.append(hit[1])
+                done += 1
         for key in [k for k in _page_cache if k not in live]:
             del _page_cache[key]
     return pages

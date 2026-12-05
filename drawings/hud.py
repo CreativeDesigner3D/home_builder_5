@@ -625,6 +625,106 @@ def _outline(shader, rect, color, width):
     gpu.state.line_width_set(1.0)
 
 
+PROGRESS_FILL = (0.20, 0.52, 0.95, 1.0)
+PROGRESS_SHEEN = (1.0, 1.0, 1.0, 0.22)
+
+
+def _ellipsize(text, size, room):
+    blf.size(0, size)
+    if blf.dimensions(0, text)[0] <= room:
+        return text
+    while text and blf.dimensions(0, text + "…")[0] > room:
+        text = text[:-1]
+    return text + "…"
+
+
+def draw_progress(st, region):
+    """The reading under way, as a card in the middle of the viewport:
+    a sheet glyph, what is being read, a bar filling sheet by sheet (a
+    sliding band while the rooms are read and the count is not known),
+    how far along, and that Esc gives up. What was on show before stays
+    under it, dimmed."""
+    import time
+    loading = st.get('loading')
+    if not loading:
+        return
+    s = _s()
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    gpu.state.blend_set('ALPHA')
+    shader.bind()
+    if st.get('compiled'):
+        draw_round_rect(shader, 0, 0, region.width, region.height, 1,
+                        (0.0, 0.0, 0.0, 0.35))
+    w, h = 400 * s, 126 * s
+    x = round((region.width - w) / 2.0)
+    y = round((region.height - h) / 2.0)
+    pad = 20 * s
+    draw_soft_shadow(shader, x, y, w, h, 12 * s, spread=14 * s, alpha=0.35)
+    draw_round_rect(shader, x, y, w, h, 12 * s, Theme.PANEL_BG)
+    draw_round_rect_outline(shader, x, y, w, h, 12 * s, Theme.PANEL_BORDER)
+    # A sheet of paper, its corner folded over.
+    gx, gw, gh = x + pad, 26 * s, 34 * s
+    gy = y + h - pad - gh
+    fold = 8 * s
+    shader.bind()
+    draw_round_rect(shader, gx, gy, gw, gh - fold, 2 * s,
+                    (0.93, 0.94, 0.96, 1.0))
+    draw_round_rect(shader, gx, gy, gw - fold, gh, 2 * s,
+                    (0.93, 0.94, 0.96, 1.0))
+    tri = batch_for_shader(shader, 'TRIS', {'pos': [
+        (gx + gw - fold, gy + gh), (gx + gw - fold, gy + gh - fold),
+        (gx + gw, gy + gh - fold)]})
+    shader.uniform_float('color', (0.68, 0.72, 0.80, 1.0))
+    tri.draw(shader)
+    for k in range(3):
+        ly = gy + gh - fold - (6 + 6 * k) * s
+        draw_lines(shader, [(gx + 5 * s, ly),
+                            (gx + gw - (5 + 6 * (k == 2)) * s, ly)],
+                   (0.55, 0.60, 0.70, 1.0))
+    tx = gx + gw + 14 * s
+    room = x + w - pad - tx
+    font = hb_gpu_ui.semibold_font()
+    blf.size(font, 15 * s)
+    blf.color(font, *Theme.TEXT_PRIMARY)
+    blf.position(font, tx, gy + gh - 15 * s, 0)
+    draw_glyphs(font, "Preparing drawings")
+    label = _ellipsize(loading.get('label') or "", 11.5 * s, room)
+    blf.size(0, 11.5 * s)
+    blf.color(0, *Theme.TEXT_NORMAL)
+    blf.position(0, tx, gy + 2 * s, 0)
+    draw_glyphs(0, label)
+    # The bar.
+    bx, bw, bh = x + pad, w - 2 * pad, 6 * s
+    by = y + 38 * s
+    shader.bind()
+    draw_round_rect(shader, bx, by, bw, bh, bh / 2.0, Theme.SCROLLBAR_TRACK)
+    total, done = loading.get('total'), loading.get('done') or 0
+    if total:
+        frac = min(max(done / float(total), 0.0), 1.0)
+        fw = max(bh, bw * frac)
+        draw_round_rect(shader, bx, by, fw, bh, bh / 2.0, PROGRESS_FILL)
+        draw_round_rect(shader, bx, by + bh / 2.0, fw, bh / 2.0, bh / 4.0,
+                        PROGRESS_SHEEN)
+        right = f"{done} of {total} sheets  ·  {round(frac * 100)}%"
+    else:
+        # The count is not known yet: a band slides along the track.
+        band = bw * 0.28
+        t = (time.perf_counter() * 0.6) % 1.0
+        bx0 = bx + (bw + band) * t - band
+        lo, hi = max(bx, bx0), min(bx + bw, bx0 + band)
+        if hi - lo > 1.0:
+            draw_round_rect(shader, lo, by, hi - lo, bh, bh / 2.0,
+                            PROGRESS_FILL)
+        right = "Reading the rooms"
+    blf.size(0, 10.5 * s)
+    blf.color(0, *Theme.TEXT_HEADER)
+    blf.position(0, bx, y + 16 * s, 0)
+    draw_glyphs(0, "Esc to cancel")
+    rw = blf.dimensions(0, right)[0]
+    blf.position(0, bx + bw - rw, y + 16 * s, 0)
+    draw_glyphs(0, right)
+
+
 def draw(st, area, scene):
     """Outlines of the hovered and selected views, then the buttons."""
     s = _s()
