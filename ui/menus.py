@@ -665,6 +665,9 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         hb_types.remove_dimension_text_gap(ng)
         hb_types.remove_dimension_text_gap(
             hb_types.dimension_node_group(context.object))
+        hb_types.ensure_dimension_text_gap(ng)
+        hb_types.ensure_dimension_text_gap(
+            hb_types.dimension_node_group(context.object))
         self.dimension = hb_types.GeoNodeDimension(context.object)
         d = self.dimension
         if d.has_input('Bold Text'):

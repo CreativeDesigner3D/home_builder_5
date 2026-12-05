@@ -1484,6 +1484,10 @@ def ensure_dimension_leader_extras(ng):
 
 
 DIMENSION_TEXT_GAP_NODE = 'Additional Text Gap'
+# The first version of the gap realized the arms into mesh, which page
+# text placement then measured as text. The current one keeps the arms
+# as instances and shortens them through their Scale input.
+DIMENSION_TEXT_GAP_SCALE_NODE = 'Additional Text Gap Scale'
 # Clearance between the additional text and the dimension line, per
 # unit of Text Size.
 DIMENSION_TEXT_GAP_PAD = 0.15
@@ -1495,15 +1499,17 @@ def ensure_dimension_text_gap(ng):
     The gap in the line is sized from the measured value only, so
     additional text that sits on the line (moved along it with its
     offsets, or several lines of it) had the line drawn through it.
-    Adds, per arm, a step that pulls the arm's end back to clear every
+    Scales each arm instance along the line so it stops clear of every
     additional-text glyph the line passes through, plus a clearance of
     DIMENSION_TEXT_GAP_PAD x Text Size: the start arm ends before the
-    nearest such glyph, the end arm starts after the farthest. Arms only
+    nearest such glyph, the end arm starts after the farthest. The arms
+    stay instances of the same quad (nothing is realized), arms only
     ever get shorter, and text set fully off the line (or no additional
     text) leaves the line exactly as before. Idempotent versioning
-    fixup; leaves an unexpected topology alone.
+    fixup; leaves an unexpected topology (or the old realized version,
+    see remove_dimension_text_gap) alone.
     """
-    if ng is None or ng.nodes.get(DIMENSION_TEXT_GAP_NODE):
+    if ng is None or ng.nodes.get(DIMENSION_TEXT_GAP_SCALE_NODE)             or ng.nodes.get(DIMENSION_TEXT_GAP_NODE):
         return
     arm_a = ng.nodes.get('Instance on Points.002')
     arm_b = ng.nodes.get('Instance on Points.003')
@@ -1511,7 +1517,10 @@ def ensure_dimension_text_gap(ng):
     place = ng.nodes.get('Instance on Points.006')
     extra = ng.nodes.get('Transform.001')
     fill = ng.nodes.get('Fill Curve')
-    if not all((arm_a, arm_b, pts, place, extra, fill)):
+    arm_len = ng.nodes.get('Math.024')
+    if not all((arm_a, arm_b, pts, place, extra, fill, arm_len)):
+        return
+    if arm_a.inputs['Scale'].links or arm_b.inputs['Scale'].links:
         return
     if not (place.inputs['Points'].links and place.inputs['Rotation'].links
             and place.inputs['Selection'].links):
@@ -1634,37 +1643,36 @@ def ensure_dimension_text_gap(ng):
     start = math('MINIMUM', 2200, 200, start.outputs[0],
                  length.outputs['Value'])
 
-    for i, (arm, sign) in enumerate(((arm_a, 1.0), (arm_b, -1.0))):
+    # Each arm is a quad instanced at its end of the line, pointing in,
+    # and Math.024 is its length. Scale it along its own X to the length
+    # that clears the text: arm_len - max(0, overlap) when text straddles
+    # the line, 1.0 otherwise.
+    ell = arm_len.outputs[0]
+    # Distance from the end arm's point (the line end) back to `start`.
+    from_end = math('SUBTRACT', 2000, 0, length.outputs['Value'],
+                    start.outputs[0])
+    for i, (arm, reach) in enumerate(((arm_a, stop.outputs[0]),
+                                      (arm_b, from_end.outputs[0]))):
         y = -400 - 300 * i
-        consumers = [lk.to_socket for lk in arm.outputs['Instances'].links]
-        real = node('GeometryNodeRealizeInstances', 2000, y)
-        L(arm.outputs['Instances'], real.inputs['Geometry'])
-        if sign > 0:
-            # pull back = max(0, t - stop), toward the start
-            over = math('SUBTRACT', 2200, y, along.outputs['Value'],
-                        stop.outputs[0])
-        else:
-            # push on = max(0, start - t), toward the end
-            over = math('SUBTRACT', 2200, y, start.outputs[0],
-                        along.outputs['Value'])
+        over = math('SUBTRACT', 2200, y, ell, reach)
         over = math('MAXIMUM', 2400, y, over.outputs[0], 0.0)
         gate = math('MULTIPLY', 2600, y, over.outputs[0],
                     stat_any.outputs['Max'])
-        amount = math('MULTIPLY', 2800, y, gate.outputs[0], -sign)
-        move = vmath('SCALE', 3000, y, direction.outputs[0])
-        L(amount.outputs[0], move.inputs['Scale'])
-        sp = node('GeometryNodeSetPosition', 3200, y)
-        L(real.outputs['Geometry'], sp.inputs['Geometry'])
-        L(move.outputs[0], sp.inputs['Offset'])
-        if i == 0:
-            sp.name = sp.label = DIMENSION_TEXT_GAP_NODE
-        else:
-            sp.name = sp.label = DIMENSION_TEXT_GAP_NODE + ' End'
-        for sock in consumers:
-            for lk in list(sock.links):
-                if lk.from_node == arm:
-                    ng.links.remove(lk)
-            L(sp.outputs['Geometry'], sock)
+        keep = math('SUBTRACT', 2800, y, ell, gate.outputs[0])
+        keep = math('MAXIMUM', 3000, y, keep.outputs[0], 0.0)
+        factor = math('DIVIDE', 3200, y, keep.outputs[0], ell)
+        # A zero-length arm stays as it was (factor 1).
+        degenerate = math('LESS_THAN', 3200, y - 150, ell, 1e-7)
+        factor = math('MAXIMUM', 3400, y, factor.outputs[0],
+                      degenerate.outputs[0])
+        scale = node('ShaderNodeCombineXYZ', 3600, y)
+        L(factor.outputs[0], scale.inputs['X'])
+        scale.inputs['Y'].default_value = 1.0
+        scale.inputs['Z'].default_value = 1.0
+        scale.name = scale.label = (DIMENSION_TEXT_GAP_SCALE_NODE if i == 0
+                                    else DIMENSION_TEXT_GAP_SCALE_NODE + ' End')
+        L(scale.outputs[0], arm.inputs['Scale'])
+    _invalidate_input_cache(ng)
 
 
 def remove_dimension_text_gap(ng):
@@ -1766,6 +1774,7 @@ class GeoNodeDimension(GeoNodeObject):
         ensure_dimension_text_offset_basis(
             bpy.data.node_groups.get('GeoNodeDimension'))
         remove_dimension_text_gap(dimension_node_group(self.obj))
+        ensure_dimension_text_gap(dimension_node_group(self.obj))
         self.obj['IS_2D_ANNOTATION'] = True
         self.obj['IS_DIMENSION'] = True  
         self.obj['MENU_ID'] = 'HOME_BUILDER_MT_dimension_commands'  # right-click commands (ui/menus.py)
