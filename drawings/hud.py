@@ -241,6 +241,11 @@ def menu_items(st, scene, menu):
     if menu == 'VIEW':
         rows = [('FIT', "Fit", "The whole sheet in the view", None, True),
                 ('REFRESH', "Refresh", "Read the model again", None, True)]
+        if scene is not None:
+            rows += [MENU_LINE,
+                     ('DECIMAL', "Decimal Inches",
+                      "25.875\" instead of 25 7/8\", on every sheet",
+                      sheets.em.show_option(scene, 'DECIMAL'), True)]
         if scene is not None and sheets.has_layout_edits(scene):
             rows += [MENU_LINE,
                      ('RESET', "Reset Layout",

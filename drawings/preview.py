@@ -24,7 +24,7 @@ import gpu
 from gpu_extras.batch import batch_for_shader
 from gpu_extras.presets import draw_texture_2d
 
-from . import gpu_painter, hud, sheets, views
+from . import gpu_painter, hud, scope, sheets, views
 
 DESK = (0.32, 0.33, 0.35, 1.0)
 TICK = 0.3                  # seconds between looks at the model
@@ -649,6 +649,18 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             st['zoom'], st['pan'] = 1.0, [0.0, 0.0]
         elif ident == 'REFRESH':
             _read(context, st)
+        elif ident == 'DECIMAL':
+            # The whole set reads one way: every room, as Show Elevation
+            # keeps it for each.
+            em = sheets.em
+            value = not em.show_option(scene, 'DECIMAL')
+            for each in bpy.data.scenes:
+                if each != scene and not scope.room_walls(each):
+                    continue
+                if em.show_option(each, 'DECIMAL') != value:
+                    em.toggle_show_option(each, 'DECIMAL')
+                    views.touch(each)       # its drawings read again
+            _read(context, st)
         elif ident == 'PRINT':
             self._print(context)
         elif ident == 'RESET':
@@ -1024,7 +1036,7 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 area.tag_redraw()
                 return {'RUNNING_MODAL'}
             if button in rows and button.split(':')[0] not in (
-                    'SHOW', 'PRESET', 'PAPER', 'MARKS'):
+                    'SHOW', 'PRESET', 'PAPER', 'MARKS', 'DECIMAL'):
                 st['menu'] = None
         if event.type == 'LEFTMOUSE' and press:
             if button is not None:

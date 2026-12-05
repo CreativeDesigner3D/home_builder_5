@@ -204,9 +204,10 @@ def rotated_label(page, x, y, text, size):
     page.text(x, y, text, size, angle=-math.pi / 2.0)
 
 
-def dim_aligned(page, a, b, offset, text, size=7.0):
+def dim_aligned(page, a, b, offset, text, size=7.0, tag=None):
     """A dimension along a-b, standing off it by the vector `offset`:
-    its value level, over a break in the line."""
+    its value level, over a break in the line, and `tag` (CL, OA) set
+    small under the value."""
     ox, oy = offset
     p, q = (a[0] + ox, a[1] + oy), (b[0] + ox, b[1] + oy)
     length = math.hypot(q[0] - p[0], q[1] - p[1])
@@ -234,6 +235,8 @@ def dim_aligned(page, a, b, offset, text, size=7.0):
                     ((start[0] + nx * 3.0, start[1] + ny * 3.0),
                      (end[0] + nx * 4.0, end[1] + ny * 4.0))])
     text_centered(page, mid[0], mid[1] - size * 0.35, text, size)
+    if tag:
+        text_centered(page, mid[0], mid[1] - size * 1.05, tag, size * 0.6)
 
 
 def elevation_marker_toward(page, cx, cy, direction, mark, sheet):

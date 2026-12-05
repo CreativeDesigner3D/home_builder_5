@@ -528,7 +528,7 @@ def _room_parts(context):
             if r1 - r0 > 0.01 and abs((r1 - r0) - length) > draft.INCH / 16:
                 out['dims'].append((W(r0, thickness), W(r1, thickness),
                                     W(r0, thickness + 1.0), r1 - r0, row,
-                                    None))
+                                    "OA"))
                 row += 1
             out['dims'].append((W(0.0, thickness), W(length, thickness),
                                 W(0.0, thickness + 1.0), length, row, None))
@@ -848,9 +848,8 @@ def resolve_room(context, view, width, height):
         n = math.hypot(po[0] - pa[0], po[1] - pa[1]) or 1.0
         gap = 14.0 + 16.0 * row
         off = ((po[0] - pa[0]) / n * gap, (po[1] - pa[1]) / n * gap)
-        text = em.format_length(scene, length)
-        draft.dim_aligned(out, pa, pb, off,
-                          f"{text} {tag}" if tag else text)
+        draft.dim_aligned(out, pa, pb, off, em.format_length(scene, length),
+                          tag=tag)
     for a, b, outward, length, row in parts['depths']:
         dim(a, b, outward, length, 12.0 + 16.0 * row)
     for a, b, outward, length, row in parts['islands']:
