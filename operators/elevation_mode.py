@@ -1960,6 +1960,9 @@ SHOW_OPTIONS = (
 #   {'kind': 'BUBBLE', 'origin': Vector, 'text': str} (a circled mark,
 #    the ring sized to the text on screen)
 # Any primitive may carry 'color' (RGBA) to stand out from the ink.
+# A TEXT may carry 'yield': True when it may be lifted clear of another
+# note it would print over (notes are lettered at a fixed size, so two
+# close in the model can run together on screen and on paper).
 # The view draws them in its own style, at a fixed screen size.
 
 _annotation_sources = []
@@ -2472,6 +2475,7 @@ def _draw_annotations(context, region, rv3d, prims=None):
             shader.uniform_float("color", color)
             batch_for_shader(shader, 'TRIS', {"pos": tri}).draw(shader)
     _draw_bubbles(region, prims, P, s)
+    shifts = _screen_note_shifts(context, region, rv3d, wall, s)
     blf.size(0, ANNOTATION_FONT_SIZE * s)
     lh = blf.dimensions(0, "Ag")[1] * 1.35
     for pr in prims:
@@ -2486,6 +2490,8 @@ def _draw_annotations(context, region, rv3d, prims=None):
         if tip is None or (tip - o).length < 0.5:
             continue
         ang = math.atan2(tip.y - o.y, tip.x - o.x)
+        if id(pr) in shifts:
+            o = Vector((o.x, o.y + shifts[id(pr)]))
         # Read left to right or bottom to top, never upside down.
         if ang > math.pi / 2 + 1e-3 or ang < -math.pi / 2 - 1e-3:
             ang += math.pi
@@ -2514,6 +2520,20 @@ def _draw_annotations(context, region, rv3d, prims=None):
             draw_glyphs(0, row)
         blf.disable(0, blf.ROTATION)
         blf.disable(0, blf.SHADOW)
+
+
+def _screen_note_shifts(context, region, rv3d, wall, s):
+    """_note_shifts for the notes on screen (none while one is typed)."""
+    try:
+        _dims, extra = _layout(context, region, rv3d)
+        if extra is None:
+            return {}
+        boxes, level = _note_boxes_at(context.scene, wall, _frame(wall)[1],
+                                      extra['sx'], extra['sy'], s)
+        return _note_shifts(boxes, level, s)
+    except Exception as exc:
+        print(f"Elevation note lift: {exc}")
+        return {}
 
 
 _show_defaults = {}
@@ -3765,10 +3785,54 @@ def _note_rects(scene, wall, Fi, sx, sy, s):
     return [rect for _pr, rect in _note_boxes(scene, wall, Fi, sx, sy, s)]
 
 
+NOTE_LIFT_MAX = 3.0         # lines a yielding note may be lifted, at most
+
+
 def _note_boxes(scene, wall, Fi, sx, sy, s):
-    """[(primitive, (x, y, w, h))] for the notes lettered on the wall."""
+    """[(primitive, (x, y, w, h))] for the notes lettered on the wall,
+    a yielding note where it is lifted to (_note_shifts)."""
+    boxes, level = _note_boxes_at(scene, wall, Fi, sx, sy, s)
+    shifts = _note_shifts(boxes, level, s)
+    return [(pr, (r[0], r[1] + shifts.get(id(pr), 0.0), r[2], r[3]))
+            for pr, r in boxes]
+
+
+def _note_shifts(boxes, level, s):
+    """{id(primitive): lift up, in layout units} for the yielding notes
+    ('yield') that would overprint another lettered note: each is lifted
+    just clear, and left where it is when that is more than
+    NOTE_LIFT_MAX lines. `level` holds the ids of notes that read left
+    to right (only those move)."""
+    gap = 2.0 * s
+    still = [r for pr, r in boxes if not (pr.get('yield')
+                                         and id(pr) in level)]
+    out = {}
+    for pr, (x, y, w, h) in boxes:
+        if not pr.get('yield') or id(pr) not in level:
+            continue
+        lift = 0.0
+        for _try in range(4):
+            hit = [r for r in still
+                   if _rects_overlap((x, y + lift, w, h), r, 0.0)]
+            if not hit:
+                break
+            lift = max(r[1] + r[3] for r in hit) + gap - y
+        else:
+            lift = None
+        if lift and lift <= NOTE_LIFT_MAX * h + gap:
+            out[id(pr)] = lift
+            still.append((x, y + lift, w, h))
+        else:
+            still.append((x, y, w, h))
+    return out
+
+
+def _note_boxes_at(scene, wall, Fi, sx, sy, s):
+    """_note_boxes where the notes stand in the model, and the ids of
+    those that read left to right."""
+    level = set()
     if not show_option(scene, 'ANNOTATIONS'):
-        return []
+        return [], level
     size = ANNOTATION_FONT_SIZE * s
     th = size * 0.75
     lh = th * 1.35
@@ -3797,7 +3861,8 @@ def _note_boxes(scene, wall, Fi, sx, sy, s):
             continue
         x0 = {'LEFT': cx, 'RIGHT': cx - tw}.get(align, cx - tw / 2.0)
         out.append((pr, (x0, cy + lift - tall / 2.0, tw, tall)))
-    return out
+        level.add(id(pr))
+    return out, level
 
 
 def _place_text(scene, dims, region, ext=(), keep_out=()):
@@ -6689,10 +6754,15 @@ def _print_dims(page, scene, dims, extra, ps):
                               halo=halo)
 
 
-def _print_annotations(page, scene, wall, region, view, ps):
+def _print_annotations(page, scene, wall, region, view, ps, extra=None):
     if not show_option(scene, 'ANNOTATIONS'):
         return
     prims = _annotations(scene, wall)
+    shifts = {}
+    if extra is not None:
+        boxes, level = _note_boxes_at(scene, wall, _frame(wall)[1],
+                                      extra['sx'], extra['sy'], ps)
+        shifts = _note_shifts(boxes, level, ps)
 
     def P(v):
         return view3d_utils.location_3d_to_region_2d(region, view, v)
@@ -6753,6 +6823,8 @@ def _print_annotations(page, scene, wall, region, view, ps):
         if tip is None or (tip - o).length < 0.5:
             continue
         ang = math.atan2(tip.y - o.y, tip.x - o.x)
+        if id(pr) in shifts:
+            o = Vector((o.x, o.y + shifts[id(pr)]))
         if ang > math.pi / 2 + 1e-3 or ang < -math.pi / 2 - 1e-3:
             ang += math.pi
             ang = math.atan2(math.sin(ang), math.cos(ang))
@@ -6857,7 +6929,8 @@ def draw_wall(page, context, wall, W, H, text_scale=PRINT_TEXT_SCALE,
         except Exception as exc:
             print(f"Elevation print: legend: {exc}")
         try:
-            _print_annotations(page, scene, wall, region, view, text_scale)
+            _print_annotations(page, scene, wall, region, view, text_scale,
+                               extra)
         except Exception as exc:
             print(f"Elevation print: notes: {exc}")
     finally:
