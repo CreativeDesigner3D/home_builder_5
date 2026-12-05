@@ -566,6 +566,10 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             st['page'] = (st['page'] - 1) % count
         elif ident == 'NEXT':
             st['page'] = (st['page'] + 1) % count
+        elif isinstance(ident, tuple) and ident[0] == 'TAB' \
+                and st.get('pick') == 'MOVE_TO':
+            st['pick'] = None
+            self._move_to(context, scene, int(ident[1]))
         elif isinstance(ident, tuple) and ident[0] == 'TAB':
             st['page'] = min(max(int(ident[1]), 0), count - 1)
         elif ident == 'FIT':
@@ -581,7 +585,8 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             return self._close(context)
         elif ident == 'SHEET':
             st['sheet_menu'] = not st.get('sheet_menu')
-        elif ident in ('RENAME', 'SHEET_RESET') or (
+        elif ident in ('RENAME', 'SHEET_RESET', 'SHEET_UP', 'SHEET_DOWN',
+                       'SHEET_ADD', 'SHEET_REMOVE') or (
                 isinstance(ident, tuple) and ident[0] in ('SHOW', 'PRESET')):
             self._act_sheet(context, scene, ident)
         else:
@@ -610,6 +615,12 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
                 st['pick'] = None if st.get('pick') == 'NOTE' else 'NOTE'
             elif ident == 'CROP':
                 st['pick'] = None if st.get('pick') == 'CROP' else 'CROP'
+            elif ident == 'MOVE_TO':
+                st['pick'] = None if st.get('pick') == 'MOVE_TO' \
+                    else 'MOVE_TO'
+            elif ident == 'SEND_BACK':
+                sheets.move_to_sheet(scene, item['key'], None)
+                self._edited(context, "view put back on its sheet")
             elif ident == 'UNCROP':
                 sheets.set_crop(scene, item['key'], None)
                 self._edited(context, "crop removed")
@@ -635,6 +646,18 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
         elif ident == 'SHEET_RESET':
             sheets.reset_sheet(scene, sid)
             self._edited(context, "sheet reset")
+        elif ident in ('SHEET_UP', 'SHEET_DOWN'):
+            if sheets.move_sheet(scene, self._room_ids(scene), sid,
+                                 -1 if ident == 'SHEET_UP' else 1):
+                self._edited(context, "sheet moved")
+                self._show_sheet(sid, scene)
+        elif ident == 'SHEET_ADD':
+            new = sheets.add_sheet(scene)
+            self._edited(context, "sheet added")
+            self._show_sheet(new, scene)
+        elif ident == 'SHEET_REMOVE':
+            sheets.remove_sheet(scene, sid)
+            self._edited(context, "sheet removed")
         elif ident[0] == 'SHOW':
             shown = next((on for k, _l, on in info.get('options') or ()
                           if k == ident[1]), True)
@@ -647,6 +670,38 @@ class HOME_BUILDER_OT_drawings_preview(bpy.types.Operator):
             if hidden is not None:
                 sheets.set_sheet_preset(scene, sid, hidden)
                 self._edited(context, "sheet layout changed")
+
+    def _room_ids(self, scene):
+        """The ids of the room's sheets, in the order they stand."""
+        st = _st
+        return [info.get('id') for info, name
+                in zip(st.get('sheet_info') or (), st.get('scenes') or ())
+                if name == scene.name]
+
+    def _show_sheet(self, sid, scene):
+        st = _st
+        for i, (info, name) in enumerate(zip(st.get('sheet_info') or (),
+                                             st.get('scenes') or ())):
+            if info.get('id') == sid and name == scene.name:
+                st['page'] = i
+                return
+
+    def _move_to(self, context, scene, index):
+        """Move the selected view to sheet `index` of the set."""
+        st = _st
+        item = hud.selected_item(st)
+        infos, scenes = st.get('sheet_info') or [], st.get('scenes') or []
+        if item is None or index >= len(infos):
+            return
+        sid = infos[index].get('id')
+        if index == st['page']:
+            return
+        if not sid or scenes[index] != scene.name:
+            st['note'] = ("A view can only go to a sheet of its own room, "
+                          "and not to a sheet of sections")
+            return
+        sheets.move_to_sheet(scene, item['key'], sid)
+        self._edited(context, "view moved to another sheet")
 
     def _act_note(self, context, ident):
         st = _st

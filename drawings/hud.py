@@ -44,6 +44,13 @@ HINTS = {
     'SHEET': "Choose what this sheet shows and what it is called",
     'RENAME': "Give this sheet a name of its own",
     'SHEET_RESET': "Put this sheet back to what the drawings show by rule",
+    'MOVE_TO': "Then click the sheet in the page list to move this view to",
+    'SEND_BACK': "Put this view back on the sheet it came from",
+    'SHEET_UP': "Move this sheet one place earlier in the set",
+    'SHEET_DOWN': "Move this sheet one place later in the set",
+    'SHEET_ADD': "Add a blank sheet to this room, to move views onto",
+    'SHEET_REMOVE': "Take this sheet off; its views go back where they "
+                    "came from",
     'SCALE_DOWN': "Draw this view at the next smaller scale",
     'SCALE_UP': "Draw this view at the next larger scale",
     'HOME': "Put this view back where the layout placed it",
@@ -239,7 +246,13 @@ def _sheet_panel(st, bounds, s):
                          'ROW_ON' if info.get('preset') == name else 'ROW'))
     rows.append((('SHEAD', 2), "SHEET", HEAD_H * s, 'HEAD'))
     rows.append(('RENAME', "Rename Sheet...", ROW_H * s, 'ROW'))
-    rows.append(('SHEET_RESET', "Reset This Sheet", ROW_H * s, 'ROW'))
+    rows.append(('SHEET_UP', "Move Sheet Up", ROW_H * s, 'ROW'))
+    rows.append(('SHEET_DOWN', "Move Sheet Down", ROW_H * s, 'ROW'))
+    rows.append(('SHEET_ADD', "Add Blank Sheet", ROW_H * s, 'ROW'))
+    if info.get('added'):
+        rows.append(('SHEET_REMOVE', "Remove This Sheet", ROW_H * s, 'ROW'))
+    else:
+        rows.append(('SHEET_RESET', "Reset This Sheet", ROW_H * s, 'ROW'))
     _xmin, xmax, _ymin, ymax = bounds
     w = SHEET_W * s
     x = xmax - w - 10 * s
@@ -421,6 +434,12 @@ def _tools(st, bounds, scene, s):
     if item.get('cropped'):
         items.append(('UNCROP', "Remove Crop", _wide("Remove Crop", s),
                       None))
+    if item['kind'] in sheets.MOVABLE and len(st.get('names') or ()) > 1:
+        items.append(('MOVE_TO', "Move to Sheet", _wide("Move to Sheet", s),
+                      'ON' if st.get('pick') == 'MOVE_TO' else None))
+        if item.get('guest'):
+            items.append(('SEND_BACK', "Back to Its Sheet",
+                          _wide("Back to Its Sheet", s), None))
     if not items:
         return []
     xmin, xmax, ymin, ymax = bounds
@@ -601,6 +620,9 @@ def draw(st, area, scene):
                        "ends)   Esc: done" % ("second" if count else "first"))
     elif st.get('pick') == 'CROP':
         banner = "Drag a box round the part of the view to keep   Esc: cancel"
+    elif st.get('pick') == 'MOVE_TO':
+        banner = "Click the sheet in the page list to move the view to   " \
+                 "Esc: cancel"
     elif st.get('pick') == 'CUT':
         banner = "Click on the elevation where the section should cut"
     elif st.get('note'):

@@ -152,8 +152,9 @@ def default_set(scene, room_index=0):
 # ---- The user's edits ----------------------------------------------------------
 
 EDIT_KEYS = ('moved', 'scales', 'cuts', 'together', 'notes', 'dims',
-             'crops', 'sheets')
-LAYOUT_KEYS = ('moved', 'scales', 'cuts', 'together', 'crops', 'sheets')
+             'crops', 'sheets', 'on_sheet', 'order', 'added')
+LAYOUT_KEYS = ('moved', 'scales', 'cuts', 'together', 'crops', 'sheets',
+               'on_sheet', 'order', 'added')
 SCALE_LADDER = (8, 12, 16, 24, 32, 48, 64, 96)      # the n of 1:n
 
 
@@ -163,7 +164,9 @@ def edits(scene):
     'notes': {view key: [{'x', 'y', 'text', 'tip'}]},
     'dims': {view key: [{'a', 'b', 'at', 'axis'}]},
     'crops': {view key: [x0, y0, x1, y1]},
-    'sheets': {sheet id: {'hide': [view kind, ...], 'name': str}}}
+    'sheets': {sheet id: {'hide': [view kind, ...], 'name': str}},
+    'on_sheet': {view key: sheet id it was moved to},
+    'order': {'ids': [sheet id, ...]}, 'added': {sheet id: {}}}
     -- a note's place, a crop,
     its leader's tip and a dimension's points are in the view's own
     metres, so they stay on what they point at when the view is moved
@@ -314,6 +317,8 @@ def sheet_id(sheet):
     """(kind of sheet, id) for a sheet the user can lay out: a wall's
     sheet, an island's, the room's plan or 3D, or one named by an
     extension. (None, None) for the rest (the sheets of sections)."""
+    if sheet.get('added'):
+        return 'ADDED', str(sheet['added'])
     if sheet.get('island'):
         return 'ISLAND', 'ISLAND:' + str(sheet['island'])
     kinds = [v.get('kind') for v in sheet.get('views', ())]
@@ -369,6 +374,106 @@ def rename_sheet(scene, sid, name):
 def reset_sheet(scene, sid):
     """The sheet back to its rule: its views and its name."""
     _sheet_conf(scene, sid, lambda c: c.clear())
+
+
+# Views that can go to another sheet: the ones a sheet is not built
+# round (a wall's elevation and plan strip, an island's sides and plan
+# stay where they are).
+MOVABLE = ('ISO', 'DETAILS', 'ROOM_PLAN', 'ROOM_ISO')
+
+
+def move_to_sheet(scene, key, sid):
+    """Put the view `key` on the sheet `sid`, or back on its own with
+    None. It starts in the new sheet's free corner, unmoved."""
+    data = edits(scene)
+    if sid:
+        data['on_sheet'][key] = sid
+    else:
+        data['on_sheet'].pop(key, None)
+    data['moved'].pop(key, None)
+    store_edits(scene, data)
+
+
+def move_sheet(scene, ids, sid, step):
+    """Move sheet `sid` `step` places along `ids`, the room's sheets as
+    they stand (their ids, in order)."""
+    ids = [i for i in ids if i]
+    if sid not in ids:
+        return False
+    i = ids.index(sid)
+    j = max(0, min(len(ids) - 1, i + step))
+    if i == j:
+        return False
+    ids.insert(j, ids.pop(i))
+    data = edits(scene)
+    data['order'] = {'ids': ids}
+    store_edits(scene, data)
+    return True
+
+
+def add_sheet(scene):
+    """A blank sheet at the end of the room's, for views moved to it.
+    Returns its id."""
+    data = edits(scene)
+    n = 1
+    while f"ADDED:{n}" in data['added']:
+        n += 1
+    sid = f"ADDED:{n}"
+    data['added'][sid] = {}
+    data['sheets'][sid] = {'name': f"Sheet {n}"}
+    store_edits(scene, data)
+    return sid
+
+
+def remove_sheet(scene, sid):
+    """Take an added sheet off; the views on it go back home."""
+    data = edits(scene)
+    data['added'].pop(sid, None)
+    data['sheets'].pop(sid, None)
+    data['on_sheet'] = {k: v for k, v in data['on_sheet'].items()
+                        if v != sid}
+    store_edits(scene, data)
+
+
+def _arrange(kept, sheets):
+    """The user's sheet changes over the rule's sheets: the added blank
+    sheets, views moved from one sheet to another (marked '_guest',
+    '_home'), sheets left with nothing on them dropped, and the sheets
+    put in the user's order."""
+    for sid in kept['added']:
+        sheets.append({'views': [], 'added': sid})
+    for sheet in sheets:
+        _lay_out_sheet(kept, sheet)
+    by_id = {sh['_id']: sh for sh in sheets if sh.get('_id')}
+    for sheet in sheets:
+        for view in list(sheet['views']):
+            key = view_key(view)
+            target = by_id.get(kept['on_sheet'].get(key))
+            if (target is None or target is sheet
+                    or view.get('kind') not in MOVABLE):
+                continue
+            sheet['views'].remove(view)
+            view['_guest'], view['_home'] = True, sheet.get('_id')
+            target['views'].append(view)
+    sheets[:] = [sh for sh in sheets
+                 if sh['views'] or sh.get('added')]
+    order = kept['order'].get('ids')
+    if isinstance(order, list) and order:
+        # Sheets the user has placed take the slots of the sheets that
+        # can be placed, in the user's order. One the order does not
+        # know (a new wall, a sheet that came back) goes after the sheet
+        # it follows by rule.
+        slots = [i for i, sh in enumerate(sheets) if sh.get('_id')]
+        rule = [sheets[i]['_id'] for i in slots]
+        ids = [sid for sid in order if sid in rule]
+        for n, sid in enumerate(rule):
+            if sid in ids:
+                continue
+            before = next((r for r in reversed(rule[:n]) if r in ids), None)
+            ids.insert(ids.index(before) + 1 if before else 0, sid)
+        by_id = {sheets[i]['_id']: sheets[i] for i in slots}
+        for i, sid in zip(slots, ids):
+            sheets[i] = by_id[sid]
 
 
 def _lay_out_sheet(kept, sheet):
@@ -601,6 +706,12 @@ def sheet_name(scene, sheet):
         return str(sheet['name'])
     if sheet.get('island'):
         return str(sheet['island'])
+    # A sheet keeps the name of what it was made for when that view has
+    # been moved to another sheet.
+    if sheet.get('_kind') == 'ROOM_PLAN':
+        return "Plan"
+    if sheet.get('_kind') == 'ROOM_ISO':
+        return "3D"
     for view in sheet.get('views', ()):
         if view.get('kind') == 'ELEVATION':
             return _wall_title(scene, view.get('wall')).title()
@@ -644,10 +755,10 @@ def drawing_set(scene, counters=None, source=None):
     sheets = [{'views': [dict(v) for v in s.get('views', [])
                          if isinstance(v, dict)],
                'island': s.get('island'), 'name': s.get('name'),
-               'paper': s.get('paper'), 'label': s.get('label')}
+               'paper': s.get('paper'), 'label': s.get('label'),
+               'added': s.get('added')}
               for s in data['sheets']]
-    for sheet in sheets:
-        _lay_out_sheet(kept, sheet)
+    _arrange(kept, sheets)
     for sheet in sheets:
         for view in sheet['views']:
             key = view_key(view)
@@ -776,7 +887,8 @@ def _placed(page, view, drawing, x, y, origin=None, frame=None):
         'box': (x + bx0, y + by0, x + bx1, y + by1),
         'n': _scale_n(drawing),
         'k': (drawing.info or {}).get('k') or 1.0,
-        'origin': origin or (x, y), 'cropped': frame is not None})
+        'origin': origin or (x, y), 'cropped': frame is not None,
+        'guest': bool(view.get('_guest'))})
 
 
 SCALE_TEXT = {8: '1 1/2"', 12: '1"', 16: '3/4"', 24: '1/2"', 32: '3/8"',
@@ -817,7 +929,8 @@ def compose(context, sheets, index, count=None):
     page.info['sheet'] = {'kind': sheet.get('_kind'), 'id': sheet.get('_id'),
                           'options': list(sheet.get('_options') or ()),
                           'preset': sheet.get('_preset'),
-                          'renamed': bool(sheet.get('_renamed'))}
+                          'renamed': bool(sheet.get('_renamed')),
+                          'added': bool(sheet.get('added'))}
     info = {'number': sheet.get('_number', index + 1),
             'count': count or len(sheets), 'sheet': sheet}
     area = None
@@ -829,14 +942,24 @@ def compose(context, sheets, index, count=None):
         area = _plain_furniture(page, context, info, width, height)
     x0, y0, x1, y1 = area
 
+    # Views moved here from other sheets take a strip at the right; the
+    # sheet's own views are laid out in what is left.
+    guests = [v for v in sheet['views'] if v.get('_guest')]
+    whole = (x0, y0, x1, y1)
+    if guests:
+        x1 -= _guests_width(context, guests, whole)
     if sheet.get('island'):
-        _compose_island(context, page, sheet, (x0, y0, x1, y1))
+        _compose_island(context, page, dict(sheet, views=[
+            v for v in sheet['views'] if not v.get('_guest')]),
+            (x0, y0, x1, y1))
+        _compose_guests(context, page, guests, whole)
         _draw_notes(page, scene)
         _draw_dims(page, scene)
         return page
     by_kind = {}
     for view in sheet['views']:
-        by_kind.setdefault(view.get('kind'), []).append(view)
+        if not view.get('_guest'):
+            by_kind.setdefault(view.get('kind'), []).append(view)
     sections = by_kind.get('SECTION', [])
     elevations = by_kind.get('ELEVATION', [])
     plans = by_kind.get('PLAN', [])
@@ -956,7 +1079,8 @@ def compose(context, sheets, index, count=None):
     # drawing has a 'title' in its info is titled under it.
     cursor = x0 + 22.0
     for view in sheet['views']:
-        if view.get('kind') in ('ELEVATION', 'PLAN', 'SECTION',
+        if view.get('_guest') or view.get('kind') in (
+                'ELEVATION', 'PLAN', 'SECTION',
                                 'ROOM_PLAN', 'DETAILS', 'ISO',
                                 'ROOM_ISO'):
             continue
@@ -985,9 +1109,64 @@ def compose(context, sheets, index, count=None):
                          view['_sheet'],
                          f"SECTION: {_wall_title(scene, view.get('wall'))}",
                          scale, width=150.0)
+    _compose_guests(context, page, guests, whole)
     _draw_notes(page, scene)
     _draw_dims(page, scene)
     return page
+
+
+# How much of the sheet a view moved onto it may take at first, as
+# parts of the drawing area (width, height); the user scales and drags
+# it from there.
+GUEST_SIZE = {'ISO': (0.3, 0.45), 'ROOM_ISO': (0.4, 0.5),
+              'ROOM_PLAN': (0.5, 0.6), 'DETAILS': (0.0, 0.8)}
+
+
+def _guest_drawing(context, view, area):
+    x0, y0, x1, y1 = area
+    fw, fh = GUEST_SIZE.get(view.get('kind'), (0.3, 0.45))
+    return views.resolve(context, view, (x1 - x0) * fw, (y1 - y0) * fh)
+
+
+def _guests_width(context, guests, area):
+    total = 0.0
+    for view in guests:
+        d = _guest_drawing(context, view, area)
+        if d is not None:
+            b = d.bounds()
+            total += (b[2] - b[0]) + 30.0
+    return min(total + 10.0, (area[2] - area[0]) * 0.6)
+
+
+def _compose_guests(context, page, guests, area):
+    """Views moved onto this sheet from their own: in a row along the
+    bottom from the right, where a sheet's own views leave the most room
+    (elevations stand on the bottom from the left, but are shorter than
+    the sheet), each titled."""
+    x0, y0, x1, y1 = area
+    scene = context.scene
+    cursor = x1 - 22.0
+    for view in guests:
+        d = _guest_drawing(context, view, area)
+        if d is None:
+            continue
+        b = d.bounds()
+        ox = cursor - (b[2] - b[0]) - b[0] + view['_move'][0]
+        oy = y0 + 50.0 - b[1] + view['_move'][1]
+        zero = (d.anchors.get('origin', (0.0, 0.0))
+                if view.get('kind') == 'ROOM_PLAN' else (0.0, 0.0))
+        _put(page, view, d, ox, oy, zero=zero)
+        title = {'ROOM_PLAN': f"PLAN: {_room_title(scene).upper()}",
+                 'ROOM_ISO': f"3D: {_room_title(scene).upper()}",
+                 'ISO': "3D"}.get(view.get('kind'))
+        if title:
+            draft.view_title(page, ox + b[0] + 18.0, oy + b[1] - 26.0,
+                             'P' if view.get('kind') == 'ROOM_PLAN' else '3D',
+                             view['_sheet'], title,
+                             _scale_text(d.info.get('scale'))
+                             if view.get('kind') == 'ROOM_PLAN' else "",
+                             width=min(250.0, max(b[2] - b[0], 150.0)))
+        cursor -= (b[2] - b[0]) + 30.0
 
 
 ISLAND_GAP = 26.0           # between an island's views
