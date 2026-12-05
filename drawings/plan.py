@@ -78,12 +78,30 @@ def resolve(context, view, _width, _height):
         ev = obj.evaluated_get(deps)
         return [Fi @ (ev.matrix_world @ Vector(c)) for c in ev.bound_box]
 
-    # This wall, and whatever of the others shows in the strip.
+    # This wall, and whatever of the others shows in the strip: hatched,
+    # or filled grey ('walls': 'FILL') with the wall's name in it.
+    fill = view.get('walls') == 'FILL'
     for other in scope.room_walls(scene):
         poly = draft.clip_below(
             draft.hull([(p.x, p.y) for p in box(other)]), floor)
-        if len(poly) >= 3:
+        if len(poly) < 3:
+            continue
+        if fill:
+            out.fill_color(WALL_FILL)
+            out.stroke_color(draft.INK)
+            out.line_width(0.5)
+            out.polygon([P(*p) for p in poly], fill=True, stroke=True)
+        else:
             draft.hatch(out, [P(*p) for p in poly])
+    number = scope.wall_numbers(scene).get(wall.name)
+    if fill and number:
+        size = min(WALL_NAME_SIZE, thickness * k * 0.55)
+        if size >= WALL_NAME_MIN:
+            cx, cy = P(length / 2.0, thickness / 2.0)
+            out.fill_color(draft.INK)
+            draft.text_centered(out, cx, cy - size * 0.35, f"Wall {number}",
+                                size,
+                                halo=False)
     boxes = []
     for it in views.wall_items(scene, wall):
         if it.kind == 'OPENING':

@@ -37,6 +37,7 @@ DETAILS_TOP = 54.0          # kept clear over and under it
 ISO_WIDTH = 230.0           # the wall's 3D view over its detail cards
 ISO_HEIGHT = 210.0
 ISO_MIN_HEIGHT = 90.0       # less room than this and it is left off
+PLAN_OVER = 24.0            # from the elevation's top up to its plan strip
 SECTION_SCALES = ((12, '1"'),(16, '3/4"'), (24, '1/2"'), (32, '3/8"'))
 
 
@@ -867,6 +868,22 @@ def titles_shown(scene):
     return not em.show_option(scene, 'NO_TITLES')
 
 
+def _sheet_legend(page, scene, wall_name, area):
+    """The wall's legend in the sheet's top left corner."""
+    wall = em.wall_object(wall_name or '')
+    if wall is None:
+        return
+    saved = em._print_scale
+    em._print_scale = em.PRINT_TEXT_SCALE
+    try:
+        em._print_legend(page, scene, wall, None, {'page': area},
+                         em.PRINT_TEXT_SCALE)
+    except Exception as exc:
+        print(f"Drawings: legend: {exc}")
+    finally:
+        em._print_scale = saved
+
+
 def _view_title(page, *args, **kw):
     if _titles[0]:
         draft.view_title(page, *args, **kw)
@@ -1037,8 +1054,8 @@ def compose(context, sheets, index, count=None):
         f = min(1.0, width / PAPER[0])
         if not elevations or min(ISO_HEIGHT * f, room) < ISO_MIN_HEIGHT:
             break
-        d = views.resolve(context, view, ISO_WIDTH * f,
-                          min(ISO_HEIGHT * f, room))
+        iso_w, iso_h = view.get('size') or (ISO_WIDTH * f, ISO_HEIGHT * f)
+        d = views.resolve(context, view, iso_w, min(iso_h, room))
         if d is None:
             continue
         dx = x0 + DETAILS_GAP + view['_move'][0]
@@ -1086,8 +1103,9 @@ def compose(context, sheets, index, count=None):
         if plan is not None:
             depth = plan.get('depth') or 44.0 * draft.INCH
             plan_room = depth * views.HALF_INCH_SCALE + 70.0
-        e = views.resolve(context, elev, column_x - left_x,
-                          (y1 - y0) - plan_room)
+        e = views.resolve(context, dict(elev, legend=False),
+                          column_x - left_x, (y1 - y0) - plan_room)
+        _sheet_legend(page, scene, elev.get('wall'), (x0, y0, x1, y1))
         if e is not None:
             ex, ey = left_x + elev['_move'][0], y0 + elev['_move'][1]
             ax, ay = e.anchors['wall_start']
@@ -1111,7 +1129,18 @@ def compose(context, sheets, index, count=None):
                 p = views.resolve(context, dict(plan, k=k), 0.0, 0.0)
                 if p is not None:
                     px = ex + ax + plan['_move'][0]
-                    py = y1 - 6.0 - p.info['top'] + plan['_move'][1]
+                    # At the top of the sheet, or down over the
+                    # elevation when that is drawn small, clear of its
+                    # dimensions and the marker between them.
+                    py = y1 - 6.0 - p.info['top']
+                    try:
+                        low = (ey + e.bounds()[3] + PLAN_OVER
+                               - min(p.bounds()[1], p.anchors['marker'][1]
+                                     - 20.0))
+                        py = min(py, low)
+                    except Exception:
+                        pass
+                    py += plan['_move'][1]
                     _put(page, plan, p, px, py)
                     mx, my = p.anchors['marker']
                     if sheet.get('_marks', True) and _shows(

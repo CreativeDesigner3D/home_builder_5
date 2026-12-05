@@ -220,6 +220,9 @@ def _elevation(context, view, width, height):
     if getattr(wall, 'plain', False):
         # Cabinets seen from the side or behind: no insides through them.
         shows = dict(ELEVATION_SHOWS, INTERIORS=False)
+    if view.get('legend') is False:
+        # The sheet sets the legend in its own corner.
+        shows = dict(shows, NO_LEGEND=True)
     # 'largest' (the n of 1:n) keeps a fitted elevation from drawing
     # bigger than a set's standard scale.
     em._scale_cap = view.get('largest')

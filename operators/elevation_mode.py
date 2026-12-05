@@ -5785,7 +5785,7 @@ def _legend_font(s):
 def _legend_lines(scene, wall):
     """The legend's lines for a wall, top to bottom; empty with no
     legend (or with the notes switched off)."""
-    if not show_option(scene, 'ANNOTATIONS'):
+    if not show_option(scene, 'ANNOTATIONS')             or show_option(scene, 'NO_LEGEND'):
         return []
     rows = []
     for pr in _annotations(scene, wall):
