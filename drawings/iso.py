@@ -306,6 +306,12 @@ def _room_products(scene):
                 and obj.parent is None):
             objs.append(obj)
             names |= {obj.name} | {c.name for c in obj.children_recursive}
+    from . import island            # island groups hold their products
+    for group in island.islands(scene):
+        for obj in island._products(group):
+            if obj.name not in names:
+                objs.append(obj)
+                names |= {obj.name} | {c.name for c in obj.children_recursive}
     return names, objs
 
 
