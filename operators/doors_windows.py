@@ -1052,6 +1052,10 @@ class _PlaceWallObjectBase(bpy.types.Operator, WallObjectPlacementMixin):
     def create_placed_object(self, context):
         """Create the placed object: cage + text + optional swing annotation."""
         self.placed_obj, self.swing_obj = create_wall_object_cage(type(self), context)
+        # Until it is dropped the wall is uncut and the cage's faces lie
+        # in the wall's own: drawn in front, the two don't flicker.
+        self.placed_obj.obj.show_in_front = (
+            self.placed_obj.obj.display_type == 'TEXTURED')
         self.register_placement_object(self.placed_obj.obj)
         self.create_placement_dimensions()
         self._symbol_key = None
@@ -1353,6 +1357,8 @@ class _PlaceWallObjectBase(bpy.types.Operator, WallObjectPlacementMixin):
                 if self.placed_obj.obj in self.placement_objects:
                     self.placement_objects.remove(self.placed_obj.obj)
                 self.delete_placement_dimensions()
+                # In front it would win every click (see create_placed_object)
+                self.placed_obj.obj.show_in_front = False
                 cutting_obj = self.placed_obj.obj
                 if self.BUILD_GEO or hb_types.is_curved_wall(self.selected_wall):
                     # Shaped separately from the cage so the reveal can be
