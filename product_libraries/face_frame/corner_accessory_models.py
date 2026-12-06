@@ -823,6 +823,21 @@ def _build_magic_corner(bm, desc):
                  rd * 0.5 + inch(0.75), z - inch(0.75), z, 2)
 
 
+def _deck_ribs(bm, L, A, z, rim_t):
+    """Molded ribs across a polymer half-moon shelf, parallel to its
+    flat front edge, stopping short of the rim."""
+    a, b = L / 2.0 - rim_t - inch(0.25), A - rim_t - inch(0.25)
+    if a <= inch(1.0) or b <= inch(1.0):
+        return
+    y = inch(1.0)
+    while y < b - inch(0.5):
+        half = a * math.sqrt(max(1.0 - (y / b) ** 2, 0.0))
+        if half > inch(0.75):
+            _box(bm, L / 2.0 - half, L / 2.0 + half, y - inch(0.06),
+                 y + inch(0.06), z, z + inch(0.125), 0)
+        y += inch(1.0)
+
+
 def _gallery_rail(bm, poly, z, post):
     """Chrome rail round a LeMans shelf, on posts, clear of the pivot."""
     rail = _offset(poly, inch(0.3))
@@ -881,6 +896,9 @@ def _build_swingout(bm, desc):
         _tray(bm, poly, z, section)
         _cylinder(bm, post[0], post[1], HUB_R * 0.8, z, z + section[1],
                   seg=16)
+        if (desc['model'] == 'blind_swingout'
+                and desc['finish'] == 'POLYMER'):
+            _deck_ribs(bm, L, A, z + section[0], section[2])
         if desc['model'] == 'blind_lemans':
             _gallery_rail(bm, poly, z + section[1], post)
 

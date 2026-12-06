@@ -236,10 +236,8 @@ def _deck_box(bm, w, d, side_h, front_h, floor_z=inch(0.75)):
     _box(bm, 0.0, w, d - T, d, floor_z + T, top)
     _box(bm, 0.0, T, T, d - T, floor_z + T, top)
     _box(bm, w - T, w, T, d - T, floor_z + T, top)
-    # Door brackets on the face of the front.
-    for x in (inch(0.75), w - inch(1.75)):
-        _box(bm, x, x + inch(1.0), -inch(0.12), 0.0,
-             floor_z + front_h * 0.25, floor_z + front_h * 0.85, MI_STEEL)
+    # The door brackets sit between the deck front and the door, out of
+    # sight: the front reads solid.
     return T, w - T, T, d - T, floor_z + T
 
 

@@ -403,17 +403,30 @@ def build_jewelry_organizer(w_in=24, d_in=14):
     rail_w = _chassis(b, w, d)
     b.box(rail_w - 0.003, d - 0.052, 0.006, -(rail_w - 0.003) / 2.0,
           0.026, -0.053, _board())
-    # the shallow felt tray, divided into small wells
+    # the shallow felt tray: ring rolls and two wells up front, a
+    # row of larger wells behind
     tw = rail_w - 0.001
     b.open_box(tw, d - 0.051, 0.024, -tw / 2.0, 0.025, -0.046,
                0.004, _fabric())
-    cols = max(3, int(w_in / 5))
+    y0, y1 = 0.029, d - 0.030
+    mid = y0 + (y1 - y0) * 0.45
+    b.box(tw - 0.008, 0.004, 0.020, -tw / 2.0 + 0.004, mid - 0.002,
+          -0.046, _fabric())
+    xs = -tw / 2.0 + tw * 0.5
+    b.box(0.004, mid - y0, 0.020, xs - 0.002, y0, -0.046, _fabric())
+    roll_l = xs - (-tw / 2.0 + 0.004) - 0.002
+    rolls = max(3, int((mid - y0 - 0.004) / 0.013))
+    pitch = (mid - y0) / rolls
+    for i in range(rolls):
+        b.bar(0.0055, roll_l, 'X', -tw / 2.0 + 0.004,
+              y0 + pitch * (i + 0.5), -0.036, segs=10, mat=_fabric())
+    xr = xs + (tw / 2.0 - xs) / 2.0
+    b.box(0.004, mid - y0, 0.020, xr - 0.002, y0, -0.046, _fabric())
+    cols = max(2, int(w_in / 8))
     for i in range(1, cols):
         x = -tw / 2.0 + tw * i / cols
-        b.box(0.004, d - 0.059, 0.020, x - 0.002, 0.029, -0.046,
+        b.box(0.004, y1 - mid, 0.020, x - 0.002, mid, -0.046,
               _fabric())
-    b.box(tw - 0.008, 0.004, 0.020, -tw / 2.0 + 0.004,
-          (d - 0.051) / 2.0 + 0.025, -0.046, _fabric())
     return b.done('Jewelry Organizer %d' % w_in)
 
 
@@ -502,6 +515,9 @@ def build_tilt_hamper(w_in=24, d_in=14):
         b.box(0.030, 0.194, 0.176, x, 0.0, -0.178)
     tw = w - 0.045
     b.box(tw, d - 0.047, 0.009, -tw / 2.0, 0.027, -0.042, _board())
+    # the tilt-out front the bags swing with, between the brackets
+    fw = w - 0.096
+    b.box(fw, 0.012, 0.560, -fw / 2.0, -0.004, -0.600, _board())
     bags = 1 if w_in <= 18 else 2
     bag_w = (tw - 0.024 - (bags - 1) * 0.012) / bags
     x0 = -tw / 2.0 + 0.012
@@ -522,14 +538,26 @@ def build_shoe_organizer(w_in=24, d_in=14):
     # a third rail through the middle
     b.box(rail_w, 0.020, 0.036, -rail_w / 2.0, (d - 0.036) / 2.0,
           -0.054)
-    # shoe cradles standing in two rows, an L of base and back
-    per_row = max(5, int(round(rail_w / 0.0588)))
-    pitch = rail_w / per_row
-    for row_y in (0.012, d - 0.118):
-        for i in range(per_row):
-            x = -rail_w / 2.0 + pitch * (i + 0.5) - 0.0305
-            b.box(0.061, 0.034, 0.020, x, row_y, -0.020)
-            b.box(0.061, 0.008, 0.154, x, row_y + 0.026, -0.020)
+    # two shelves sloping down to the front, the back one stepped up
+    # like a stadium, each with a heel fence along its low edge
+    row_d = (d - 0.060) / 2.0
+    tilt = math.radians(15.0)
+    sw = rail_w - 0.006
+    for k, (y, z) in enumerate(((0.020, -0.018), (0.040 + row_d, 0.040))):
+        verts = b.box(sw, row_d, 0.006, -sw / 2.0, y, z, _board())
+        bmesh.ops.rotate(b.bm, verts=verts, cent=(0.0, y, z),
+                         matrix=mathutils.Matrix.Rotation(tilt, 4, 'X'))
+        b.bar(0.004, sw, 'X', -sw / 2.0, y + 0.006, z + 0.022)
+        rise = row_d * math.sin(tilt)
+        # side brackets under the slope
+        for x in (-sw / 2.0, sw / 2.0 - 0.004):
+            b.box(0.004, row_d * math.cos(tilt), 0.012, x, y,
+                  z - 0.012)
+            post_h = z + 0.054
+            if k == 1:
+                b.box(0.004, 0.020, post_h, x, y, -0.054)
+            b.box(0.004, 0.020, rise + 0.006, x,
+                  y + row_d * math.cos(tilt) - 0.020, z)
     return b.done('Shoe Organizer %d' % w_in)
 
 
@@ -564,6 +592,15 @@ def build_wire_basket(w=0.6096, h=0.2794, d=0.3556):
     front-left-bottom corner, running back +Y."""
     b = _Build()
     t = 0.004
+    # the runner flange along each side, folded out from the rim to
+    # ride the closet's glides; the basket proper sits inside them
+    s = 0.010
+    for x in (0.0, w - s - 0.006):
+        b.box(s + 0.006, d, 0.003, x, 0.0, h - 0.009)
+    for x in (0.0, w - 0.003):
+        b.box(0.003, d, 0.014, x, 0.0, h - 0.023)
+    w = w - 2 * s
+    first = len(b.bm.verts)
     # rim: a stouter frame around the mouth
     b.box(w, 0.006, 0.006, 0.0, 0.0, h - 0.006)
     b.box(w, 0.006, 0.006, 0.0, d - 0.006, h - 0.006)
@@ -592,6 +629,8 @@ def build_wire_basket(w=0.6096, h=0.2794, d=0.3556):
     for i in range(floor):
         y = d * (i + 0.5) / floor - t / 2.0
         b.box(w - 2 * t, t, t, t, y, 0.0)
+    bmesh.ops.translate(b.bm, vec=(s, 0.0, 0.0),
+                        verts=list(b.bm.verts)[first:])
     return b.done('Wire Basket')
 
 

@@ -335,11 +335,14 @@ def _bread_board_drawer(host, box_obj, inner, item, params, cursor=None):
     ix0, ix1, iy0, iy1 = (x0 + inch(0.375), x1 - inch(0.375),
                           y0 + inch(0.375), y1 - inch(0.375))
     knife_w = min(inch(4.0), (ix1 - ix0) * 0.3)
-    # Knife holder: six slotted ribs at the right of the tray.
+    # Knife holder at the right of the tray: six knife slots between
+    # its wall, the ribs and the tray side.
     kx0 = ix1 - knife_w
     m.box(kx0 - inch(0.25), kx0, iy0, iy1, z0 + inch(0.25), z1, MAPLE)
-    for x in _spread(kx0, ix1, 6):
-        m.box(x - inch(0.2), x + inch(0.2), iy0, iy1, z0 + inch(0.25),
+    slots = max(1, int(params.get('KNIFE_SLOTS', 6)))
+    for i in range(1, slots):
+        x = kx0 + (ix1 - kx0) * i / slots
+        m.box(x - inch(0.15), x + inch(0.15), iy0, iy1, z0 + inch(0.25),
               z1 - inch(0.125), MAPLE)
     # Bread board: 3/4" hardwood lying in the rest of the tray.
     m.box(ix0 + inch(0.0625), kx0 - inch(0.3125), iy0 + inch(0.0625),
@@ -664,24 +667,25 @@ def _mat(host, box_obj, inner, item, params, cursor=None):
 # -- floor-taking drawer inserts (packed at their own size) -----------------
 
 def _roll_dispenser(host, box_obj, rect, item, params):
-    """Double roll dispenser: a birch box with two rolls side by side
-    under rounded lids running front to back."""
+    """Double roll dispenser: an open birch holder split down the middle,
+    a roll of wrap lying front to back in each side, and a serrated
+    cutter along the front of each compartment."""
     m = _Mesh()
     x0, x1, y0, y1, z0 = rect.x0, rect.x1, rect.y0, rect.y1, rect.z0
     h = rect.h
-    base = min(h * 0.45, inch(1.0))
-    m.box(x0, x1, y0, y1, z0, z0 + base, BIRCH)
-    w = x1 - x0
-    r = min(w / 4.0, h - base)
-    for cx in (x0 + w * 0.25, x0 + w * 0.75):
-        poly = [(cx - r, z0 + base)]
-        for i in range(1, 12):
-            a = math.pi - math.pi * i / 12.0
-            poly.append((cx + r * math.cos(a), z0 + base + r * math.sin(a)))
-        poly.append((cx + r, z0 + base))
-        m.prism(poly, 'Y', y0 + inch(0.25), y1 - inch(0.25), BIRCH)
-    # Cutter strip across the front.
-    m.box(x0, x1, y0, y0 + inch(0.25), z0, z0 + base + r * 0.6, BIRCH)
+    ix0, ix1, iy0, iy1, zb = _tray(m, x0, x1, y0, y1, z0, z0 + h,
+                                   inch(0.25), BIRCH)
+    cx = (ix0 + ix1) / 2.0
+    m.box(cx - inch(0.125), cx + inch(0.125), iy0, iy1, zb, z0 + h, BIRCH)
+    r = min((cx - ix0) / 2.0 - inch(0.125), (z0 + h - zb) / 2.0)
+    if r > inch(0.25):
+        for rx in ((ix0 + cx - inch(0.125)) / 2.0,
+                   (cx + inch(0.125) + ix1) / 2.0):
+            m.cyl(rx, zb + r, r, iy0 + inch(0.5), iy1 - inch(0.5), WHITE,
+                  seg=16, axis='Y')
+            m.cyl(rx, zb + r, r * 0.35, iy0 + inch(0.25), iy1 - inch(0.25),
+                  BIRCH, seg=10, axis='Y')
+    m.box(x0, x1, y0 - inch(0.06), y0, z0 + h - inch(0.5), z0 + h, STEEL)
     _emit(host, box_obj, item, m, 'Roll Dispenser')
 
 
@@ -1032,10 +1036,15 @@ def _build_keyboard_rollout(m, w, d, h, params):
         body = BLACK
         deck_t = inch(0.75)
         m.box(0.0, w, 0.0, d, 0.0, deck_t, body)
-        # Gel palm rest along the front, mouse pad at the right, storage
-        # compartments across the back.
-        m.box(inch(0.5), w - inch(0.5), 0.0, inch(2.5), deck_t,
-              deck_t + inch(0.75), body)
+        # Gel palm rest along the front (a padded, rounded roll), mouse
+        # pad at the right, storage compartments across the back.
+        pr_d, pr_h = inch(2.75), inch(0.875)
+        prof = [(0.0, deck_t), (pr_d, deck_t)]
+        for i in range(1, 10):
+            a = math.pi * i / 10.0
+            prof.append((pr_d / 2.0 + pr_d / 2.0 * math.cos(a),
+                         deck_t + pr_h * 0.4 + pr_h * 0.6 * math.sin(a)))
+        m.prism(prof, 'X', inch(0.75), w - inch(0.75), GRAY)
         m.box(w - inch(8.5), w - inch(0.5), inch(3.0), inch(11.0), deck_t,
               deck_t + inch(0.06), GRAY)
         by = d - inch(4.0)
@@ -1058,21 +1067,26 @@ def _build_keyboard_rollout(m, w, d, h, params):
 
 
 def _build_tv_swivel(m, w, d, h, params):
-    """Steel mechanism (base, slides, turntable) under a 3/4" deck with a
-    2-1/2" hardwood nosing."""
+    """A roll-out board on steel slides with a hardwood nosing, and on it
+    a steel turntable carrying a smaller swivel top the TV stands on."""
     deck_t = inch(0.75)
     nose_h = min(inch(2.5), h)
     zt = h
-    zd = zt - deck_t
-    m.box(inch(1.0), w - inch(1.0), inch(1.0), d - inch(0.5), 0.0,
-          inch(0.25), STEEL)
-    for xa in (inch(1.0), w - inch(2.0)):
-        m.box(xa, xa + inch(1.0), inch(1.0), d - inch(0.5), inch(0.25),
-              inch(1.25), STEEL)
+    ring_h = inch(0.5)
+    zs = max(zt - deck_t, inch(1.5))                 # swivel top
+    zb = max(zs - ring_h - deck_t, 0.0)              # roll-out board
+    for xa in (0.0, w - inch(0.5)):
+        m.box(xa, xa + inch(0.5), inch(0.5), d - inch(0.5), 0.0, zb, STEEL)
+    m.box(0.0, w, deck_t, d, zb, zb + deck_t, BIRCH)
+    m.box(0.0, w, 0.0, deck_t, max(zt - nose_h, 0.0), zb + deck_t, MAPLE)
     r = min(w, d) * 0.3
-    m.cyl(w / 2.0, d / 2.0, r, inch(1.25), zd, STEEL, seg=24)
-    m.box(0.0, w, deck_t, d, zd, zt, BIRCH)
-    m.box(0.0, w, 0.0, deck_t, zt - nose_h, zt, MAPLE)
+    cx, cy = w / 2.0, deck_t + (d - deck_t) / 2.0
+    m.cyl(cx, cy, r, zb + deck_t, zs, STEEL, seg=32)
+    m.cyl(cx, cy, r - inch(0.75), zb + deck_t, zs + inch(0.01), BLACK,
+          seg=32)
+    sw = min(w - inch(1.0), d - deck_t - inch(1.0))
+    m.box(cx - sw / 2.0, cx + sw / 2.0, cy - sw / 2.0, cy + sw / 2.0, zs,
+          zs + deck_t, BIRCH)
 
 
 def _build_swing_unit(m, x_hinge, y0, w, depth, h, left, angle, spacing,

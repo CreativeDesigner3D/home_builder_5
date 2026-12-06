@@ -785,8 +785,31 @@ def _wire_basket(bm, x0, x1, y0, y1, z, height, pitch=inch(1.0),
              z + RAIL / 2, z + RAIL / 2 + inch(0.25))
 
 
+def _open_steel_frame(bm, w, d, h):
+    """A wire pull-out's frame: bottom-mount slides, a front plate the
+    door hangs on, and an open steel frame at the back (two posts with
+    rails), tied by low strips along each side. Returns the inside like
+    _chassis."""
+    sw = min(inch(1.6), w * 0.3)
+    for x in (0.0, w - sw):
+        _box(bm, x, x + sw, inch(0.13), d, inch(0.3), SLIDE_TOP, MI_STEEL)
+    e = min(inch(0.08), w * 0.02)
+    back = d - inch(0.57) if d > inch(4.0) else d
+    floor = SLIDE_TOP
+    t = inch(0.5)
+    _box(bm, e, w - e, 0.0, inch(0.125), floor, h, MI_STEEL)
+    post = min(inch(0.75), w * 0.15)
+    for x in (e, w - e - post):
+        _box(bm, x, x + post, back - t, back, floor, h, MI_STEEL)
+        _box(bm, x, x + post, inch(0.125), back - t, floor,
+             floor + inch(0.5), MI_STEEL)
+    for z in (floor, h - inch(0.75)):
+        _box(bm, e, w - e, back - t, back, z, z + inch(0.75), MI_STEEL)
+    return e, w - e, inch(0.125), back - t, floor, h
+
+
 def _build_can_storage_wire(bm, w, d, h, params):
-    x0, x1, y0, y1, floor, top = _chassis(bm, w, d, h, deck=False)
+    x0, x1, y0, y1, floor, top = _open_steel_frame(bm, w, d, h)
     n = max(1, int(_p(params, 'baskets', 2)))
     bh = inch(2.15)
     inset = min(inch(0.8), w * 0.12)
