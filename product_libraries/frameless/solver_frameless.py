@@ -1949,6 +1949,7 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
         _solve_diagonal_toe_kick(root, parts, p, dim_x, dim_y)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
         _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
+    _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
 
 
 def _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z):
@@ -2069,6 +2070,50 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
+    _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
+
+
+# The susan set picked for a pie-cut or diagonal corner (an interior
+# option id of the face frame corners, 'NONE' for none).
+CORNER_INTERIOR_KEY = 'Corner Interior'
+
+
+class _CornerSusanProps:
+    """The corner settings the face frame susan layout reads, from a
+    frameless corner: no face frame, no clipped back, the backs taken
+    up as scribes so the trays clear them."""
+
+    def __init__(self, root, p, dim_x, dim_y, dim_z):
+        self.interior_option = str(root.get(CORNER_INTERIOR_KEY, 'NONE'))
+        self.material_thickness = p.mt
+        self.face_frame_thickness = 0.0
+        self.width, self.depth, self.height = dim_x, dim_y, dim_z
+        self.left_depth = float(prompt(root, 'Left Depth', dim_y))
+        self.right_depth = float(prompt(root, 'Right Depth', dim_y))
+        self.clip_back_auto = False
+        self.clip_back_amount = 0.0
+        self.bottom_rail_width = 0.0 if p.rb else p.bt
+        self.toe_kick_height = p.tkh
+        self.top_scribe = p.tt - p.mt
+
+
+def _solve_corner_susan(root, p, dim_x, dim_y, dim_z):
+    """The susan set for the corner's interior option, rebuilt on every
+    solve (the face frame corners' models and fit)."""
+    corner = {'PIECUT': 'PIE_CUT', 'DIAGONAL': 'DIAGONAL'}.get(
+        root.get('CORNER_TYPE'))
+    if corner is None:
+        return
+    from ..face_frame import corner_accessory_models as cam
+    props = _CornerSusanProps(root, p, dim_x, dim_y, dim_z)
+    if props.interior_option == 'NONE' and not any(
+            c.get(cam.CORNER_KEY) for c in root.children):
+        return
+    ins = corner_back_inset() if p.tongue > 0.0 else 0.0
+    cam.reconcile_corner_susan(
+        root, props, corner, root.get('CABINET_TYPE') or 'BASE',
+        p.tkh > 0.0, max(ins + p.lbk - p.mt, 0.0),
+        max(ins + p.rbk - p.mt, 0.0))
 
 
 # The least a blind corner keeps for its doors, whatever the blind asks.

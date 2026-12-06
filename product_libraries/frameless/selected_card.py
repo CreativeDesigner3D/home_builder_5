@@ -707,6 +707,37 @@ def _upper_height_anchor():
     return prop_proxy.computed(get, set, type='ENUM', items=items)
 
 
+# The face frame corners' susan sets, for a frameless pie-cut or
+# diagonal corner (solver_frameless.CORNER_INTERIOR_KEY).
+_CORNER_INTERIOR_ITEMS = [
+    ('NONE', "None"),
+    ('POLYMER_KIDNEY_SUSANS_POLE', "Polymer Kidney Susans on Pole"),
+    ('WOOD_KIDNEY_SUSANS_POLE', "Wood Kidney Susans on Pole"),
+    ('POLYMER_PIE_CUT_REVOLVING', "Polymer Pie-cut Revolving Door Susans"),
+    ('WOOD_PIE_CUT_REVOLVING', "Wood Pie-Cut Revolving Door Susans"),
+    ('SUPER_SUSANS', "Super Susans"),
+    ('NOT_SO_LAZY_SUSANS', "Not So Lazy Susan"),
+]
+
+
+def _corner_interior():
+    from ...operators import prop_proxy
+    from .solver_frameless import CORNER_INTERIOR_KEY
+
+    def get(obj):
+        value = str(obj.get(CORNER_INTERIOR_KEY, 'NONE'))
+        return value if value in dict(_CORNER_INTERIOR_ITEMS) else 'NONE'
+
+    def set(obj, value):
+        obj[CORNER_INTERIOR_KEY] = str(value)
+    return prop_proxy.computed(get, set, type='ENUM',
+                               items=_CORNER_INTERIOR_ITEMS)
+
+
+def _susan_corner(owner):
+    return owner.id_data.get('CORNER_TYPE') in ('PIECUT', 'DIAGONAL')
+
+
 def _top_off_floor():
     from ...operators import prop_proxy
 
@@ -952,6 +983,7 @@ def _register_schemas():
         'lv_doors_cover': P.flag(solver_frameless.LV_DOORS_COVER_KEY, True),
         'left_depth': P.length('Left Depth'),
         'right_depth': P.length('Right Depth'),
+        'corner_interior': _corner_interior(),
         'material_thickness': P.length('Material Thickness', units.inch(0.75)),
         'leg_leveler_inset': P.length('Leg Leveler Inset'),
         'base_top_construction': P.index_enum(
@@ -1078,6 +1110,8 @@ def _cabinet_fields(root):
             'icon': 'cab_corner', 'when': _has('Left Depth'), 'fields': (
                 ('distance', 'left_depth', "Left Depth"),
                 ('distance', 'right_depth', "Right Depth"),
+                ('enum', 'corner_interior', "Interior",
+                 {'when': _susan_corner}),
             )}),
         ('group', 'fl_cab_construction', "Construction", {
             'icon': 'cab_construction', 'summary': _construction_summary,
