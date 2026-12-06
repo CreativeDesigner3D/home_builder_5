@@ -215,6 +215,7 @@ DRAWER_INSERT_KINDS = {
     'PENCIL_SCOOP':       ('misc:pencil_scoop', 0.0, False),
     'DOUBLE_TIER':        ('misc:double_tier', 0.0, False),
     'MAT':                ('misc:mat', 0.0, False),
+    'DEPTH_SPACER':       ('misc:depth_spacer', 0.0, False),
     'ROLL_DISPENSER':     ('misc:roll_dispenser', 2.25, True),
     'CONTAINER_HOLDER':   ('misc:container_holder', 1.9375, True),
     'LID_RACK':           ('misc:lid_rack', 5.5, True),
@@ -427,13 +428,16 @@ def _docking(host, box_obj, inner, item, params, cursor=None):
     y1 = inner.y1
     y0 = y1 - d
     z0 = inner.z0
-    m.box(x0, x1, y0, y1, z0, z0 + h - inch(0.125), STEEL)
-    m.box(x0 - inch(0.125), x1 + inch(0.125), y0 - inch(0.125), y1,
-          z0 + h - inch(0.125), z0 + h, BLACK)
+    # The face plate is the unit's published size; the body below it
+    # steps in, and the ports sit flush in the plate.
+    pz = z0 + h - inch(0.06)
+    m.box(x0 + inch(0.125), x1 - inch(0.125), y0 + inch(0.125), y1,
+          z0, pz - inch(0.125), STEEL)
+    m.box(x0, x1, y0, y1, pz - inch(0.125), pz, BLACK)
     usb = int(params.get('USB', 2))
     ac = int(params.get('AC', 2))
     ports = [('AC', i) for i in range(ac)] + [('USB', i) for i in range(usb)]
-    zt = z0 + h
+    zt = pz
     for (kind, _i), x in zip(ports, _spread(x0 + inch(1.0), x1 - inch(1.0),
                                             len(ports))):
         if kind == 'AC':
@@ -624,6 +628,23 @@ def _pencil_scoop(host, box_obj, inner, item, params, cursor=None):
     _emit(host, box_obj, item, m, 'Pencil Scoop')
 
 
+def _depth_spacer(host, box_obj, inner, item, params, cursor=None):
+    """Fineline depth spacer: a shallow open box across the back of the
+    drawer that brings a deep drawer forward to the inserts' own depth.
+    Cut down to the drawer's width, up to the widest it is made."""
+    m = _Mesh()
+    d = min(inch(float(params.get('D', 4.125))), inner.y1 - inner.y0)
+    h = min(inch(float(params.get('H', 1.9375))), inner.h)
+    w = inner.x1 - inner.x0
+    wmax = float(params.get('WMAX', 0.0))
+    if wmax > 0.0:
+        w = min(w, inch(wmax))
+    x0 = (inner.x0 + inner.x1) / 2.0 - w / 2.0
+    _tray(m, x0, x0 + w, inner.y1 - d, inner.y1, inner.z0, inner.z0 + h,
+          inch(0.25), BIRCH)
+    _emit(host, box_obj, item, m, 'Depth Spacer')
+
+
 def _double_tier(host, box_obj, inner, item, params, cursor=None):
     """Double tier drawer: an upper sliding tray on side-mount slides at
     the rim (pushes back into the cabinet). The organizer drawers add
@@ -685,7 +706,8 @@ def _roll_dispenser(host, box_obj, rect, item, params):
                   seg=16, axis='Y')
             m.cyl(rx, zb + r, r * 0.35, iy0 + inch(0.25), iy1 - inch(0.25),
                   BIRCH, seg=10, axis='Y')
-    m.box(x0, x1, y0 - inch(0.06), y0, z0 + h - inch(0.5), z0 + h, STEEL)
+    m.box(ix0, ix1, iy0, iy0 + inch(0.06), z0 + h - inch(0.5), z0 + h,
+          STEEL)
     _emit(host, box_obj, item, m, 'Roll Dispenser')
 
 
@@ -709,6 +731,7 @@ def _wire_frames(m, x0, x1, y0, y1, z0, h, loops, across):
     """Chrome rack: base rails and upright loops. across=True: loops run
     side to side (things stand front to back between them)."""
     t = inch(0.1875)
+    h -= t / 2.0
     if across:
         for x in (x0, x1):
             m.rod(x, x, y0, y1, z0 + t / 2, z0 + t / 2, t)
@@ -734,8 +757,10 @@ def _lid_rack(host, box_obj, rect, item, params):
     """Lid organizer: chrome rack with upright loops for six lids."""
     m = _Mesh()
     z0, h = _rack_z(box_obj, rect)
-    _wire_frames(m, rect.x0 + inch(0.25), rect.x1 - inch(0.25),
-                 rect.y0 + inch(0.25), rect.y1 - inch(0.25), z0, h,
+    # The loops stand inside the side rails' length; only the rails
+    # need pulling in by half a rod.
+    e = inch(0.1875) / 2.0
+    _wire_frames(m, rect.x0 + e, rect.x1 - e, rect.y0, rect.y1, z0, h,
                  int(params.get('SLOTS', 7)), True)
     _emit(host, box_obj, item, m, 'Lid Organizer')
 
@@ -747,10 +772,11 @@ def _pot_rack(host, box_obj, rect, item, params):
     m = _Mesh()
     z0, h = _rack_z(box_obj, rect)
     t = inch(0.1875)
+    h -= t / 2.0
     rest_d = min(inch(float(params.get('REST', 3.0))),
                  (rect.y1 - rect.y0) * 0.3)
-    x0, x1 = rect.x0 + inch(0.25), rect.x1 - inch(0.25)
-    y0, y1 = rect.y0 + inch(0.25) + rest_d, rect.y1 - inch(0.25)
+    x0, x1 = rect.x0 + t / 2.0, rect.x1 - t / 2.0
+    y0, y1 = rect.y0 + t / 2.0 + rest_d, rect.y1 - t / 2.0
     # Pan slots: loops running front to back, lower at the front so the
     # pan sits back in the rack.
     loops = int(params.get('SLOTS', 5)) + 1
@@ -769,7 +795,7 @@ def _pot_rack(host, box_obj, rect, item, params):
     # Handle rest: a bar across the front on two arms, trimmable to the
     # drawer.
     zr = z0 + h * 0.4
-    yr = rect.y0 + inch(0.25)
+    yr = rect.y0 + t / 2.0
     m.rod(x0, x1, yr, yr, zr, zr, t)
     for x in (x0, x1):
         m.rod(x, x, yr, y0, zr, zr, t)
@@ -784,7 +810,7 @@ def _canister_rack(host, box_obj, rect, item, params):
     z0, h = _rack_z(box_obj, rect)
     x0, x1, y0, y1 = rect.x0, rect.x1, rect.y0, rect.y1
     t = inch(0.1875)
-    for y in (y0 + t, y1 - t):
+    for y in (y0 + t / 2, y1 - t / 2):
         m.rod(x0, x1, y, y, z0 + t / 2, z0 + t / 2, t)
         m.rod(x0, x1, y, y, z0 + h * 0.6, z0 + h * 0.6, t)
     w = x1 - x0
@@ -795,8 +821,8 @@ def _canister_rack(host, box_obj, rect, item, params):
         m.cyl(cx, cy, r + inch(0.0625), z0 + h - inch(0.5), z0 + h, CLEAR,
               seg=16)
         for x in (cx - r, cx + r):
-            m.rod(x, x, y0 + t, y0 + t, z0, z0 + h * 0.6, t)
-            m.rod(x, x, y1 - t, y1 - t, z0, z0 + h * 0.6, t)
+            m.rod(x, x, y0 + t / 2, y0 + t / 2, z0, z0 + h * 0.6, t)
+            m.rod(x, x, y1 - t / 2, y1 - t / 2, z0, z0 + h * 0.6, t)
     _emit(host, box_obj, item, m, 'Canister Set')
 
 
@@ -815,6 +841,7 @@ _DRAWER_FNS = {
     'pencil_scoop': _pencil_scoop,
     'double_tier': _double_tier,
     'mat': _mat,
+    'depth_spacer': _depth_spacer,
     'roll_dispenser': _roll_dispenser,
     'container_holder': _container_holder,
     'lid_rack': _lid_rack,
