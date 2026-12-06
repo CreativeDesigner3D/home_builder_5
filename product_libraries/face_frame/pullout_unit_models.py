@@ -35,9 +35,10 @@ Units standing in an opening:
                       container (``notch_width``, ``front_depth``).
 - under_sink_wire:    U-shaped chrome basket; ``floor`` 'wire' or
                       'solid'.
-- hanging_pullout:    a wood channel under the cabinet top with hooks
-                      (``hooks``); the unit is drawn at the top of the
-                      opening.
+- hanging_pullout:    an open rail under the cabinet top with hooks
+                      (``hooks``, ``hook_length``) inside its
+                      ``channel_height``; the unit is drawn at the top of
+                      the opening.
 - mixer_shelf:        a butcher block shelf on lift mechanisms, shown
                       lowered; the shelf runs ``shelf_inset`` narrower
                       than the opening.
@@ -610,28 +611,36 @@ def _build_under_sink_wire(bm, w, d, h, params):
 # ---------------------------------------------------------------------------
 
 def _build_hanging_pullout(bm, w, d, h, params):
+    """An open rail under the cabinet top: a mounting plate on the
+    slide, open side frames down to a bottom rail on each side, and the
+    hooks hanging from a rod down the middle, all inside the rail's
+    height."""
     ch = min(inch(_p(params, 'channel_height', 5.125)), h)
     z0 = h - ch
-    t = inch(0.5)
-    _box(bm, 0.0, w, 0.0, d, h - t, h)                         # top
-    _box(bm, 0.0, t, 0.0, d, z0, h - t)                        # sides
-    _box(bm, w - t, w, 0.0, d, z0, h - t)
-    _box(bm, t, w - t, 0.0, t, z0, h - t)                      # front cap
-    _box(bm, t, w - t, d - t, d, z0, h - t)                    # back cap
-    _box(bm, w / 2 - inch(0.6), w / 2 + inch(0.6), t, d - t,
-         h - t - inch(0.5), h - t, MI_STEEL)                   # slide
-    # Hooks hanging from a rod along the channel.
-    rz = z0 + inch(1.0)
+    pt = inch(0.5)
+    _box(bm, 0.0, w, 0.0, d, h - pt, h)                        # plate
+    _box(bm, w / 2 - inch(0.6), w / 2 + inch(0.6), inch(0.5), d - inch(0.5),
+         h - pt - inch(0.375), h - pt, MI_STEEL)               # slide
+    rt = inch(0.25)
+    for x in (rt / 2.0, w - rt / 2.0):
+        # Side frame: posts at the ends and the middle, a bottom rail.
+        for y in (rt / 2.0, d / 2.0, d - rt / 2.0):
+            _bar(bm, (x, y, z0), (x, y, h - pt), t=rt)
+        _bar(bm, (x, 0.0, z0 + rt / 2.0), (x, d, z0 + rt / 2.0), t=rt)
+    for y in (rt / 2.0, d - rt / 2.0):
+        _bar(bm, (0.0, y, z0 + rt / 2.0), (w, y, z0 + rt / 2.0), t=rt)
+    # Hooks: J hooks off a rod down the middle of the rail.
+    rz = h - pt - inch(0.5)
     cx = w / 2.0
-    _bar(bm, (cx, t, rz), (cx, d - t, rz), t=inch(0.3), mi=MI_STEEL)
+    _bar(bm, (cx, rt, rz), (cx, d - rt, rz), t=inch(0.3), mi=MI_STEEL)
     hooks = max(1, int(_p(params, 'hooks', 7)))
-    hl = min(inch(4.0), z0 + inch(0.5))
-    ht = inch(0.25)
-    for y in am._spread(t + inch(1.0), d - t - inch(1.0), hooks):
+    hl = min(inch(_p(params, 'hook_length', 3.5)), rz - z0 - inch(0.5))
+    ht = inch(0.2)
+    for y in am._spread(rt + inch(0.75), d - rt - inch(0.75), hooks):
         zb = rz - hl
         _bar(bm, (cx, y, rz), (cx, y, zb), t=ht)
-        _bar(bm, (cx, y - inch(1.0), zb), (cx, y, zb), t=ht)
-        _bar(bm, (cx, y - inch(1.0), zb), (cx, y - inch(1.0), zb + inch(1.2)),
+        _bar(bm, (cx, y - inch(0.9), zb), (cx, y, zb), t=ht)
+        _bar(bm, (cx, y - inch(0.9), zb), (cx, y - inch(0.9), zb + inch(1.0)),
              t=ht)
     return True
 

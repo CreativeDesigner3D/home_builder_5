@@ -63,6 +63,7 @@ OPENING_MODELS = frozenset({'blind_swingout', 'blind_lemans',
 _MAT_POLYMER = ('Accessory Almond Polymer', (0.90, 0.86, 0.76, 1.0), 0.0, 0.45)
 _MAT_MAPLE = ('Accessory Maple', (0.86, 0.72, 0.52, 1.0), 0.0, 0.5)
 _MAT_CHROME = ('Accessory Chrome', (0.72, 0.74, 0.77, 1.0), 0.9, 0.2)
+_MAT_STEEL = ('Accessory Steel', (0.45, 0.46, 0.48, 1.0), 0.3, 0.45)
 
 # Tray sections (deck thickness, overall rim height, rim thickness).
 _POLY_TRAY = (inch(0.25), inch(1.0), inch(0.25))
@@ -568,6 +569,8 @@ def _finish_object(bm, name, finish):
     mesh.materials.append(_material(
         _MAT_POLYMER if finish == 'POLYMER' else _MAT_MAPLE))
     mesh.materials.append(_material(_MAT_CHROME))
+    if any(f.material_index == 2 for f in mesh.polygons):
+        mesh.materials.append(_material(_MAT_STEEL))
     return hb_utils.new_object(name, mesh)
 
 
@@ -786,20 +789,62 @@ def _build_magic_corner(bm, desc):
         if desc['rear'] is not None:
             ru0, ru1, rd = desc['rear']
             _basket(bm, ru0, ru1, rd, z)
-    # Post at the open side of the front baskets with the linkage arms
-    # running across to the rear baskets.
-    post_u = fu1 + inch(0.75) if desc['blind_left'] else fu0 - inch(0.75)
-    post_u = min(max(post_u, inch(0.5)), L - inch(0.5))
-    top = (levels[-1] + inch(4.0)) if levels else H
-    _box(bm, post_u - inch(0.5), post_u + inch(0.5), inch(1.0), inch(2.0),
-         0.0, min(top, H))
+    # The front baskets hang on a steel frame fixed to the back of the
+    # door: two uprights with a cross bar under each tier and brackets
+    # to the door at top and bottom.
+    st = inch(0.75)
+    top = min((levels[-1] + inch(4.0)) if levels else H, H)
+    fy0, fy1 = -inch(0.5), inch(0.25)
+    for u in (fu0 + inch(0.5), fu1 - inch(0.5)):
+        _box(bm, u - st / 2.0, u + st / 2.0, fy0, fy1, inch(0.75), top)
+        for z in (inch(1.0), top - inch(1.5)):
+            _box(bm, u - st / 2.0, u + st / 2.0, fy0 - inch(0.5), fy0,
+                 z, z + inch(1.5))
+    for z in levels:
+        _box(bm, fu0 + inch(0.5), fu1 - inch(0.5), fy0, fy1,
+             z - inch(0.75), z)
     if desc['rear'] is not None:
-        ru0, ru1, _rd = desc['rear']
+        ru0, ru1, rd = desc['rear']
+        # Linkage: the rear baskets ride a guide on the cabinet floor
+        # and are pulled out by a two-bar arm from the door frame's
+        # blind-side upright, under each tier.
+        blind_u = fu0 + inch(0.5) if desc['blind_left'] else fu1 - inch(0.5)
+        rear_u = (ru0 + ru1) / 2.0
+        _box(bm, min(ru0, blind_u), max(ru1, blind_u), rd * 0.5 - inch(0.5),
+             rd * 0.5 + inch(0.5), 0.0, inch(0.75), 2)
+        elbow = ((blind_u + rear_u) / 2.0, min(A, rd) * 0.8)
         for z in levels:
-            za = z - inch(0.5)
-            u_a, u_b = sorted((post_u, (ru0 + ru1) / 2.0))
-            _box(bm, u_a, u_b, A * 0.5 - inch(0.25), A * 0.5 + inch(0.25),
-                 za, za + inch(0.375))
+            za = z - inch(0.375)
+            _rail_along(bm, [(blind_u, fy1), elbow, (rear_u, rd * 0.5)], za,
+                        size=inch(0.5), mi=2)
+            _cylinder(bm, elbow[0], elbow[1], inch(0.4), za - inch(0.3),
+                      za + inch(0.3), mi=2, seg=12)
+            _box(bm, ru0 + inch(1.0), ru1 - inch(1.0), rd * 0.5 - inch(0.75),
+                 rd * 0.5 + inch(0.75), z - inch(0.75), z, 2)
+
+
+def _gallery_rail(bm, poly, z, post):
+    """Chrome rail round a LeMans shelf, on posts, clear of the pivot."""
+    rail = _offset(poly, inch(0.3))
+    keep = [p for p in rail
+            if math.hypot(p[0] - post[0], p[1] - post[1]) > inch(2.5)]
+    # Open the loop at the pivot so the rail ends either side of it.
+    if len(keep) < len(rail):
+        cut = next(i for i, p in enumerate(rail)
+                   if math.hypot(p[0] - post[0], p[1] - post[1]) <= inch(2.5))
+        while math.hypot(rail[cut][0] - post[0],
+                         rail[cut][1] - post[1]) <= inch(2.5):
+            cut = (cut + 1) % len(rail)
+        rail = rail[cut:] + rail[:cut]
+        rail = [p for p in rail
+                if math.hypot(p[0] - post[0], p[1] - post[1]) > inch(2.5)]
+    else:
+        rail = rail + rail[:1]
+    zr = z + inch(1.75)
+    _rail_along(bm, rail, zr)
+    for x, y in rail[::max(1, len(rail) // 8)] + rail[-1:]:
+        _box(bm, x - inch(0.09), x + inch(0.09), y - inch(0.09),
+             y + inch(0.09), z, zr)
 
 
 def _build_swingout(bm, desc):
@@ -813,11 +858,18 @@ def _build_swingout(bm, desc):
         poly = _arc(L / 2.0, 0.0, L / 2.0, A, 0.0, math.pi)
         post = (desc.get('post_u') or L / 2.0, -inch(0.5))
     else:
-        # Obround shelf, post at the end nearest the open side.
+        # LeMans: a kidney-shaped shelf (rounded ends, the front edge
+        # curving in), its post at the open end.
         r = A / 2.0
         poly = (_arc(L - r, r, r, r, -math.pi / 2.0, math.pi / 2.0)
                 + _arc(r, r, r, r, math.pi / 2.0, 1.5 * math.pi))
-        post = ((L - r, r) if desc['blind_left'] else (r, r))
+        dip = A * 0.18
+        n = 12
+        poly = poly[:-1] + [(r + (L - 2.0 * r) * i / n,
+                             dip * math.sin(math.pi * i / n))
+                            for i in range(n)]
+        post = ((L - inch(1.25), r) if desc['blind_left']
+                else (inch(1.25), r))
     tiers = max(1, min(4, desc['tiers']))
     pitch = min(max((H - inch(4.0)) / tiers, inch(7.0)), inch(12.0))
     top = min(H, inch(0.5) + pitch * (tiers - 1) + inch(6.0))
@@ -829,6 +881,8 @@ def _build_swingout(bm, desc):
         _tray(bm, poly, z, section)
         _cylinder(bm, post[0], post[1], HUB_R * 0.8, z, z + section[1],
                   seg=16)
+        if desc['model'] == 'blind_lemans':
+            _gallery_rail(bm, poly, z + section[1], post)
 
 
 def attach_opening_model(opening_obj, desc):

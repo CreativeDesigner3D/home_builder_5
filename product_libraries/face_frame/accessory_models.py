@@ -708,6 +708,30 @@ def _bin(bm, x0, x1, y0, y1, z0, z1, mi=1):
     _box(bm, x1 - t, x1, y0 + t, y1 - t, z0, z1, mi)
 
 
+def _round_bin(bm, cx, cy, r, z0, z1, mi=1, seg=20):
+    """Open-top round steel utensil cup with a rolled rim."""
+    t = inch(0.06)
+    if r <= 2 * t or z1 - z0 <= t:
+        return
+
+    def ring(ra):
+        return [(cx + ra * math.cos(2 * math.pi * i / seg),
+                 cy + ra * math.sin(2 * math.pi * i / seg))
+                for i in range(seg)]
+    _prism(bm, ring(r), 'Z', z0, z0 + t, mi)
+    # The wall: one thin slab per segment around the cup.
+    outer, inner = ring(r), ring(r - t)
+    for i in range(seg):
+        j = (i + 1) % seg
+        _prism(bm, [outer[i], outer[j], inner[j], inner[i]], 'Z',
+               z0 + t, z1, mi)
+    rim_o = ring(r + inch(0.12))
+    for i in range(seg):
+        j = (i + 1) % seg
+        _prism(bm, [rim_o[i], rim_o[j], inner[j], inner[i]], 'Z',
+               z1 - inch(0.12), z1, mi)
+
+
 def _even_levels(lo, hi, n):
     """n shelf heights spread evenly between lo and hi (exclusive)."""
     if n <= 0 or hi <= lo:
@@ -803,9 +827,9 @@ def _build_utensil_pullout(bm, w, d, h, params):
     _shelf_with_holes(bm, x0, x1, y0, y1, shelf_z, holes)
     bin_h = min(inch(6.75), shelf_z - floor - inch(1.0))
     for bx0, bx1, by0, by1 in holes:
-        _bin(bm, bx0 + inch(0.05), bx1 - inch(0.05), by0 + inch(0.05),
-             by1 - inch(0.05), shelf_z + PANEL_T - bin_h,
-             shelf_z + PANEL_T + inch(0.07))
+        _round_bin(bm, (bx0 + bx1) / 2.0, (by0 + by1) / 2.0,
+                   min(bx1 - bx0, by1 - by0) / 2.0 - inch(0.05),
+                   shelf_z + PANEL_T - bin_h, shelf_z + PANEL_T + inch(0.07))
     n = int(_p(params, 'shelves', 1))
     under = shelf_z - bin_h
     levels = _even_levels(floor, under, n)
@@ -816,6 +840,33 @@ def _build_utensil_pullout(bm, w, d, h, params):
         _side_rails(bm, x0, x1, y0, y1, z,
                     min(inch(2.7), nxt - z - inch(0.5)))
     return True
+
+
+# Extra pull-out material slots (pullout_unit_models.EXTRA_MATERIALS).
+MI_WHITE = 5
+MI_BLACK = 7
+
+
+def _flex_rod_block(bm, x0, x1, y0, y1, z0, z1):
+    """Knife block insert: an open steel case packed with flexible
+    polymer rods, their ends showing at the top."""
+    t = inch(0.08)
+    _box(bm, x0, x1, y0, y1, z0, z0 + t, MI_STEEL)
+    _box(bm, x0, x1, y0, y0 + t, z0, z1, MI_STEEL)
+    _box(bm, x0, x1, y1 - t, y1, z0, z1, MI_STEEL)
+    _box(bm, x0, x0 + t, y0 + t, y1 - t, z0, z1, MI_STEEL)
+    _box(bm, x1 - t, x1, y0 + t, y1 - t, z0, z1, MI_STEEL)
+    # The rod bed fills the case, the rod tips stand just above it.
+    top = z1 - inch(0.375)
+    _box(bm, x0 + t, x1 - t, y0 + t, y1 - t, z0 + t, top, MI_BLACK)
+    pitch = inch(0.45)
+    nx = max(1, int((x1 - x0 - 2 * t) / pitch))
+    ny = max(1, int((y1 - y0 - 2 * t) / pitch))
+    for i in range(nx):
+        cx = x0 + t + (x1 - x0 - 2 * t) * (i + 0.5) / nx
+        for j in range(ny):
+            cy = y0 + t + (y1 - y0 - 2 * t) * (j + 0.5) / ny
+            _peg(bm, cx, cy, top, top + inch(0.25), inch(0.09), MI_BLACK)
 
 
 def _build_knife_pullout(bm, w, d, h, params):
@@ -834,9 +885,18 @@ def _build_knife_pullout(bm, w, d, h, params):
         n = int(_p(params, 'knife_inserts', 1))
         gap = inch(0.2)
         kw = (x1 - x0 - inch(0.3) - gap * (n - 1)) / max(n, 1)
-        for i in range(n):
-            kx = x0 + inch(0.15) + i * (kw + gap)
-            knives.append((kx, kx + kw, y1 - kd, y1 - inch(0.15)))
+        if n > 1 and kw < inch(3.5):
+            # Too narrow side by side: the blocks stand one behind the
+            # other.
+            kl = (kd - gap * (n - 1)) / n
+            for i in range(n):
+                ky = y1 - inch(0.15) - i * (kl + gap)
+                knives.append((x0 + inch(0.15), x1 - inch(0.15),
+                               ky - kl, ky))
+        else:
+            for i in range(n):
+                kx = x0 + inch(0.15) + i * (kw + gap)
+                knives.append((kx, kx + kw, y1 - kd, y1 - inch(0.15)))
     _shelf_with_holes(bm, x0, x1, y0, y1, shelf_z, holes + knives)
     bin_h = min(inch(6.75), shelf_z - floor - inch(1.0))
     for bx0, bx1, by0, by1 in holes:
@@ -845,14 +905,23 @@ def _build_knife_pullout(bm, w, d, h, params):
              shelf_z + PANEL_T + inch(0.07))
     kh = min(inch(10.0), shelf_z - floor - inch(0.5))
     for kx0, kx1, ky0, ky1 in knives:
-        _box(bm, kx0, kx1, ky0, ky1, shelf_z + PANEL_T - kh,
-             shelf_z + PANEL_T, MI_STEEL)
-        # Knife slots across the insert's top.
-        for y in _spread(ky0 + inch(0.5), ky1 - inch(0.5),
-                         max(2, int((ky1 - ky0) / inch(1.25)))):
-            _box(bm, kx0 + inch(0.3), kx1 - inch(0.3), y - inch(0.06),
-                 y + inch(0.06), shelf_z + PANEL_T,
-                 shelf_z + PANEL_T + inch(0.04), 1)
+        _flex_rod_block(bm, kx0, kx1, ky0, ky1, shelf_z + PANEL_T - kh,
+                        shelf_z + PANEL_T + inch(0.25))
+    # Cutting mats standing on edge in a rack on the floor, at the back.
+    mats = int(_p(params, 'mats', 0))
+    if mats > 0:
+        mh = min(inch(11.0), shelf_z - kh - floor - inch(0.75))
+        md = min(inch(14.0), (y1 - y0) * 0.65)
+        pitch = min(inch(0.6), (x1 - x0 - inch(0.6)) / mats)
+        if mh > inch(2.0) and pitch > inch(0.15):
+            mx = (x0 + x1) / 2.0 - pitch * (mats - 1) / 2.0
+            for i in range(mats):
+                cx = mx + i * pitch
+                _box(bm, cx - inch(0.06), cx + inch(0.06), y1 - md,
+                     y1 - inch(0.25), floor + inch(0.25),
+                     floor + inch(0.25) + mh, MI_WHITE)
+            for y in (y1 - md + inch(0.5), y1 - inch(0.75)):
+                _bar(bm, x0, x1, y, y, floor + inch(1.5), floor + inch(1.5))
     _side_rails(bm, x0, x1, y0, y1, floor, inch(2.7))
     _side_rails(bm, x0, x1, y0, y1, shelf_z + PANEL_T,
                 min(inch(1.5), top - shelf_z - PANEL_T - inch(0.3)))
@@ -900,17 +969,27 @@ def _build_canister_pullout(bm, w, d, h, params):
     _lips(bm, x0, x1, y0, y1, floor)
     _lips(bm, x0, x1, y0, y1, st)
     cx0, cx1 = x0 + inch(0.4), x1 - inch(0.4)
-    for count, zb, zt in ((int(_p(params, 'lower', 3)), floor,
-                           min(shelf_z - inch(0.25), floor + inch(12.6))),
-                          (int(_p(params, 'upper', 4)), st,
-                           min(h - inch(0.25), st + inch(6.0)))):
-        if count <= 0:
+    for key, count, zb, zt in (
+            ('lower', int(_p(params, 'lower', 3)), floor,
+             min(shelf_z - inch(0.25), floor + inch(12.6))),
+            ('upper', int(_p(params, 'upper', 4)), st,
+             min(h - inch(0.25), st + inch(6.0)))):
+        # ``<row>_sizes`` lists each canister's capacity (qt), front to
+        # back; a canister's depth goes with its capacity.
+        sizes = params.get(key + '_sizes') or [1.0] * max(count, 0)
+        try:
+            sizes = [max(float(q), 0.1) for q in sizes]
+        except (TypeError, ValueError):
+            sizes = [1.0] * max(count, 0)
+        if not sizes:
             continue
-        pitch = (y1 - y0 - inch(0.3)) / count
-        for i in range(count):
-            cy = y0 + inch(0.15) + pitch * i
+        span = y1 - y0 - inch(0.3)
+        cy = y0 + inch(0.15)
+        for q in sizes:
+            pitch = span * q / sum(sizes)
             _canister(bm, cx0, cx1, cy + inch(0.1), cy + pitch - inch(0.1),
                       zb, zt)
+            cy += pitch
     return True
 
 
@@ -1112,6 +1191,8 @@ PULLOUT_MODELS = PULLOUT_MODELS | _units.MODELS
 MODELS = MODELS | _units.MODELS
 _BUILDERS.update(_units.BUILDERS)
 EXTRA_MATERIALS = {m: _units.EXTRA_MATERIALS for m in _units.MODELS}
+# The knife pull-out's rod blocks and cutting mats use those slots too.
+EXTRA_MATERIALS['knife_pullout'] = _units.EXTRA_MATERIALS
 
 # Board, door-mounted and roll-out units live in their own module; their
 # model names join this module's so lookups and descriptors cover them.

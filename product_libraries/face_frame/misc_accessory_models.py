@@ -464,8 +464,14 @@ def _grooming(host, box_obj, inner, item, params, cursor=None):
         m.box(inner.x0, split_x, inner.y0, mid_y, shelf_z, shelf_z + t, MAPLE)
         for cx in _spread(inner.x0, split_x, 2):
             cy = (inner.y0 + mid_y) / 2.0
-            m.cyl(cx, cy, r, inner.z0 + inch(0.25), shelf_z + t + inch(0.05),
-                  STEEL, seg=16)
+            # Removable stainless bin: hangs from its rim in the shelf
+            # cut-out, the rim standing proud of the shelf.
+            zb, zt = inner.z0 + inch(0.25), shelf_z + t + inch(0.375)
+            m.cyl(cx, cy, r, zb, zt - inch(0.25), STEEL, seg=20)
+            m.cyl(cx, cy, r + inch(0.25), zt - inch(0.25), zt, STEEL,
+                  seg=20)
+            m.cyl(cx, cy, r - inch(0.1), zt - inch(0.24), zt + inch(0.01),
+                  BLACK, seg=20)
     # Non-skid linings.
     m.box(split_x + t, inner.x1, inner.y0, mid_y, inner.z0,
           inner.z0 + MAT_T, RUBBER)
@@ -731,18 +737,40 @@ def _lid_rack(host, box_obj, rect, item, params):
 
 
 def _pot_rack(host, box_obj, rect, item, params):
-    """Pot & pan / cookware organizer: adjustable chrome rack with a
-    handle rest along the front."""
+    """Pot & pan / cookware organizer: a chrome rack holding pans on
+    edge side by side, each between two front-to-back loops, their
+    handles laid forward on a lower handle rest across the front."""
     m = _Mesh()
     z0, h = _rack_z(box_obj, rect)
-    x0, x1 = rect.x0 + inch(0.25), rect.x1 - inch(0.25)
-    y0, y1 = rect.y0 + inch(0.25), rect.y1 - inch(0.25)
-    _wire_frames(m, x0, x1, y0, y1, z0, h,
-                 int(params.get('SLOTS', 5)), True)
     t = inch(0.1875)
-    m.rod(x0, x1, y0, y0, z0 + h * 0.5, z0 + h * 0.5, t)
-    m.rod(x0, x1, y1, y1, z0 + h * 0.5, z0 + h * 0.5, t)
-    _emit(host, box_obj, item, m, 'Cookware Organizer')
+    rest_d = min(inch(float(params.get('REST', 3.0))),
+                 (rect.y1 - rect.y0) * 0.3)
+    x0, x1 = rect.x0 + inch(0.25), rect.x1 - inch(0.25)
+    y0, y1 = rect.y0 + inch(0.25) + rest_d, rect.y1 - inch(0.25)
+    # Pan slots: loops running front to back, lower at the front so the
+    # pan sits back in the rack.
+    loops = int(params.get('SLOTS', 5)) + 1
+    for y in (y0, y1):
+        m.rod(x0, x1, y, y, z0 + t / 2, z0 + t / 2, t)
+    for x in _spread(x0, x1, loops):
+        hf = h * 0.55
+        m.rod(x, x, y0, y0, z0, z0 + hf, t)
+        m.rod(x, x, y1, y1, z0, z0 + h, t)
+        steps = 6
+        for k in range(steps):
+            ya = y0 + (y1 - y0) * k / steps
+            yb = y0 + (y1 - y0) * (k + 1) / steps
+            za = z0 + hf + (h - hf) * k / steps
+            m.rod(x, x, ya, yb, za, za, t)
+    # Handle rest: a bar across the front on two arms, trimmable to the
+    # drawer.
+    zr = z0 + h * 0.4
+    yr = rect.y0 + inch(0.25)
+    m.rod(x0, x1, yr, yr, zr, zr, t)
+    for x in (x0, x1):
+        m.rod(x, x, yr, y0, zr, zr, t)
+        m.rod(x, x, yr, yr, z0, zr, t)
+    _emit(host, box_obj, item, m, 'Pot & Pan Organizer')
 
 
 def _canister_rack(host, box_obj, rect, item, params):
