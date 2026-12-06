@@ -150,6 +150,7 @@ def load_file_post(scene):
     from .product_libraries.common import door_window_geo
     door_window_geo.hide_reveal_cutters()
     door_window_geo.cages_behind()
+    door_window_geo.set_frames_off_cages()
 
     # Products are solved in Python. Products from an older build were
     # built from drivers instead, which is what let a saved product reopen

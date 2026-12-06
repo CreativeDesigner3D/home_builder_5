@@ -888,6 +888,44 @@ def cages_behind():
             obj.show_in_front = False
 
 
+FRAME_NAMES = ("Door Frame", "Window Frame")
+FRAME_SETBACK = inch(0.0625)
+
+
+def _set_frame_off_cage(frame, thickness):
+    """Set a frame's faces back from the two faces of its cage. Flush
+    with the wall they lie in the translucent cage's own faces, and the
+    two flicker. The casing's back goes with them, so no gap opens.
+    Safe to repeat: a face already set back is no longer on the cage's."""
+    if thickness <= 4.0 * FRAME_SETBACK or frame.data.library:
+        return
+    moved = False
+    for v in frame.data.vertices:
+        if abs(v.co.y) < 1e-5:
+            v.co.y = FRAME_SETBACK
+        elif abs(v.co.y - thickness) < 1e-5:
+            v.co.y = thickness - FRAME_SETBACK
+        else:
+            continue
+        moved = True
+    if moved:
+        frame.data.update()
+
+
+def set_frames_off_cages():
+    """The above for every door and window built before it. Runs on file
+    load."""
+    for obj in bpy.data.objects:
+        cage_obj = obj.parent
+        if (obj.type != 'MESH' or cage_obj is None
+                or not obj.get(GEO_CHILD_FLAG)
+                or not obj.name.startswith(FRAME_NAMES)):
+            continue
+        cage = hb_types.GeoNodeCage(cage_obj)
+        if cage.has_modifier():
+            _set_frame_off_cage(obj, cage.get_input('Dim Y'))
+
+
 def _reveal_side_consumed(opts, side, thickness):
     """(clearance_depth + splay_depth) actually used by one side's reveal
     (0.0 if that side is off), clamped to the wall thickness."""
@@ -2208,6 +2246,7 @@ def build_door_geometry(cage_obj):
                           y_center, st, casing_t, is_double, is_left, side)
         frame = _new_child(cage_obj, "Door Frame")
         _finish_mesh(frame, verts, faces, slots, [trim_mat])
+        _set_frame_off_cage(frame, T)
         _ensure_annotation_text(cage_obj, False)
         return
     # 'L' hinges the slab at x = 0, the LEFT end seen from the interior.
@@ -2231,6 +2270,7 @@ def build_door_geometry(cage_obj):
 
     frame = _new_child(cage_obj, "Door Frame")
     _finish_mesh(frame, verts, faces, slots, [trim_mat])
+    _set_frame_off_cage(frame, T)
     _ensure_annotation_text(cage_obj, False)
 
 
@@ -2471,6 +2511,7 @@ def build_window_geometry(cage_obj):
              max(fz0 - inch(0.75) - cw, 0.0), fz0 - inch(0.75))
 
     _finish_mesh(frame, verts, faces, slots, [trim_mat])
+    _set_frame_off_cage(frame, T)
     _ensure_annotation_text(cage_obj, False)
 
 
