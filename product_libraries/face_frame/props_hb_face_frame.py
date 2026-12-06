@@ -1151,6 +1151,8 @@ def _restyle_fronts_in_room(self, scene):
             style = by_name.get(name) if name else None
             if style is not None and style.door_style == target_name:
                 style_inset_panel(obj, self)
+                if root is not None:
+                    trim_inset_frame_members(root)
     # A door-style change can move the rail width that match-door-rail
     # drawer styles mirror, so re-push those styles' fronts too. Drawer
     # styles are terminal here (_front_is_drawer) - no recursion.
@@ -4046,7 +4048,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             if ((role in ('BEADBOARD', 'SHIPLAP', 'V_GROOVE', 'WOOD_TOP',
                           'WOOD_TOP_EDGE', 'INSET_PANEL', 'FINISHED_BACK',
                           'DRAWER_LOOK_STILE')
-                 or child.get('hb_return_member'))
+                 or child.get('hb_return_member')
+                 or child.get(INSET_FRAME_MEMBER_TAG))
                     and child.get('HB_STATIC_TEXTURED')):
                 slot_mat = ov_mat if ov_mat is not None else finish_mat
                 if slot_mat is not None:
@@ -4629,6 +4632,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             except Exception:
                 return None
 
+        inset_roots = set()
         for child in cabinet_obj.children_recursive:
             # Styling a front on an applied end panel (false / working
             # face frame) runs that panel's own recalc, which rebuilds
@@ -4651,6 +4655,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             role = child.get('hb_part_role')
             if role == 'INSET_PANEL':
                 style_inset_panel(child, door_ds)
+                inset_roots.add(_owning_cage(child))
                 continue
             if role not in DOOR_ROLES and role not in DRAWER_ROLES:
                 continue
@@ -4693,6 +4698,9 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                   or default_ds)
             if ds is not None:
                 ds.assign_style_to_front(child)
+        for frame_root in inset_roots:
+            if frame_root is not None:
+                trim_inset_frame_members(frame_root)
 
     # =================================================================
     # UI
@@ -5571,6 +5579,8 @@ def _clear_styled_inset_panel(panel_obj):
     del panel_obj[INSET_PANEL_STYLED_TAG]
     if 'HB_STATIC_TEXTURED' in panel_obj:
         del panel_obj['HB_STATIC_TEXTURED']
+    if INSET_PANEL_STRIP_KEY in panel_obj:
+        del panel_obj[INSET_PANEL_STRIP_KEY]
     panel_obj.data.clear_geometry()
     cut = _front_cutpart_mod(panel_obj)
     if cut is not None:
@@ -5637,6 +5647,19 @@ def style_inset_panel(panel_obj, door_style):
     g = INSET_PANEL_EDGE_GAP
     cell = dict(key='panel', x0=g, x1=width - g, z0=g, z1=length - g,
                 thickness=p_th, y_inset=setback)
+    # On a frame made only of inset panels (a paneled end) the profile
+    # is the stiles' and rails' inside edge, as on the door: the strip
+    # runs on the members (trim_inset_frame_members cuts their faces
+    # back by its width) and the panel stays flat at the opening size.
+    on_members = lr is not None and _inset_frame_root(panel_obj) is not None
+    if on_members:
+        ws = max(u for u, v in ls)
+        wr = max(u for u, v in lr)
+        cell.update(x0=g - ws, x1=width - g + ws,
+                    z0=g - wr, z1=length - g + wr)
+        panel_obj[INSET_PANEL_STRIP_KEY] = (ws, wr)
+    elif INSET_PANEL_STRIP_KEY in panel_obj:
+        del panel_obj[INSET_PANEL_STRIP_KEY]
     verts, faces, slots = [], [], []
     built = False
     if panel_sec is not None:
@@ -5670,6 +5693,198 @@ def style_inset_panel(panel_obj, door_style):
     panel_obj['HB_STATIC_TEXTURED'] = True
     panel_obj[INSET_PANEL_STYLED_TAG] = door_style.name
     return True
+
+
+INSET_PANEL_STRIP_KEY = 'HB_INSET_PANEL_STRIP'
+INSET_FRAME_MEMBER_TAG = 'HB_INSET_FRAME_MEMBER'
+_INSET_FRAME_MEMBER_ROLES = _FRAME_ROLES + ('BAY_MID_RAIL', 'BAY_MID_STILE')
+_INSET_FRAME_FRONT_ROLES = ('DOOR', 'PULLOUT_FRONT', 'DOOR_LOOK_FRONT',
+                            'DRAWER_FRONT', 'FALSE_FRONT', 'TILT_OUT',
+                            'DRAWER_LOOK_FRONT')
+
+
+def _inset_frame_root(panel_obj):
+    """The face frame panel (paneled end) panel_obj sits in when every
+    opening of that frame is an inset panel, else None. Only such a
+    frame moves the panels' profile onto its members: a cabinet face
+    frame shares its stiles with doors and drawers."""
+    from . import types_face_frame as _tff
+    root = _tff.find_cabinet_root(panel_obj)
+    if root is None or root.get('CLASS_NAME') != 'PanelFaceFrameCabinet':
+        return None
+    for o in root.children_recursive:
+        if o.get('hb_part_role') in _INSET_FRAME_FRONT_ROLES:
+            return None
+    return root
+
+
+def _cutpart_box(obj, to_root):
+    """obj's cutpart box as ((min xyz), (max xyz)) in the root's space,
+    or None."""
+    from ... import hb_types
+    from mathutils import Vector
+    try:
+        part = hb_types.GeoNodeCutpart(obj)
+        L = part.get_input('Length')
+        W = part.get_input('Width')
+        T = part.get_input('Thickness')
+        my = part.get_input('Mirror Y')
+        mz = part.get_input('Mirror Z')
+    except Exception:
+        return None
+    if L <= 0.0 or W <= 0.0 or T <= 0.0:
+        return None
+    ys = (-W, 0.0) if my else (0.0, W)
+    zs = (-T, 0.0) if mz else (0.0, T)
+    pts = [to_root @ Vector((x, y, z))
+           for x in (0.0, L) for y in ys for z in zs]
+    return (tuple(min(p[i] for p in pts) for i in range(3)),
+            tuple(max(p[i] for p in pts) for i in range(3)))
+
+
+def _restore_inset_frame_member(obj):
+    if INSET_FRAME_MEMBER_TAG not in obj:
+        return
+    del obj[INSET_FRAME_MEMBER_TAG]
+    if 'HB_STATIC_TEXTURED' in obj:
+        del obj['HB_STATIC_TEXTURED']
+    obj.data.clear_geometry()
+    cut = _front_cutpart_mod(obj)
+    if cut is not None:
+        cut.show_viewport = True
+        cut.show_render = True
+
+
+def trim_inset_frame_members(root):
+    """Build a paneled end's stiles and rails like a door's: where a
+    member edge faces a styled inset panel it is cut back by the
+    panel's profile width (the profile strip runs there), and a member
+    end butting such an edge reaches into it, so the members still
+    tile the frame. Only the display changes: each member keeps its
+    cutpart size (the door style's full width, profile included), drawn
+    as a static box. Members go back to their cutpart display when the
+    frame has no profiled panel."""
+    from ... import hb_utils
+    from mathutils import Vector
+    eps = 1e-5
+    members = [o for o in root.children_recursive
+               if 'CABINET_PART' in o and o.type == 'MESH'
+               and o.get('hb_part_role') in _INSET_FRAME_MEMBER_ROLES]
+    panels = [o for o in root.children_recursive
+              if o.get('hb_part_role') == 'INSET_PANEL'
+              and o.get(INSET_PANEL_STYLED_TAG)
+              and o.get(INSET_PANEL_STRIP_KEY) is not None]
+    if not panels or _inset_frame_root(panels[0]) is not root:
+        for m in members:
+            _restore_inset_frame_member(m)
+        return 0
+    root_inv = hb_utils.world_matrix(root).inverted()
+    # In-plane axes from the first panel: its local Z is the depth, its
+    # local X (the cutpart length) runs along the rail strips' normal.
+    pm = (root_inv @ hb_utils.world_matrix(panels[0])).to_3x3()
+    depth_ax = max(range(3), key=lambda i: abs(pm.col[2][i]))
+    len_ax = max(range(3), key=lambda i: abs(pm.col[0][i]))
+    if len_ax == depth_ax:
+        return 0
+    plane = (len_ax, 3 - depth_ax - len_ax)
+    cells = []
+    for p in panels:
+        box = _cutpart_box(p, root_inv @ hb_utils.world_matrix(p))
+        if box is None:
+            continue
+        ws, wr = p[INSET_PANEL_STRIP_KEY]
+        # strip width across each in-plane axis: rails' along the
+        # length axis, stiles' along the other.
+        cells.append((box, {plane[0]: wr, plane[1]: ws}))
+    rects = {}
+    for m in members:
+        to_root = root_inv @ hb_utils.world_matrix(m)
+        box = _cutpart_box(m, to_root)
+        if box is not None:
+            rects[m.name] = (m, to_root, box)
+
+    def span(a0, a1, b0, b1):
+        return min(a1, b1) - max(a0, b0) > eps
+
+    def faced(box, ax, hi):
+        """Strip width of the cell the member edge (axis ax, max side
+        when hi) faces, else 0."""
+        other = plane[1] if ax == plane[0] else plane[0]
+        for cbox, w in cells:
+            edge = box[1][ax] if hi else box[0][ax]
+            cedge = cbox[0][ax] if hi else cbox[1][ax]
+            if (abs(edge - cedge) < eps
+                    and span(box[0][other], box[1][other],
+                             cbox[0][other], cbox[1][other])):
+                return w[ax]
+        return 0.0
+
+    trims = {n: {(ax, hi): faced(b, ax, hi) for ax in plane
+                 for hi in (False, True)}
+             for n, (m, t, b) in rects.items()}
+
+    def butted(name, box, ax, hi):
+        other = plane[1] if ax == plane[0] else plane[0]
+        for n2, (m2, t2, b2) in rects.items():
+            if n2 == name:
+                continue
+            w = trims[n2][(ax, not hi)]
+            if w <= 0.0:
+                continue
+            edge = box[1][ax] if hi else box[0][ax]
+            edge2 = b2[0][ax] if hi else b2[1][ax]
+            if (abs(edge - edge2) < eps
+                    and span(box[0][other], box[1][other],
+                             b2[0][other], b2[1][other])):
+                return w
+        return 0.0
+
+    built = 0
+    for name, (m, to_root, box) in rects.items():
+        lo, hi_ = list(box[0]), list(box[1])
+        changed = False
+        for ax in plane:
+            for hi in (False, True):
+                w = trims[name][(ax, hi)]
+                sign = 1.0
+                if w <= 0.0:
+                    w = butted(name, box, ax, hi)
+                    sign = -1.0
+                if w <= 0.0:
+                    continue
+                changed = True
+                if hi:
+                    hi_[ax] -= sign * w
+                else:
+                    lo[ax] += sign * w
+        if not changed or any(hi_[i] - lo[i] <= eps for i in range(3)):
+            _restore_inset_frame_member(m)
+            continue
+        to_local = to_root.inverted()
+        verts = [tuple(to_local @ Vector((x, y, z)))
+                 for z in (lo[2], hi_[2]) for y in (lo[1], hi_[1])
+                 for x in (lo[0], hi_[0])]
+        faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4),
+                 (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+        if m.data.users > 1:
+            m.data = m.data.copy()
+        me = m.data
+        me.clear_geometry()
+        me.from_pydata(verts, [], faces)
+        if to_local.determinant() < 0.0:
+            me.flip_normals()
+        attr = (me.attributes.get('material_index')
+                or me.attributes.new('material_index', 'INT', 'FACE'))
+        attr.data.foreach_set('value', [0] * len(faces))
+        me.update()
+        cut = _front_cutpart_mod(m)
+        if cut is not None:
+            cut.show_viewport = False
+            cut.show_render = False
+        m['HB_STATIC_TEXTURED'] = True
+        m[INSET_FRAME_MEMBER_TAG] = True
+        built += 1
+    return built
 
 
 def _mirror_front_mesh_y_if_unmirrored(front_obj):
