@@ -815,7 +815,7 @@ def _mantle_molding_profile_items(self, context):
     global _molding_profile_items_cache
     items = [('NONE', "None", "No moulding on this edge")]
     other = {i[0] for i in packages.profile_enum_items('Other')}
-    for name in ('Mini Mantle', 'Mantle', 'Kelli'):
+    for name in ('Mini Mantle', 'Mantle', 'Kelli', 'Beckony'):
         if name in other:
             items.append(("Other/" + name, name, ""))
     for ident, label, desc in (i[:3] for i in
