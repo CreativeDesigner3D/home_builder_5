@@ -48,8 +48,10 @@ def format_number(value):
     else:
         return f"{rounded:.5f}".rstrip('0').rstrip('.')
 
-def unit_to_string(unit_settings, value, step=16):
-    """``step``: inch values round to the nearest 1/step"."""
+def unit_to_string(unit_settings, value, step=16, exact=False):
+    """``step``: inch values round to the nearest 1/step". ``exact``: a
+    value off that grid (an equal three-way split) keeps its real size,
+    to the four places the drawings show, instead of rounding."""
     if unit_settings.system == 'METRIC':
         if unit_settings.length_unit == 'METERS':
             return format_number(round(value, 3)) + "m"
@@ -65,6 +67,8 @@ def unit_to_string(unit_settings, value, step=16):
                 rounded_inches = round_to_sixteenth(inches)
             else:
                 rounded_inches = round(inches * step) / step
+            if exact and abs(inches - rounded_inches) > 0.001:
+                rounded_inches = round(value / 0.0254, 4)
             return format_number(rounded_inches) + '"'
     else:
         return format_number(round(value, 4))    

@@ -962,9 +962,10 @@ def _compute_labels(context, region, rv3d, lines_out=None):
             if anchor is None:
                 continue
             # Sizes read to 1/32", so a width typed or split to a 1/32
-            # shows as it is rather than rounded to the next 1/16.
+            # shows as it is rather than rounded to the next 1/16. One
+            # off that grid shows its real size, matching the drawings.
             text = prefix + units.unit_to_string(unit_settings, value,
-                                                 step=32)
+                                                 step=32, exact=True)
             if locked:
                 # Pinned (user-typed, held during redistribution). The
                 # marker doubles as the affordance for "this one can be

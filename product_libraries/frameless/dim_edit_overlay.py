@@ -586,7 +586,8 @@ def compute_labels(context, region, rv3d, lines_out=None):
             pt = view3d_utils.location_3d_to_region_2d(region, rv3d, anchor)
             if pt is None:
                 continue
-            text = prefix + units.unit_to_string(unit_settings, value)
+            text = prefix + units.unit_to_string(unit_settings, value,
+                                                 step=32, exact=True)
             if locked:
                 # Pinned (user-typed, held while the others share the
                 # rest). The marker doubles as the affordance for "this
