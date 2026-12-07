@@ -7612,7 +7612,11 @@ class hb_face_frame_OT_ungroup_cabinet(bpy.types.Operator):
         # Free each direct member (cabinet root or appliance), preserving
         # world transform. The original wall parent was dropped at group
         # creation and isn't recoverable, so members land on the scene root.
-        members = list(group.children)
+        # Drawing dimensions of the group itself hang off the cage without
+        # being in the room: they measure the group, so they go with it.
+        in_room = context.view_layer.objects
+        members = [c for c in group.children
+                   if c.name in in_room or not c.get('IS_2D_ANNOTATION')]
         for m in members:
             world_matrix = m.matrix_world.copy()
             m.parent = None
@@ -7626,9 +7630,9 @@ class hb_face_frame_OT_ungroup_cabinet(bpy.types.Operator):
                     or m.get('IS_FRAMELESS_PRODUCT_CAGE')):
                 m.hide_viewport = False
 
-        # Delete the now-childless group cage (and its cage data). Members
-        # were unparented above, so delete_obj_and_children removes only the
-        # cage itself.
+        # Delete the group cage (and its cage data). Members were unparented
+        # above, so delete_obj_and_children removes only the cage and the
+        # dimensions left on it.
         hb_utils.delete_obj_and_children(group)
 
         # Re-apply the active selection mode so the freed cabinets render per
@@ -7637,10 +7641,11 @@ class hb_face_frame_OT_ungroup_cabinet(bpy.types.Operator):
         # afterward.
         bpy.ops.hb_face_frame.toggle_mode(search_obj_name="")
         bpy.ops.object.select_all(action='DESELECT')
-        for m in members:
+        selectable = [m for m in members if m.name in in_room]
+        for m in selectable:
             m.select_set(True)
-        if members:
-            context.view_layer.objects.active = members[0]
+        if selectable:
+            in_room.active = selectable[0]
 
         self.report({'INFO'}, f"Ungrouped {len(members)} item(s)")
         return {'FINISHED'}
