@@ -682,6 +682,47 @@ class home_builder_layouts_OT_reset_detail_view(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class home_builder_layouts_OT_pan_page(bpy.types.Operator):
+    """Orbiting a layout view seen through its camera slides the page
+    instead of dropping out of the camera. Leaving on purpose (Numpad 0,
+    the camera button, the navigation gizmo) is untouched"""
+    bl_idname = "home_builder_layouts.pan_page"
+    bl_label = "Pan Page"
+    bl_options = {'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        # Anywhere else the key falls through to Blender's orbit. With
+        # the camera locked to the view, panning would move the camera.
+        rv3d = context.region_data
+        return (bool(context.scene.get('IS_LAYOUT_VIEW'))
+                and context.region is not None
+                and context.region.type == 'WINDOW'
+                and rv3d is not None
+                and rv3d.view_perspective == 'CAMERA'
+                and not context.space_data.lock_camera)
+
+    def invoke(self, context, event):
+        if event.type != 'TRACKPADPAN':
+            try:
+                # Blender's own pan takes the drag from here.
+                bpy.ops.view3d.move('INVOKE_DEFAULT')
+            except RuntimeError:
+                return {'PASS_THROUGH'}
+            return {'FINISHED'}
+        # A trackpad swipe is one event per step, which view3d.move would
+        # take for the start of a drag: slide the frame by it directly.
+        rv3d, region = context.region_data, context.region
+        fac = (math.sqrt(2.0) + rv3d.view_camera_zoom / 50.0) ** 2 / 2.0
+        x, y = rv3d.view_camera_offset
+        x += (event.mouse_prev_x - event.mouse_x) / (region.width * fac)
+        y += (event.mouse_prev_y - event.mouse_y) / (region.height * fac)
+        rv3d.view_camera_offset = (max(-1.0, min(1.0, x)),
+                                   max(-1.0, min(1.0, y)))
+        context.area.tag_redraw()
+        return {'FINISHED'}
+
+
 _addon_keymaps = []
 
 
@@ -4789,6 +4830,7 @@ classes = (
     home_builder_layouts_OT_delete_layout_view,
     home_builder_layouts_OT_go_to_layout_view,
     home_builder_layouts_OT_reset_detail_view,
+    home_builder_layouts_OT_pan_page,
     home_builder_layouts_OT_fit_view_to_content,
     home_builder_layouts_OT_render_layout,
     home_builder_layouts_OT_export_all_to_pdf,
@@ -4886,6 +4928,12 @@ def register():
             kmi = km.keymap_items.new(
                 home_builder_layouts_OT_reset_detail_view.bl_idname,
                 key, 'PRESS')
+            _addon_keymaps.append((km, kmi))
+        # Blender's two orbit gestures pan a page seen through its camera
+        for key, value in (('MIDDLEMOUSE', 'PRESS'), ('TRACKPADPAN', 'ANY')):
+            kmi = km.keymap_items.new(
+                home_builder_layouts_OT_pan_page.bl_idname, key, value,
+                head=True)
             _addon_keymaps.append((km, kmi))
 
     # Layout view scene properties with update callbacks
