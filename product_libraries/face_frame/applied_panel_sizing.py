@@ -958,6 +958,8 @@ _PRESERVED_OPENING_PROPS = (
     'pull_location_distance', 'hardware_kind', 'hardware_manufacturer', 'hardware_sku',
     'hardware_description', 'hardware_drilling',
 )
+# The door / drawer front style assigned to an opening's own front.
+_PRESERVED_OPENING_KEYS = ('hb_front_door_style', 'hb_front_drawer_style')
 
 
 def apply_panel_split_structure(cab_obj, panel_obj, side,
@@ -1064,6 +1066,9 @@ def apply_panel_split_structure(cab_obj, panel_obj, side,
                 preserved_fronts[_opening_key(c)] = {
                     name: getattr(op, name)
                     for name in _PRESERVED_OPENING_PROPS}
+                preserved_fronts[_opening_key(c)].update(
+                    (key, c[key]) for key in _PRESERVED_OPENING_KEYS
+                    if key in c)
     panel_obj[types_face_frame.TAG_APPLIED_PANEL_CONDITION] = condition
 
     # Bay quantity: real-bay mid stile only when no rails are in play.
@@ -1175,6 +1180,9 @@ def apply_panel_split_structure(cab_obj, panel_obj, side,
                     val = prev[name]
                     if val != getattr(op, name):
                         setattr(op, name, val)
+                for key in _PRESERVED_OPENING_KEYS:
+                    if key in prev:
+                        c[key] = prev[key]
 
 
 def _opening_key(opening_obj):

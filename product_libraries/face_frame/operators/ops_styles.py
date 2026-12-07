@@ -387,6 +387,12 @@ def front_style_usage(ff, kind, name, count_fronts=True):
                  if obj.get('DOOR_STYLE_NAME') == name
                  and obj.get('hb_part_role') in roles
                  and obj.users_scene)
+    if kind == 'DOOR':
+        # Inset panels assigned a door style of their own.
+        for obj in bpy.data.objects:
+            own = props_hb_face_frame.inset_panel_own_style(obj)
+            if own is not None and own.name == name and obj.users_scene:
+                fronts += 1
     return styles, fronts
 
 
@@ -403,6 +409,11 @@ def _replace_front_style(ff, kind, old, new):
     new_style = next((ds for ds in getattr(ff, _pool) if ds.name == new),
                      None)
     roles = _front_roles(kind)
+    if kind == 'DOOR' and new_style is not None:
+        for obj in list(bpy.data.objects):
+            own = props_hb_face_frame.inset_panel_own_style(obj)
+            if own is not None and own.name == old and obj.users_scene:
+                new_style.assign_style_to_front(obj, record_override=True)
     for obj in list(bpy.data.objects):
         if obj.get(ovr) == old:
             obj[ovr] = new              # an opening's own pick
@@ -1509,14 +1520,18 @@ class hb_face_frame_OT_paint_assign_front_style(_paint_front_brush, bpy.types.Op
     # The applied fronts on a drawer-/door-look leaf are what the user
     # sees and clicks; they read the drawer-front / door pool like real
     # fronts.
-    # A paneled top rail builds like a door and takes the door brush.
+    # A paneled top rail builds like a door and takes the door brush; so
+    # does the inset panel of a paneled end or back.
     _DOOR_ROLES = (_paint_front_brush._DOOR_ROLES
-                   | {'DOOR_LOOK_FRONT', 'PANELED_TOP_RAIL'})
+                   | {'DOOR_LOOK_FRONT', 'PANELED_TOP_RAIL', 'INSET_PANEL'})
     _DRAWER_ROLES = _paint_front_brush._DRAWER_ROLES | {'DRAWER_LOOK_FRONT'}
     _skip_look_carriers = True
 
 
     def _paints(self, front):
+        if (front.get('hb_part_role') == 'INSET_PANEL'
+                and props_hb_face_frame.inset_panel_opening(front) is None):
+            return False
         return self._front_kind(front) == self.kind
 
     def _active_style(self, ff):
@@ -1541,8 +1556,11 @@ class hb_face_frame_OT_paint_assign_front_style(_paint_front_brush, bpy.types.Op
         result = style.assign_style_to_front(front, record_override=True)
         if result is True:
             self._count += 1
-            props_hb_face_frame.add_to_section(
-                style.get_parent_cabinet_style(front), self.kind, style.name)
+            # An inset panel is not a door: it adds none to the section.
+            if front.get('hb_part_role') != 'INSET_PANEL':
+                props_hb_face_frame.add_to_section(
+                    style.get_parent_cabinet_style(front), self.kind,
+                    style.name)
             # Surfaces come from the cabinet material walk (see assign
             # op) -- run it per click so a glass panel shows immediately.
             _reapply_materials_for_door_style(style, context)

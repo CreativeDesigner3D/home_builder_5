@@ -1137,9 +1137,9 @@ def _restyle_fronts_in_room(self, scene):
                 style = active
             if style is not None and style.door_style == target_name:
                 wood_hoods.rebuild_built_hood(obj)
-        # Inset panels (paneled ends, panel backs) carry no style tag of
-        # their own: they wear their cabinet style's door style, so a
-        # door style edit restyles the ones whose cabinet builds with it.
+        # Inset panels (paneled ends, panel backs) wear the door style
+        # assigned to their opening, else their cabinet style's, so a
+        # door style edit restyles the ones that build with it.
         from . import types_face_frame as _tff
         by_name = {s.name: s for s in ff.cabinet_styles}
         panels = [obj for obj in scene.objects
@@ -1149,7 +1149,10 @@ def _restyle_fronts_in_room(self, scene):
             root = _tff.find_cabinet_root(obj)
             name = root.get('STYLE_NAME') if root is not None else None
             style = by_name.get(name) if name else None
-            if style is not None and style.door_style == target_name:
+            own = inset_panel_own_style(obj)
+            uses = (own.name if own is not None
+                    else style.door_style if style is not None else None)
+            if uses == target_name:
                 style_inset_panel(obj, self)
                 if root is not None:
                     trim_inset_frame_members(root)
@@ -1490,6 +1493,11 @@ def update_door_style_name(self, context):
             if (not in_drawer and obj.get('hb_part_role') == 'PANELED_TOP_RAIL'
                     and obj.get('hb_front_door_style') == old):
                 obj['hb_front_door_style'] = final
+            # An opening keeps the style assigned to its front by name.
+            key = 'hb_front_drawer_style' if in_drawer else 'hb_front_door_style'
+            if (obj.get('IS_FACE_FRAME_OPENING_CAGE')
+                    and obj.get(key) == old):
+                obj[key] = final
         rename_in_sections(main, 'DRAWER' if in_drawer else 'DOOR',
                            old, final)
     self.rename_anchor = final
@@ -4654,7 +4662,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                 continue
             role = child.get('hb_part_role')
             if role == 'INSET_PANEL':
-                style_inset_panel(child, door_ds)
+                style_inset_panel(child,
+                                  inset_panel_own_style(child) or door_ds)
                 inset_roots.add(_owning_cage(child))
                 continue
             if role not in DOOR_ROLES and role not in DRAWER_ROLES:
@@ -5586,6 +5595,29 @@ def _clear_styled_inset_panel(panel_obj):
     if cut is not None:
         cut.show_viewport = True
         cut.show_render = True
+
+
+def inset_panel_opening(panel_obj):
+    """The opening cage an inset panel fills, or None (a wood hood's
+    panels have none)."""
+    if panel_obj.get('hb_part_role') != 'INSET_PANEL':
+        return None
+    cur = panel_obj.parent
+    while cur is not None and not cur.get('IS_FACE_FRAME_OPENING_CAGE'):
+        cur = cur.parent
+    return cur
+
+
+def inset_panel_own_style(panel_obj):
+    """The door style assigned to this inset panel itself (paint /
+    Assign Door Style), or None when it follows its cabinet style. Kept
+    on the opening: the panel is rebuilt on every recalc."""
+    opening = inset_panel_opening(panel_obj)
+    name = opening.get('hb_front_door_style') if opening is not None else None
+    if not name:
+        return None
+    return next((ds for ds in get_style_props().door_styles
+                 if ds.name == name), None)
 
 
 def style_inset_panel(panel_obj, door_style):
@@ -6964,6 +6996,28 @@ class Face_Frame_Door_Style(PropertyGroup):
             door_vents.sync(front_obj)
         return result
 
+    def _assign_style_to_inset_panel(self, panel_obj, record_override):
+        """Give an inset panel (paneled ends, panel backs) this door
+        style's look. The frame around it keeps its widths."""
+        opening = inset_panel_opening(panel_obj)
+        if opening is None or _front_is_drawer(self):
+            return False
+        if (panel_obj.get('HB_STATIC_TEXTURED')
+                and INSET_PANEL_STYLED_TAG not in panel_obj):
+            return "A beadboard or shiplap panel does not take a door style"
+        cage = _owning_cage(panel_obj)
+        if cage is not None and cage.get('HB_MIRROR_PANEL_FRONTS'):
+            return "A mirror panel does not take a door style"
+        if record_override:
+            opening['hb_front_door_style'] = self.name
+        style_inset_panel(panel_obj, self)
+        if cage is not None:
+            trim_inset_frame_members(cage)
+            cs = self.get_parent_cabinet_style(panel_obj)
+            if cs is not None:
+                cs._apply_materials_to_cabinet(cage)
+        return True
+
     def _assign_style_to_front(self, front_obj, record_override=False):
         """Apply this door style to a face frame front object.
 
@@ -6985,6 +7039,9 @@ class Face_Frame_Door_Style(PropertyGroup):
             profile still applied -- so the message is informational.
         """
         role = front_obj.get('hb_part_role')
+        if role == 'INSET_PANEL':
+            return self._assign_style_to_inset_panel(front_obj,
+                                                     record_override)
         if role not in self._STYLEABLE_ROLES:
             return False
         if role == 'PANELED_TOP_RAIL' and self.door_type != '5_PIECE':
