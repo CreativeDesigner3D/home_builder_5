@@ -350,7 +350,7 @@ def end_fields(side, label):
          {'when': _dropped(side)}),
         ('bool', f'{side}_side_finish_inside', "Finish Inside Face",
          {'when': _shows_inside(side)}),
-        ('distance', 'shiplap_board_width', "Shiplap Width",
+        ('enum', 'shiplap_board_width', "Shiplap Width",
          {'when': _texture(side, 'SHIPLAP')}),
         ('enum', 'shiplap_direction', "Shiplap Direction",
          {'when': _texture(side, 'SHIPLAP')}),
@@ -367,6 +367,18 @@ def _back_finished(cab):
     return cab.back_finished_end_condition != 'UNFINISHED'
 
 
+def _back_stock(cab):
+    return cab.back_finished_end_condition in ('FINISHED', 'BEADBOARD',
+                                               'SHIPLAP', 'V_GROOVE')
+
+
+def _standard_back_stock(cab):
+    from . import selected_card, solver_face_frame
+    return selected_card._dist(
+        solver_face_frame.standard_finished_back_thickness(
+            cab.back_finished_end_condition))
+
+
 def back_fields(label):
     return (
         ('enum', 'back_finished_end_condition', label),
@@ -376,7 +388,45 @@ def back_fields(label):
          {'when': _back_finished}),
         ('distance', 'back_finished_rise', "Arch Rise",
          {'when': lambda cab: cab.back_finished_end_condition == 'FINISHED'}),
+        # Locked, the stored thickness is ignored: read what is built.
+        ('bool', 'unlock_finished_back_thickness', "Set Back Thickness",
+         {'when': _back_stock}),
+        ('distance', 'finished_back_thickness', "Finished Back",
+         {'when': lambda cab: (_back_stock(cab)
+                               and cab.unlock_finished_back_thickness)}),
+        ('value', _standard_back_stock, "Finished Back",
+         {'when': lambda cab: (_back_stock(cab)
+                               and not cab.unlock_finished_back_thickness)}),
+        ('locked', 'back_thickness', "Carcass Back",
+         {'unlock': 'unlock_back_thickness',
+          'when': lambda cab: cab.back_finished_end_condition not in
+          ('WORKING_FF', 'NO_BACK')}),
+        ('enum', 'shiplap_board_width', "Shiplap Width",
+         {'when': _texture('back', 'SHIPLAP')}),
+        ('enum', 'shiplap_direction', "Shiplap Direction",
+         {'when': _texture('back', 'SHIPLAP')}),
+        ('enum', 'beadboard_pattern', "Beadboard Pattern",
+         {'when': _texture('back', 'BEADBOARD')}),
+        ('enum', 'beadboard_material', "Beadboard Stock",
+         {'when': _texture('back', 'BEADBOARD')}),
+        ('distance', 'v_groove_spacing', "V-Groove Spacing",
+         {'when': _texture('back', 'V_GROOVE')}),
     )
+
+
+def edge_fields():
+    """Edge treatment start / stop on each end stile: automatic unless
+    an end is set by hand."""
+    out = (('label', None, "Edge Treatment Start / Stop"),)
+    for side in ('left', 'right'):
+        def custom(cab, on=f'ct_{side}_custom'):
+            return getattr(cab, on)
+        out += (
+            ('bool', f'ct_{side}_custom', f"{side.title()} Custom"),
+            ('distance', f'ct_{side}_start', "Start", {'when': custom}),
+            ('distance', f'ct_{side}_stop', "Stop", {'when': custom}),
+        )
+    return out
 
 
 # ---- The pages --------------------------------------------------------------
@@ -587,10 +637,20 @@ def page_blocks(context, part_obj):
         return _front_page(context, part_obj, root)
     if role == types_face_frame.PART_ROLE_MID_STILE:
         out = _width_blocks(context, part_obj)
+        msi = part_obj.get('hb_mid_stile_index', 0)
+        stiles = root.face_frame_cabinet.mid_stile_widths
+        if 0 <= msi < len(stiles):
+            from ...operators import options_panel
+            out.extend(options_panel.field_blocks(context, (
+                ('distance', 'extend_up_amount', "Extend Up"),
+                ('distance', 'extend_down_amount', "Extend Down"),
+                ('enum', 'division_location', "Division"),
+                ('distance', 'division_offset', "Division Offset",
+                 {'when': lambda ms: ms.division_location == 'OFFSET'}),
+            ), stiles[msi]))
         out.append(('gap', None))
         out.extend(_rows([
             _act("Stile to Floor", 'hb_face_frame.toggle_stile_to_floor'),
-            _act("Mid Stile Properties", 'hb_face_frame.mid_stile_prompts'),
         ]))
         return out
     if role == types_face_frame.PART_ROLE_BAY_MID_RAIL:

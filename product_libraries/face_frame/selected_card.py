@@ -19,6 +19,7 @@ import bpy
 
 from . import types_face_frame
 from . import part_pages
+from . import cabinet_options
 from ... import units
 
 
@@ -161,6 +162,24 @@ def _peers(owner):
                     if o != obj]
         except ReferenceError:
             return ()
+    if path.startswith('face_frame_cabinet.corner_sections['):
+        # A corner section: its peers are the same section of the other
+        # picked corners that have one.
+        out = []
+        try:
+            objs = _picked.get('face_frame_cabinet', ())
+            if obj not in objs:
+                return ()
+            for other in objs:
+                if other == obj:
+                    continue
+                try:
+                    out.append(other.path_resolve(path))
+                except (ValueError, IndexError):
+                    pass
+        except ReferenceError:
+            return ()
+        return out
     if path not in _PEER_PATHS:
         return ()
     objs = _picked.get(path, ())
@@ -238,6 +257,10 @@ def _corner(cab):
 
 def _pie_cut(cab):
     return cab.corner_type == 'PIE_CUT'
+
+
+def _tray(cab):
+    return _pie_cut(cab) and cab.tray_compartment != 'NONE'
 
 
 def _diagonal(cab):
@@ -710,15 +733,42 @@ def _cabinet_fields(root, cab):
         ('distance', 'depth', "Depth"),
         ('distance', 'height_above_floor', "Above Floor", {'when': _raised}),
         ('choices', 'anchor_side', "Anchor", {'cols': 3, 'when': _no_corner}),
+        # An angled cabinet: one end's depth set apart from the cabinet's.
+        ('locked', 'left_depth', "Left Depth",
+         {'unlock': 'unlock_left_depth', 'when': _no_corner}),
+        ('locked', 'right_depth', "Right Depth",
+         {'unlock': 'unlock_right_depth', 'when': _no_corner}),
         ('gap', None, None),
         ('group', 'ff_cab_corner', "Corner", {'icon': 'cab_corner', 'when': _corner, 'fields': (
-            ('locked', 'left_depth', "Left Depth", {'unlock': 'unlock_left_depth'}),
-            ('locked', 'right_depth', "Right Depth", {'unlock': 'unlock_right_depth'}),
+            # A corner's arm depths always apply: nothing to unlock.
+            ('distance', 'left_depth', "Left Depth"),
+            ('distance', 'right_depth', "Right Depth"),
+            ('bool', 'clip_back_auto', "Automatic Clip Back",
+             {'when': cabinet_options.clip_calculates}),
+            ('value', cabinet_options.clip_text, "Clip Back",
+             {'when': cabinet_options.clip_auto}),
+            ('distance', 'clip_back_amount', "Clip Back",
+             {'when': lambda c: (c.corner_type != 'PIE_CUT_DRAWER'
+                                 and not cabinet_options.clip_auto(c))}),
+            ('number', 'pie_drawer_qty', "Drawer Qty",
+             {'when': lambda c: c.corner_type == 'PIE_CUT_DRAWER'}),
+            ('enum', 'exterior_config', "Config", {'when': _corner_interior}),
+            ('distance', 'corner_apron_height', "Apron Height",
+             {'when': lambda c: _diagonal(c) and c.exterior_config == 'SINK_DOORS'}),
             ('enum', 'exterior_option', "Door Swing", {'when': _pie_cut}),
             ('enum', 'diag_door_swing', "Door Swing", {'when': _diagonal}),
             ('enum', 'interior_option', "Interior", {'when': _corner_interior}),
             ('bool', 'corner_remove_bottom', "Remove Bottom", {'when': _corner_interior}),
             ('bool', 'corner_finish_interior', "Finish Interior", {'when': _corner_interior}),
+            ('bool', 'corner_adjustable_shelves', "Adjustable Shelves",
+             {'when': lambda c: (_corner_interior(c) and c.cabinet_type != 'UPPER'
+                                 and c.interior_option == 'NONE')}),
+            ('enum', 'tray_compartment', "Tray Compartment", {'when': _pie_cut}),
+            ('distance', 'tray_compartment_width', "Tray Width", {'when': _tray}),
+            ('number', 'tray_compartment_qty', "Divider Qty", {'when': _tray}),
+            ('distance', 'tray_compartment_divider_thickness', "Divider Thickness",
+             {'when': _tray}),
+            ('distance', 'tray_compartment_setback', "Divider Setback", {'when': _tray}),
         )}),
         ('group', 'ff_cab_construction', "Construction", {
             'icon': 'cab_construction', 'summary': _construction_summary, 'fields': (
@@ -748,6 +798,8 @@ def _cabinet_fields(root, cab):
                 ('bool', 'include_finish_toe_kick', "Finish Toe Kick", {'when': _kick_closed}),
                 ('enum', 'finish_toe_kick_type', "Finish Kick Type",
                  {'when': lambda c: _kick_closed(c) and c.include_finish_toe_kick}),
+                ('bool', 'base_moulding_stops_at_face_frame', "Base Moulding Stops at Frame",
+                 {'when': lambda c: _has_kick(c) and _no_corner(c)}),
                 ('bool', 'toe_kick_light', "Toe Kick Light", {'when': _kick_light_ok}),
                 ('bool', 'toe_kick_valance', "Toe Kick Valance", {'when': _valance_ok}),
                 ('enum', 'toe_kick_valance_profile', "Valance Profile", {'when': _valance_on}),
@@ -760,7 +812,9 @@ def _cabinet_fields(root, cab):
                        + (('gap', None, None),)
                        + part_pages.end_fields('right', "Right End")
                        + (('gap', None, None),)
-                       + part_pages.back_fields("Back"))}),
+                       + part_pages.back_fields("Back")
+                       + (('gap', None, None),)
+                       + part_pages.edge_fields())}),
         ('group', 'ff_cab_angled_back', "Angled Back", {
             'summary': _angled_summary, 'when': _no_corner, 'fields': (
                 ('distance', 'extend_back_left', "Extend Back Left"),
@@ -842,7 +896,9 @@ def _cabinet_fields(root, cab):
         ('group', 'ff_cab_face_frame', "Face Frame", {
             'icon': 'cab_face_frame', 'summary': _frame_summary, 'fields': (
                 ('locked', 'top_rail_width', "Top Rail", {'unlock': 'unlock_top_rail'}),
+                ('bool', 'paneled_top_rail', "Paneled Top Rail"),
                 ('locked', 'bottom_rail_width', "Bottom Rail", {'unlock': 'unlock_bottom_rail'}),
+                ('bool', 'exclude_light_rail', "Exclude Light Rail", {'when': _is_type('UPPER')}),
                 ('locked', 'left_stile_width', "Left Stile", {'unlock': 'unlock_left_stile'}),
                 ('locked', 'right_stile_width', "Right Stile", {'unlock': 'unlock_right_stile'}),
                 ('bool', 'gothic_stile_left', "Gothic Left Stile"),
@@ -858,8 +914,8 @@ def _cabinet_fields(root, cab):
                 ('bool', 'extend_right_stile_to_floor', "Right Stile to Floor", {'when': _has_kick}),
                 ('enum', 'bottom_rail_profile', "Bottom Rail Profile",
                  {'when': _is_type('BASE', 'TALL', 'UPPER')}),
-            )}),
-    )
+            ) + cabinet_options.stile_type_fields()}),
+    ) + cabinet_options.group_fields(root)
 
 
 def _valance_ok(cab):
@@ -1094,7 +1150,11 @@ def _bay_fields(bay_obj, bp):
                  {'when': _is_type('BASE', 'UPPER')}),
                 ('bool', 'remove_bottom', "Remove Bottom"),
                 ('bool', 'remove_carcass', "Remove Carcass"),
-            )}),
+            ) + cabinet_options.drop_filler_fields()}),
+        ('group', 'ff_bay_rails', "Rails", {'icon': 'cab_face_frame', 'fields': (
+            ('locked', 'top_rail_width', "Top Rail", {'unlock': 'unlock_top_rail'}),
+            ('locked', 'bottom_rail_width', "Bottom Rail", {'unlock': 'unlock_bottom_rail'}),
+        )}),
     )
 
 
@@ -1227,14 +1287,20 @@ def _cab_texture_fields(op):
         return (op.front_type == 'INSET_PANEL'
                 and op.inset_panel_type == 'BEADBOARD')
 
-    def finish_tex(kind):
-        return lambda _cab: (op.finish_opening
-                             and op.finish_opening_texture == kind)
     inset = (
         ('enum', 'beadboard_pattern', "Pattern (Cabinet)", {'when': inset_bead}),
         ('enum', 'beadboard_material', "Material (Cabinet)", {'when': inset_bead}),
     )
-    return inset, (
+    return inset, texture_fields(
+        lambda: op.finish_opening and op.finish_opening_texture)
+
+
+def texture_fields(texture):
+    """The cabinet-wide settings of a finished interior's texture;
+    `texture` gives the one set, or nothing."""
+    def finish_tex(kind):
+        return lambda _cab: texture() == kind
+    return (
         ('enum', 'beadboard_material', "Beadboard Material (Cabinet)",
          {'when': finish_tex('BEADBOARD')}),
         ('distance', 'v_groove_spacing', "V-Groove Spacing (Cabinet)",
@@ -1505,8 +1571,8 @@ def blocks(context, item):
     out.append(('gap', None))
 
     if kind == 'cabinet':
-        out.extend(options_panel.field_blocks(
-            context, _cabinet_fields(root, cab), cab))
+        out.extend(cabinet_options.cabinet_blocks(
+            context, root, cab, _cabinet_fields(root, cab)))
         out.extend(options_panel.field_blocks(
             context, _cabinet_quick(root, cab), cab))
         _footer(out, 'hb_face_frame.cabinet_prompts')
@@ -1517,6 +1583,7 @@ def blocks(context, item):
         out.extend(bay_config.field_blocks(context, bay_obj))
         out.extend(options_panel.field_blocks(
             context, _bay_fields(bay_obj, bp), bp))
+        out.extend(cabinet_options.bay_blocks(context, bay_obj, cab))
         out.extend(options_panel.field_blocks(
             context, _bay_quick(bay_obj, bp), bp))
         _footer(out, 'hb_face_frame.bay_prompts')

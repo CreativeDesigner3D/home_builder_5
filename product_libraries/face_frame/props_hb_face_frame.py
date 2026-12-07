@@ -8597,6 +8597,38 @@ class Face_Frame_Cabinet_Column(PropertyGroup):
 # ---------------------------------------------------------------------------
 # Corner cabinet exterior configuration
 # ---------------------------------------------------------------------------
+# Held while _seed_section_overlays writes, so opening a file rebuilds
+# nothing.
+_SEEDING_OVERLAYS = [False]
+
+
+def _update_section_side_overlay(self, context):
+    if not _SEEDING_OVERLAYS[0]:
+        _update_cabinet_dim(self, context)
+
+
+@bpy.app.handlers.persistent
+def _seed_section_overlays(_dummy):
+    """Corner sections saved before they had side overlays read the
+    property default until the cabinet next rebuilds, and unlocking one
+    would build that. Start them from the cabinet's own overlay."""
+    _SEEDING_OVERLAYS[0] = True
+    try:
+        for obj in bpy.data.objects:
+            if not obj.get('IS_FACE_FRAME_CABINET_CAGE'):
+                continue
+            cab = obj.face_frame_cabinet
+            if cab.corner_type == 'NONE' or obj.library is not None:
+                continue
+            for sec in cab.corner_sections:
+                if not sec.unlock_left_overlay:
+                    sec.left_overlay = cab.default_left_overlay
+                if not sec.unlock_right_overlay:
+                    sec.right_overlay = cab.default_right_overlay
+    finally:
+        _SEEDING_OVERLAYS[0] = False
+
+
 class Face_Frame_Corner_Section(PropertyGroup):
     """One stacked section of a diagonal corner cabinet's front.
 
@@ -8680,7 +8712,7 @@ class Face_Frame_Corner_Section(PropertyGroup):
         name="Left Overlay",
         description="This section's left door overlay past the left stile's inner edge (used when unlocked)",
         default=units.inch(0.5), unit='LENGTH', precision=4,
-        update=_update_cabinet_dim,
+        update=_update_section_side_overlay,
     )  # type: ignore
     unlock_left_overlay: BoolProperty(
         name="Unlock Left Overlay",
@@ -8692,7 +8724,7 @@ class Face_Frame_Corner_Section(PropertyGroup):
         name="Right Overlay",
         description="This section's right door overlay past the right stile's inner edge (used when unlocked)",
         default=units.inch(0.5), unit='LENGTH', precision=4,
-        update=_update_cabinet_dim,
+        update=_update_section_side_overlay,
     )  # type: ignore
     unlock_right_overlay: BoolProperty(
         name="Unlock Right Overlay",
@@ -16856,6 +16888,8 @@ def _seed_style_rename_anchors(_dummy):
 def register():
     _register_classes()
 
+    if _seed_section_overlays not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_seed_section_overlays)
     if _seed_style_rename_anchors not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_seed_style_rename_anchors)
 
@@ -16913,6 +16947,8 @@ def unregister():
     if hasattr(bpy.types.Object, 'hb_style_section'):
         del bpy.types.Object.hb_style_section
 
+    if _seed_section_overlays in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_seed_section_overlays)
     if _seed_style_rename_anchors in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_seed_style_rename_anchors)
 
