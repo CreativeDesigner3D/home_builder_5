@@ -282,6 +282,19 @@ def _front_gn_dims(front_obj):
         return None
 
 
+def _section_side_overlays(section, left_default, right_default):
+    """(left, right) door overlay for a corner section: the cabinet
+    default while locked (mirrored into the section prop so the greyed
+    field reads the live value), the section's own value when unlocked."""
+    if (not section.unlock_left_overlay
+            and abs(section.left_overlay - left_default) > 1e-7):
+        section.left_overlay = left_default
+    if (not section.unlock_right_overlay
+            and abs(section.right_overlay - right_default) > 1e-7):
+        section.right_overlay = right_default
+    return section.left_overlay, section.right_overlay
+
+
 def _solve_section_heights(sections, available, rail_count, rail_width):
     """Distribute `available` clear FF height across the corner sections.
     Sections with unlock_height hold their stored height; the rest share
@@ -2410,10 +2423,6 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             # thickness regardless left a door-thickness gap at the
             # corner on full-inset cabinets.
             corner_sub = max(dt - cab_props.default_door_inset_amount, 0.0)
-            left_door_width = left_opening - corner_sub + left_ov
-            right_door_width = right_opening - corner_sub + right_ov
-            left_door_y = -depth + lsw - left_ov
-            right_door_x = width - rsw + right_ov
             door_standoff = (solver.DOOR_TO_FRAME_GAP
                              - cab_props.default_door_inset_amount)
 
@@ -2471,6 +2480,13 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             sec_top_ov = sec.top_overlay if sec.unlock_top_overlay else top_ov
             sec_bot_ov = (sec.bottom_overlay
                           if sec.unlock_bottom_overlay else sec_bot_default)
+            sec_left_ov, sec_right_ov = _section_side_overlays(
+                sec, left_ov, right_ov)
+            if not inset:
+                left_door_width = left_opening - corner_sub + sec_left_ov
+                right_door_width = right_opening - corner_sub + sec_right_ov
+                left_door_y = -depth + lsw - sec_left_ov
+                right_door_x = width - rsw + sec_right_ov
             if inset:
                 r = INSET_DOOR_REVEAL
                 door_length = sec_h - 2.0 * r
@@ -3255,18 +3271,13 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         # off the FF front by the door-to-frame gap less any inset.
         standoff = (solver.DOOR_TO_FRAME_GAP
                     - cab_props.default_door_inset_amount)
-        door_span = rail_length + left_ov + right_ov
-        leaf_width = (door_span - solver.DOUBLE_DOOR_REVEAL) / 2.0
-        right_shift = leaf_width + solver.DOUBLE_DOOR_REVEAL
         # Single-swing leaf spans the whole opening from the left rail
         # origin: no reveal split, no right shift. The existing pull
         # edges already land on the unhinged edge - the LEFT leaf's
         # 'CORNER' edge is its right end, and the RIGHT leaf's 'OUTER'
         # edge is the end at its origin, which IS the left end once the
-        # shift is zeroed.
-        if cab_props.diag_door_swing != 'DOUBLE_DOOR':
-            leaf_width = door_span
-            right_shift = 0.0
+        # shift is zeroed. Leaf widths resolve per section in the loop
+        # below, from that section's side overlays.
         # Opening runs from the top of the bottom rail to the underside
         # of the top rail. When the base is open the bottom rail is gone,
         # so the lowest opening starts at the carcass floor instead.
@@ -3332,6 +3343,15 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                           if _sec.unlock_top_overlay else top_ov)
             sec_bot_ov = (_sec.bottom_overlay
                           if _sec.unlock_bottom_overlay else sec_bot_default)
+            sec_left_ov, sec_right_ov = _section_side_overlays(
+                _sec, left_ov, right_ov)
+            door_span = rail_length + sec_left_ov + sec_right_ov
+            if cab_props.diag_door_swing == 'DOUBLE_DOOR':
+                leaf_width = (door_span - solver.DOUBLE_DOOR_REVEAL) / 2.0
+                right_shift = leaf_width + solver.DOUBLE_DOOR_REVEAL
+            else:
+                leaf_width = door_span
+                right_shift = 0.0
             if sections[i].content in ('DOORS', 'GARAGE'):
                 # Doors filling this section. Same horizontal layout as
                 # a single-opening pair; Length and Z come from the
@@ -3355,8 +3375,8 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                     sec_right_shift = 0.0
                 door_length = sec_h + sec_top_ov + sec_bot_ov
                 z_door = sec_z0 - sec_bot_ov
-                left_door_x = rail_origin_x - left_ov * ux + standoff * uy
-                left_door_y = rail_origin_y - left_ov * uy - standoff * ux
+                left_door_x = rail_origin_x - sec_left_ov * ux + standoff * uy
+                left_door_y = rail_origin_y - sec_left_ov * uy - standoff * ux
                 # Side-doors adder rides along with any diagonal
                 # option (including OPEN).
                 if (sections[i].content == 'GARAGE'
@@ -3473,8 +3493,8 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                 # the FF like a door but with no pull and no center gap.
                 panel_length = sec_h + sec_top_ov + sec_bot_ov
                 z_panel = sec_z0 - sec_bot_ov
-                panel_x = rail_origin_x - left_ov * ux + standoff * uy
-                panel_y = rail_origin_y - left_ov * uy - standoff * ux
+                panel_x = rail_origin_x - sec_left_ov * ux + standoff * uy
+                panel_y = rail_origin_y - sec_left_ov * uy - standoff * ux
                 ff_panel = _find_corner_part(
                     self.obj, PART_ROLE_CORNER_FALSE_FRONT, 'DIAGONAL', i)
                 if ff_panel is not None:

@@ -8676,6 +8676,30 @@ class Face_Frame_Corner_Section(PropertyGroup):
         default=False,
         update=_update_cabinet_dim,
     )  # type: ignore
+    left_overlay: FloatProperty(
+        name="Left Overlay",
+        description="This section's left door overlay past the left stile's inner edge (used when unlocked)",
+        default=units.inch(0.5), unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    unlock_left_overlay: BoolProperty(
+        name="Unlock Left Overlay",
+        description="Override the cabinet's left overlay for this section",
+        default=False,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    right_overlay: FloatProperty(
+        name="Right Overlay",
+        description="This section's right door overlay past the right stile's inner edge (used when unlocked)",
+        default=units.inch(0.5), unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    unlock_right_overlay: BoolProperty(
+        name="Unlock Right Overlay",
+        description="Override the cabinet's right overlay for this section",
+        default=False,
+        update=_update_cabinet_dim,
+    )  # type: ignore
     # GARAGE sections: which appliance-garage door option fills the
     # diagonal opening (per the diagonal-corner appliance garage
     # catalog page). Hinged singles / doubles are the base options;

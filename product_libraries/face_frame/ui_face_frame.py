@@ -296,10 +296,19 @@ def draw_corner_sections(layout, cab_props):
             # Per-section overlay overrides (locked = cabinet default,
             # unlocked = this section's own value) -- e.g. extra bottom
             # overlay so an upper corner door covers a light rail.
-            for ov_prop, unlock_prop, label in (
-                    ('top_overlay', 'unlock_top_overlay', "Top Overlay"),
-                    ('bottom_overlay', 'unlock_bottom_overlay',
-                     "Bottom Overlay")):
+            overlays = [
+                ('top_overlay', 'unlock_top_overlay', "Top Overlay"),
+                ('bottom_overlay', 'unlock_bottom_overlay',
+                 "Bottom Overlay")]
+            # Revolving pie cut doors sit inset, so the sides have no
+            # overlay to set.
+            if not (cab_props.corner_type == 'PIE_CUT'
+                    and cab_props.exterior_option == 'REVOLVING_DOORS'):
+                overlays += [
+                    ('left_overlay', 'unlock_left_overlay', "Left Overlay"),
+                    ('right_overlay', 'unlock_right_overlay',
+                     "Right Overlay")]
+            for ov_prop, unlock_prop, label in overlays:
                 ov_row = col.row(align=True)
                 field = ov_row.row(align=True)
                 field.enabled = getattr(section, unlock_prop)
