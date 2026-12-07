@@ -7860,7 +7860,12 @@ class FaceFrameCabinet(GeoNodeCage):
                 # The part loop has already written the square length for
                 # this recalc, so this is the whole board every time --
                 # the split never compounds.
-                full = base_part.get_input('Length')
+                # A side made editable has no cutpart left to measure;
+                # it is never split.
+                try:
+                    full = base_part.get_input('Length')
+                except ValueError:
+                    full = None
             cut = self._side_seam_height(cab, side) - solver.side_bottom_z(
                 layout, bay_index, side)
 
