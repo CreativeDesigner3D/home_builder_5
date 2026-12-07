@@ -13,7 +13,13 @@ A timer watches the largest 3D view of each window whose scene has it
 on. The walls' outsides are worked out again only when something in
 the scene moves or changes; turning the view only compares them with
 where it looks from.
+
+Hiding in the view does not hide from a render, so a render hides what
+its camera cuts for as long as it runs (render_hidden). It is never left
+hidden from renders: drawing pages show the same walls.
 """
+
+import contextlib
 
 import bpy
 from bpy.app.handlers import persistent
@@ -22,6 +28,7 @@ from mathutils import Vector
 from . import hb_house
 
 CUT_KEY = 'HB_CUTAWAY_HIDDEN'
+RENDER_KEY = 'HB_CUTAWAY_RENDER_HIDDEN'    # hidden from the render under way
 FACING = 0.15           # how square a wall must face the view to hide
 INTERVAL = 0.1
 
@@ -360,6 +367,82 @@ def restore(scene, view_layer=None):
     _last.pop(scene.name, None)
 
 
+# ---- Rendering ---------------------------------------------------------------------
+
+def _camera_view(camera):
+    """(eye, toward) of a camera, as _view_of gives for a 3D view."""
+    m = camera.matrix_world
+    toward = (m.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
+    if camera.data.type == 'ORTHO':
+        return None, toward
+    return m.translation.copy(), toward
+
+
+def hide_for_render(scene, camera=None):
+    """With Cutaway on, hide from renders what the camera cuts."""
+    camera = camera or scene.camera
+    if not is_on(scene) or camera is None or camera.type != 'CAMERA':
+        return
+    for obj in wanted(scene, _camera_view(camera)):
+        if not obj.hide_render and scene.objects.get(obj.name) is obj:
+            obj.hide_render = True
+            obj[RENDER_KEY] = True
+
+
+def show_after_render(scene):
+    """Undo hide_for_render."""
+    for obj in scene.objects:
+        if obj.get(RENDER_KEY):
+            obj.hide_render = False
+            del obj[RENDER_KEY]
+
+
+@contextlib.contextmanager
+def render_hidden(scene, camera=None):
+    """Around a blocking render."""
+    try:
+        hide_for_render(scene, camera)
+        yield
+    finally:
+        show_after_render(scene)
+
+
+def _render_watch():
+    """Show the walls again once the render window's job is done."""
+    if bpy.app.is_job_running('RENDER'):
+        return 0.25
+    for scene in bpy.data.scenes:
+        show_after_render(scene)
+    return None
+
+
+class HOME_BUILDER_OT_render_cutaway(bpy.types.Operator):
+    bl_idname = "home_builder.render_cutaway"
+    bl_label = "Render Cutaway"
+    bl_description = "Render the image without the walls Cutaway hides"
+
+    @classmethod
+    def poll(cls, context):
+        # Off, the key falls through to the usual render
+        scene = context.scene
+        return (is_on(scene) and scene.camera is not None
+                and not bpy.app.is_job_running('RENDER'))
+
+    def execute(self, context):
+        # Hidden here rather than in a render handler: those run off the
+        # main thread, where changing what is hidden is not safe
+        hide_for_render(context.scene)
+        try:
+            bpy.ops.render.render('INVOKE_DEFAULT', use_viewport=True)
+        except RuntimeError as exc:
+            show_after_render(context.scene)
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        if not bpy.app.timers.is_registered(_render_watch):
+            bpy.app.timers.register(_render_watch, first_interval=0.5, persistent=True)
+        return {'FINISHED'}
+
+
 # ---- Watching the view -------------------------------------------------------------
 
 def _view_of(window):
@@ -438,6 +521,9 @@ def _depsgraph_post(_scene, depsgraph):
 def _load_post(_dummy):
     _walls.clear()
     _last.clear()
+    # A file saved while it rendered
+    for scene in bpy.data.scenes:
+        show_after_render(scene)
     if any(is_on(s) for s in bpy.data.scenes):
         _start()
 
@@ -455,8 +541,17 @@ class HOME_BUILDER_OT_toggle_cutaway(bpy.types.Operator):
         return {'FINISHED'}
 
 
+_keymaps = []
+
+
 def register():
     bpy.utils.register_class(HOME_BUILDER_OT_toggle_cutaway)
+    bpy.utils.register_class(HOME_BUILDER_OT_render_cutaway)
+    kc = bpy.context.window_manager.keyconfigs.addon
+    if kc is not None:
+        km = kc.keymaps.new(name='Screen', space_type='EMPTY')
+        _keymaps.append((km, km.keymap_items.new(
+            HOME_BUILDER_OT_render_cutaway.bl_idname, 'F12', 'PRESS')))
     bpy.types.Scene.hb_cutaway = bpy.props.BoolProperty(
         name="Cutaway", default=False, update=_changed,
         description="Hide the walls between the view and the room as you look around")
@@ -472,6 +567,11 @@ def register():
 
 
 def unregister():
+    for km, kmi in _keymaps:
+        km.keymap_items.remove(kmi)
+    _keymaps.clear()
+    if bpy.app.timers.is_registered(_render_watch):
+        bpy.app.timers.unregister(_render_watch)
     for handlers, fn in ((bpy.app.handlers.depsgraph_update_post, _depsgraph_post),
                          (bpy.app.handlers.load_post, _load_post)):
         if fn in handlers:
@@ -480,4 +580,5 @@ def unregister():
         bpy.app.timers.unregister(_tick)
     if hasattr(bpy.types.Scene, 'hb_cutaway'):
         del bpy.types.Scene.hb_cutaway
+    bpy.utils.unregister_class(HOME_BUILDER_OT_render_cutaway)
     bpy.utils.unregister_class(HOME_BUILDER_OT_toggle_cutaway)
