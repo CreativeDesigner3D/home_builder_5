@@ -1943,8 +1943,17 @@ BOTTOM_RAIL_PROFILE_TRADITIONAL_RISE = inch(2.0)       # plateau height
 BOTTOM_RAIL_PROFILE_TRADITIONAL_RAMP_RUN = inch(4.0)   # straight ramp span
 BOTTOM_RAIL_PROFILE_TRADITIONAL_RAMP_RISE = inch(1.6)  # ramp height at its top
 BOTTOM_RAIL_PROFILE_TRADITIONAL_SHOULDER = inch(2.0)   # rounded run onto the plateau
+# Procedural "traditional" base valance for a bottom rail that runs to the
+# floor: a square leg at each end, a radius off the top of the leg, then a
+# flat that leaves a fixed strip of rail above it.
+_BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE = 'TRADITIONAL_BASE'
+BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_MARGIN = inch(0.5)   # leg beside the stile
+BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_RISE = inch(4.0)     # flat above the floor
+BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_RADIUS = inch(2.0)
+BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_KEEP = inch(1.25)    # rail left over the flat
 _BOTTOM_RAIL_PROCEDURAL_PROFILES = frozenset((
-    _BOTTOM_RAIL_PROFILE_ARCH, _BOTTOM_RAIL_PROFILE_TRADITIONAL))
+    _BOTTOM_RAIL_PROFILE_ARCH, _BOTTOM_RAIL_PROFILE_TRADITIONAL,
+    _BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE))
 _BOTTOM_RAIL_PROFILE_SUFFIX = ' Cutter.blend'
 _BOTTOM_RAIL_PROFILE_POLY_CACHE = {}   # profile_id -> list[(x, y)] meters
 
@@ -2136,6 +2145,30 @@ def _bottom_rail_traditional_poly(chord, segments=16):
         x = (mt ** 3) * p0[0] + 3 * (mt ** 2) * t * p1[0] + 3 * mt * (t ** 2) * p2[0] + (t ** 3) * p3[0]
         y = (mt ** 3) * p0[1] + 3 * (mt ** 2) * t * p1[1] + 3 * mt * (t ** 2) * p2[1] + (t ** 3) * p3[1]
         left.append((x, min(y, rise)))
+    right = [(chord - x, y) for (x, y) in reversed(left)]
+    below = -inch(0.25)
+    return left + right + [(chord, below), (0.0, below)]
+
+
+def _bottom_rail_traditional_base_poly(chord, rail_width, segments=16):
+    """Closed (x, y) loop for the traditional base valance cut spanning x in
+    [0, chord]: straight up each end, a quarter-circle RADIUS, then flat at
+    RISE. A rail too narrow to keep KEEP above the flat takes a lower flat
+    (shorter leg, then a smaller radius). Returns None when the rail is too
+    narrow or the span can't hold both ends plus a flat."""
+    rise = min(BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_RISE,
+               rail_width - BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_KEEP)
+    if rise <= inch(0.25):
+        return None
+    radius = min(BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_RADIUS, rise)
+    if chord <= 2.0 * radius + inch(1.0):
+        return None
+    leg = rise - radius
+    left = []
+    for i in range(segments + 1):
+        a = (math.pi / 2.0) * i / segments
+        left.append((radius * (1.0 - math.cos(a)),
+                     leg + radius * math.sin(a)))
     right = [(chord - x, y) for (x, y) in reversed(left)]
     below = -inch(0.25)
     return left + right + [(chord, below), (0.0, below)]
@@ -8058,12 +8091,17 @@ class FaceFrameCabinet(GeoNodeCage):
             return False
         # Inset the cut from each rail end by a flat margin: it spans
         # [margin, length - margin], leaving uncut rail at each end.
-        margin = BOTTOM_RAIL_PROFILE_END_MARGIN
+        margin = (BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE_MARGIN
+                  if profile_id == _BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE
+                  else BOTTOM_RAIL_PROFILE_END_MARGIN)
         inner_len = length - 2.0 * margin
         if profile_id == _BOTTOM_RAIL_PROFILE_ARCH:
             rpoly = _bottom_rail_arch_poly(inner_len)
         elif profile_id == _BOTTOM_RAIL_PROFILE_TRADITIONAL:
             rpoly = _bottom_rail_traditional_poly(inner_len)
+        elif profile_id == _BOTTOM_RAIL_PROFILE_TRADITIONAL_BASE:
+            rpoly = _bottom_rail_traditional_base_poly(
+                inner_len, part.get_input('Width'))
         else:
             rpoly = _bottom_rail_profile_stretched(poly, inner_len)
         if not rpoly:
@@ -8137,6 +8175,14 @@ class FaceFrameCabinet(GeoNodeCage):
         poly_cache = {}
         live_keys = set()
         for rail in self._bottom_rail_parts():
+            if rail.parent is not self.obj:
+                # An applied panel's rail is not this cabinet's front, and
+                # its bay index would share a front rail's cutter.
+                mod = rail.modifiers.get(BOTTOM_RAIL_PROFILE_CUT_MOD_NAME)
+                if (mod is not None and (mod.object is None
+                                         or mod.object.parent is self.obj)):
+                    rail.modifiers.remove(mod)
+                continue
             seg_key = rail.get('hb_segment_start_bay')
             if seg_key is None:
                 seg_key = rail.name
@@ -11249,6 +11295,10 @@ class FaceFrameCabinet(GeoNodeCage):
 
     def _build_finished_back(self, layout, segment, existing):
         """One FINISHED back panel, on this segment's own back plane."""
+        # A back made editable is the user's own mesh, with no cutpart
+        # left to size.
+        if existing is not None and existing.get('IS_MANUAL_PART'):
+            return
         cab = self.obj.face_frame_cabinet
         # 3/4 stock unless the cabinet's finished back thickness is
         # unlocked.

@@ -1441,7 +1441,8 @@ class HOME_BUILDER_MT_face_frame_bottom_rail_profile(bpy.types.Menu):
                 if ov and ov != 'CABINET':
                     current = ov
         items = [('NONE', 'None'), ('ARCH', 'Arched'),
-                 ('TRADITIONAL', 'Traditional')]
+                 ('TRADITIONAL', 'Traditional'),
+                 ('TRADITIONAL_BASE', 'Traditional (Base)')]
         d = types_face_frame.bottom_rail_profile_dir()
         if os.path.isdir(d):
             for fn in sorted(os.listdir(d)):

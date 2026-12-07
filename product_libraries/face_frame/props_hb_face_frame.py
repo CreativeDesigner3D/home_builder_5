@@ -7877,6 +7877,9 @@ def _bottom_rail_profile_items(self, context):
     items.append(('TRADITIONAL', 'Traditional',
                   'Straight ramps into a rounded shoulder and a flat raised '
                   'centre', 100))
+    items.append(('TRADITIONAL_BASE', 'Traditional (Base)',
+                  'Square legs at the floor, a 2" radius and a flat 4" up. '
+                  'For a 5-1/4" bottom rail that runs to the floor', 101))
     _BOTTOM_RAIL_PROFILE_ITEMS_CACHE[:] = items
     return _BOTTOM_RAIL_PROFILE_ITEMS_CACHE
 
