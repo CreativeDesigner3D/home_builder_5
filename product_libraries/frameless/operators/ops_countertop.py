@@ -62,8 +62,143 @@ def get_cabinet_x_range(cab_obj):
                abs(cab_obj.rotation_euler.z + math.pi) < 0.1)
     if is_back:
         return (cab_obj.location.x - dim_x, cab_obj.location.x)
+    elif _is_turned_corner(cab_obj):
+        return (cab_obj.location.x - cage.get_input('Dim Y'), cab_obj.location.x)
     else:
         return (cab_obj.location.x, cab_obj.location.x + dim_x)
+
+
+def _is_turned_corner(cab_obj):
+    """A corner cabinet placed at the right end of its wall, which turns
+    it -90 degrees: its depth runs along the wall and its width out."""
+    return bool(cab_obj.get('IS_CORNER_CABINET')
+                and abs(cab_obj.rotation_euler.z + math.pi / 2.0) < 0.1)
+
+
+def _wing_lengths(corner):
+    """(along, out, along_depth, out_depth) of a corner cabinet on its
+    wall: how far it runs along the wall and out from it (down the wall
+    round the corner), and the depth of each of those wings."""
+    cage = hb_types.GeoNodeCage(corner)
+    dim_x, dim_y = cage.get_input('Dim X'), cage.get_input('Dim Y')
+    left = float(corner.get('Left Depth', dim_y))
+    right = float(corner.get('Right Depth', dim_y))
+    if _is_turned_corner(corner):
+        return dim_y, dim_x, left, right
+    return dim_x, dim_y, right, left
+
+
+def _diagonal_front(corner, overhang):
+    """A diagonal corner's top edge as (slope, intercept) measured from
+    the corner: how far out the edge is for a distance along the wall is
+    ``slope * along + intercept``. None for any other corner."""
+    if corner.get('CORNER_TYPE') != 'DIAGONAL':
+        return None
+    along, out, along_depth, out_depth = _wing_lengths(corner)
+    run, drop = along - out_depth, out - along_depth
+    if run < 1e-4 or drop < 1e-4:
+        return None
+    slope = -drop / run
+    return slope, (out - slope * out_depth
+                   + overhang * math.hypot(run, drop) / run)
+
+
+def _corner_join(corner, overhang):
+    """How far down the wall round the corner a corner cabinet's top runs
+    to meet the top on that wall: the length of the cabinet's wing, plus
+    on a diagonal the bit more it takes for the angled edge to come out
+    on the other top's front edge."""
+    _along, out, _along_depth, out_depth = _wing_lengths(corner)
+    edge = _diagonal_front(corner, overhang)
+    if edge is None:
+        return out
+    return max(out, edge[0] * (out_depth + overhang) + edge[1])
+
+
+def _corner_round(wall, side):
+    """The base corner cabinet on the wall connected at ``side`` that
+    stands in the corner shared with ``wall``."""
+    other = wall.get_connected_wall(side)
+    if other is None:
+        return None
+    tol = units.inch(1.0)
+    for child in other.obj.children:
+        if not (child.get('IS_FRAMELESS_CABINET_CAGE')
+                and child.get('CABINET_TYPE') == 'BASE'
+                and child.get('IS_CORNER_CABINET')):
+            continue
+        if side == 'right':
+            if not _is_turned_corner(child) and child.location.x < tol:
+                return child
+        elif (_is_turned_corner(child)
+                and child.location.x > other.get_input('Length') - tol):
+            return child
+    return None
+
+
+def _base_cabinets_on(wall_obj):
+    return [c for c in wall_obj.children
+            if c.get('IS_FRAMELESS_CABINET_CAGE')
+            and c.get('CABINET_TYPE') == 'BASE']
+
+
+def _meets_neighbor(wall, side, corner):
+    """Does a base cabinet on the wall connected at ``side`` start where
+    ``corner``'s wing down that wall ends?"""
+    other = wall.get_connected_wall(side)
+    if other is None:
+        return False
+    out = _wing_lengths(corner)[1]
+    length = other.get_input('Length')
+    for child in _base_cabinets_on(other.obj):
+        if child.get('IS_CORNER_CABINET'):
+            continue
+        x0, x1 = get_cabinet_x_range(child)
+        gap = length - x1 if side == 'left' else x0
+        if gap <= out + 0.01:
+            return True
+    return False
+
+
+def _corner_front(wall, corner, side, connected, end, far, front_y, overhang):
+    """The front edge of a top at the end its corner cabinet stands at,
+    from the wall end inward. ``end`` is that end of the top, ``far`` the
+    other, ``front_y`` the run's front edge."""
+    sign = 1.0 if side == 'left' else -1.0
+    _along, out, _along_depth, out_depth = _wing_lengths(corner)
+    if connected and _meets_neighbor(wall, side, corner):
+        # Square up to the top on the other wall.
+        deep = _corner_join(corner, front_overhang(
+            hb_project.get_main_scene().hb_frameless,
+            _base_cabinets_on(wall.obj)))
+    else:
+        deep = out + overhang
+    step = out_depth + overhang
+    front = -front_y
+    # (distance from the wall end, distance out)
+    edge = _diagonal_front(corner, overhang)
+    if edge is None:
+        pts = [(0.0, deep), (step, deep), (step, front)]
+    else:
+        slope, start = edge
+        reach = abs(far - end)
+        pts = [(0.0, deep)]
+        out_at_step = slope * step + start
+        if out_at_step < deep - 1e-5:
+            pts += [(step, deep), (step, out_at_step)]
+        else:
+            pts.append(((deep - start) / slope, deep))
+        at_front = (front - start) / slope
+        if at_front < reach - 1e-5:
+            pts.append((at_front, front))
+        else:
+            pts.append((reach, slope * reach + start))
+    # The end itself may stand off the corner (side overhang).
+    x_at = corner.location.x if _is_turned_corner(corner) else (
+        get_cabinet_x_range(corner)[0 if side == 'left' else 1])
+    out_pts = [(x_at + sign * d, -o) for d, o in pts]
+    out_pts[0] = (end, out_pts[0][1])
+    return out_pts
 
 
 def split_cabinets_at_ranges(wall_obj, cabinets):
@@ -400,11 +535,8 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
         end_x = x_ranges[-1][1]
     else:
         cabinets.sort(key=lambda c: c.location.x)
-        first_cab = cabinets[0]
-        last_cab = cabinets[-1]
-        last_cage = hb_types.GeoNodeCage(last_cab)
-        start_x = first_cab.location.x
-        end_x = last_cab.location.x + last_cage.get_input('Dim X')
+        start_x = get_cabinet_x_range(cabinets[0])[0]
+        end_x = get_cabinet_x_range(cabinets[-1])[1]
 
     # Standard (non-corner) cabinet depths
     std_depths = [get_cabinet_depth(c) for c in cabinets if not c.get('IS_CORNER_CABINET')]
@@ -482,6 +614,23 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
             ex = wall_length + scribe
             wall_right = True
 
+    # An end meeting a diagonal corner's top round the corner stops where
+    # that one does.
+    if not is_back_side:
+        wall_node = hb_types.GeoNodeWall(wall_obj)
+        if has_left_conn and left_corner is None:
+            corner = _corner_round(wall_node, 'left')
+            if corner is not None and sx <= _wing_lengths(corner)[1] + 0.01:
+                sx = max(sx, _corner_join(corner, front_overhang(
+                    props, _base_cabinets_on(corner.parent))))
+        if has_right_conn and right_corner is None:
+            corner = _corner_round(wall_node, 'right')
+            wall_length = wall_node.get_input('Length')
+            if (corner is not None
+                    and ex >= wall_length - _wing_lengths(corner)[1] - 0.01):
+                ex = min(ex, wall_length - _corner_join(corner, front_overhang(
+                    props, _base_cabinets_on(corner.parent))))
+
     # Check if we need an L-shape for corner cabinets
     has_l_shape = False
     if (left_corner or right_corner) and not is_back_side:
@@ -508,137 +657,37 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
             (0, 3, 7, 4),
         ]
     else:
-        # L-shaped countertop for corner cabinets
-        # Uses Left Depth / Right Depth to determine the L-shape transition
-        #
-        # Corner cabinet L-shape footprint (top view):
-        #   Wing along wall:  x=0 to Dim_X, depth = Right_Depth
-        #   Wing into corner: x=0 to Left_Depth, depth = Dim_Y
-        #
-        # The step happens at Left_Depth (for left corner) or
-        # at Dim_X - Right_Depth from end (for right corner)
-
+        # A corner cabinet's end comes out along its wing, square to the
+        # run or, on a diagonal, along its angled front. A cabinet alone
+        # in its run is one end only.
+        if left_corner is not None and left_corner is right_corner:
+            if _is_turned_corner(left_corner):
+                left_corner = None
+            else:
+                right_corner = None
+        wall_node = hb_types.GeoNodeWall(wall_obj)
+        left_pts = [(sx, std_front_y)]
+        right_pts = [(ex, std_front_y)]
         if left_corner:
-            corner_cage = hb_types.GeoNodeCage(left_corner)
-            corner_dim_y = corner_cage.get_input('Dim Y')
-            corner_left_depth = left_corner.get('Left Depth', corner_dim_y)
-
-            # Transition at Left Depth + overhang — step face is exposed
-            corner_transition_x = start_x + corner_left_depth + overhang_front
-
-            # Deep section depth: use Dim Y for corner cabinet's perpendicular wing
-            # Also check if the adjacent wall has base cabinets that the deep section
-            # should reach — extend to meet the nearest cabinet's back edge
-            corner_depth = corner_dim_y
-            if has_left_conn:
-                adj_wall_node = hb_types.GeoNodeWall(wall_obj)
-                adj_wall = adj_wall_node.get_connected_wall('left')
-                if adj_wall:
-                    # Find the nearest base cabinet on the adjacent wall to the corner
-                    adj_length = adj_wall.get_input('Length')
-                    for child in adj_wall.obj.children:
-                        if (child.get('IS_FRAMELESS_CABINET_CAGE')
-                                and child.get('CABINET_TYPE') == 'BASE'
-                                and not child.get('IS_CORNER_CABINET')):
-                            cage_child = hb_types.GeoNodeCage(child)
-                            cab_end = child.location.x + cage_child.get_input('Dim X')
-                            # Distance from corner along adjacent wall
-                            dist_from_corner = adj_length - cab_end
-                            if dist_from_corner <= corner_depth + 0.01:
-                                # Cabinet is within reach of corner wing — extend to meet it
-                                corner_depth = max(corner_depth, adj_length - child.location.x)
-
-            corner_front_y = -(corner_depth + overhang_front)
-
-            # L-shape: deeper on left (corner wing), standard on right
-            #
-            #  Back edge (y = std_back_y)
-            #  +-------+-------------------------+
-            #  |       |   standard depth         |  <- std_front_y
-            #  |       +-------------------------+
-            #  |  corner depth (Dim Y)            |
-            #  +----------------------------------+  <- corner_front_y
-            #  sx   transition(Left Depth)        ex
-
-            verts = [
-                # Bottom face (z_bot)
-                (sx,                   std_back_y,    z_bot),  # 0  back-left
-                (sx,                   corner_front_y, z_bot), # 1  front-left (deep)
-                (corner_transition_x,  corner_front_y, z_bot), # 2  front corner step
-                (corner_transition_x,  std_front_y,    z_bot), # 3  front step-in
-                (ex,                   std_front_y,    z_bot), # 4  front-right
-                (ex,                   std_back_y,     z_bot), # 5  back-right
-                # Top face (z_top) - same XY, different Z
-                (sx,                   std_back_y,    z_top),  # 6
-                (sx,                   corner_front_y, z_top), # 7
-                (corner_transition_x,  corner_front_y, z_top), # 8
-                (corner_transition_x,  std_front_y,    z_top), # 9
-                (ex,                   std_front_y,    z_top), # 10
-                (ex,                   std_back_y,     z_top), # 11
-            ]
-            faces = [
-                (0, 1, 2, 3, 4, 5),     # bottom
-                (6, 11, 10, 9, 8, 7),   # top
-                (0, 6, 7, 1),           # left side
-                (1, 7, 8, 2),           # front-left (deep)
-                (2, 8, 9, 3),           # step face
-                (3, 9, 10, 4),          # front-right (std)
-                (4, 10, 11, 5),         # right side
-                (5, 11, 6, 0),          # back
-            ]
-
-        elif right_corner:
-            corner_cage = hb_types.GeoNodeCage(right_corner)
-            corner_dim_y = corner_cage.get_input('Dim Y')
-            corner_right_depth = right_corner.get('Right Depth', corner_dim_y)
-
-            # Transition at end - Right Depth - overhang — step face is exposed
-            corner_transition_x = end_x - corner_right_depth - overhang_front
-
-            # Deep section depth: check adjacent wall for cabinets to reach
-            corner_depth = corner_dim_y
-            if has_right_conn:
-                adj_wall_node = hb_types.GeoNodeWall(wall_obj)
-                adj_wall = adj_wall_node.get_connected_wall('right')
-                if adj_wall:
-                    for child in adj_wall.obj.children:
-                        if (child.get('IS_FRAMELESS_CABINET_CAGE')
-                                and child.get('CABINET_TYPE') == 'BASE'
-                                and not child.get('IS_CORNER_CABINET')):
-                            cage_child = hb_types.GeoNodeCage(child)
-                            cab_end = child.location.x + cage_child.get_input('Dim X')
-                            if cab_end <= corner_depth + 0.01:
-                                corner_depth = max(corner_depth, cab_end)
-
-            corner_front_y = -(corner_depth + overhang_front)
-
-            # L-shape: standard on left, deeper on right (corner wing)
-            verts = [
-                # Bottom face (z_bot)
-                (sx,                   std_back_y,     z_bot), # 0  back-left
-                (sx,                   std_front_y,    z_bot), # 1  front-left (std)
-                (corner_transition_x,  std_front_y,    z_bot), # 2  front step-out
-                (corner_transition_x,  corner_front_y, z_bot), # 3  front corner step
-                (ex,                   corner_front_y, z_bot), # 4  front-right (deep)
-                (ex,                   std_back_y,     z_bot), # 5  back-right
-                # Top face (z_top)
-                (sx,                   std_back_y,     z_top), # 6
-                (sx,                   std_front_y,    z_top), # 7
-                (corner_transition_x,  std_front_y,    z_top), # 8
-                (corner_transition_x,  corner_front_y, z_top), # 9
-                (ex,                   corner_front_y, z_top), # 10
-                (ex,                   std_back_y,     z_top), # 11
-            ]
-            faces = [
-                (0, 1, 2, 3, 4, 5),     # bottom
-                (6, 11, 10, 9, 8, 7),   # top
-                (0, 6, 7, 1),           # left side
-                (1, 7, 8, 2),           # front-left (std)
-                (2, 8, 9, 3),           # step face
-                (3, 9, 10, 4),          # front-right (deep)
-                (4, 10, 11, 5),         # right side
-                (5, 11, 6, 0),          # back
-            ]
+            left_pts = _corner_front(wall_node, left_corner, 'left',
+                                     has_left_conn, sx, ex, std_front_y,
+                                     overhang_front)
+        if right_corner:
+            right_pts = _corner_front(wall_node, right_corner, 'right',
+                                      has_right_conn, ex, sx, std_front_y,
+                                      overhang_front)
+        # An angled edge that runs out at the far end is that end's front.
+        if left_corner and not right_corner and left_pts[-1][0] > ex - 1e-5:
+            right_pts = []
+        elif right_corner and not left_corner and right_pts[-1][0] < sx + 1e-5:
+            left_pts = []
+        outline = ([(sx, std_back_y)] + left_pts + right_pts[::-1]
+                   + [(ex, std_back_y)])
+        n = len(outline)
+        verts = ([(x, y, z_bot) for x, y in outline]
+                 + [(x, y, z_top) for x, y in outline])
+        faces = [tuple(range(n)), tuple([n] + list(range(2 * n - 1, n, -1)))]
+        faces += [(k, n + k, n + (k + 1) % n, (k + 1) % n) for k in range(n)]
 
     mesh = bpy.data.meshes.new('Countertop')
     mesh.from_pydata(verts, [], faces)
