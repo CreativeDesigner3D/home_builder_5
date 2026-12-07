@@ -1194,9 +1194,13 @@ def _back_face_segment(cab_obj):
 
     Returns (p0, p1, outward_normal) as XY-plane mathutils Vectors, or
     None for wall-parented cabinets and non-carcass roots. The back-to-
-    back case only arises between free-standing island runs.
+    back case only arises between free-standing island runs, which may
+    be gathered in a cabinet group.
     """
-    if cab_obj.parent is not None:
+    parent = cab_obj.parent
+    while parent is not None and parent.get('IS_CAGE_GROUP'):
+        parent = parent.parent
+    if parent is not None:
         return None
     if not _is_face_frame_carcass(cab_obj):
         return None
@@ -1244,14 +1248,17 @@ def _backs_coincident(seg_a, seg_b):
 def _find_back_abutting_cabinets(cab_obj):
     """Free-standing face-frame carcass cabinets whose back face is flush
     against cab_obj's back face. Empty for wall-parented cabinets: the
-    back-to-back case only happens off-wall.
+    back-to-back case only happens off-wall. Grouped cabinets are left
+    out too; their back exposure is settled by having a parent.
     """
+    if cab_obj.parent is not None:
+        return []
     seg = _back_face_segment(cab_obj)
     if seg is None:
         return []
     hits = []
     for obj in _scene_carcasses():
-        if obj is cab_obj:
+        if obj is cab_obj or obj.parent is not None:
             continue
         other = _back_face_segment(obj)
         if other is None:
