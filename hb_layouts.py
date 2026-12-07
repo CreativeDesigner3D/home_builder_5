@@ -1041,16 +1041,26 @@ def panel_faint_collection(scene):
     return coll
 
 
+def _is_framed_panel_face(obj):
+    return bool(obj.get('IS_APPLIANCE_PANEL_FRONT')
+                and 'HB_DOOR_FRAME' in obj and not obj.get('HB_STATIC_SLAB'))
+
+
 def appliance_panel_outline(front):
     """The outline slab for a 5-piece appliance panel face (built or
     refreshed from where the face is now), or None when the face is not
-    one -- a slab face has no frame to show as hidden lines. Kept out of
-    every scene: only the elevation collections link it."""
-    if (front is None or not front.get('IS_APPLIANCE_PANEL_FRONT')
-            or 'HB_DOOR_FRAME' not in front or front.get('HB_STATIC_SLAB')
-            or front.parent is None):
+    one -- a slab face has no frame to show as hidden lines. An integral
+    rail is drawn like the faces it sits between, so it gets one too
+    where its appliance has such a face. Kept out of every scene: only
+    the elevation collections link it."""
+    if front is None or front.parent is None:
         return None
     app = front.parent
+    if front.get('IS_APPLIANCE_PANEL_RAIL'):
+        if not any(_is_framed_panel_face(c) for c in app.children):
+            return None
+    elif not _is_framed_panel_face(front):
+        return None
     inv = app.matrix_world.inverted()
     pts = [inv @ (front.matrix_world @ Vector(c)) for c in front.bound_box]
     x0, x1 = min(p.x for p in pts), max(p.x for p in pts)
