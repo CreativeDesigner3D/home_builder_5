@@ -173,8 +173,45 @@ def _leg(root):
             ('distance', 'nailer_width', "Nailer Height", {'when': _nailers}),
             ('distance', 'nailer_thickness', "Nailer Thickness", {'when': _nailers}),
         )}),
+        ('group', 'ff_leg_bands', "Finish-X Bands", {'fields': (
+            ('distance', 'flush_x_panel_width', "Left Band Width"),
+            ('distance', 'flush_x_panel_width_right', "Right Band Width"),
+        )}),
     )
     return "Leg", 'cab_parts', size, root.leg_product, options
+
+
+def _leg_end_fields():
+    """The leg's Left / Right finished ends, as its dialog offers them."""
+    from . import types_face_frame
+    fields = []
+    for side in ('left', 'right'):
+        name = side.title()
+        cond = f'{side}_finished_end_condition'
+        extend = f'{side}_side_finished_extend_back'
+
+        def extends(cab, cond=cond):
+            return getattr(cab, cond) not in ('UNFINISHED', 'FLUSH_X')
+
+        def returns(cab, cond=cond, extend=extend):
+            return (getattr(cab, cond) in types_face_frame.RETURN_SIDE_CONDITIONS
+                    and getattr(cab, extend) > 0.0)
+
+        def returned(cab, returns=returns, side=side):
+            return (returns(cab)
+                    and getattr(cab, f'{side}_side_return_width') > 0.0)
+        fields += [
+            ('enum', cond, name + " End"),
+            ('distance', extend, name + " Extend Back", {'when': extends}),
+            ('distance', f'{side}_side_return_width', name + " Return Width",
+             {'when': returns}),
+            ('enum', f'{side}_side_return_panel_type', name + " Return",
+             {'when': returned}),
+            ('enum', f'{side}_side_return_stile_type', name + " Return Stile",
+             {'when': returned}),
+        ]
+    return (('group', 'ff_leg_ends', "Finished Ends",
+             {'fields': tuple(fields)}),)
 
 
 def _leg_gothic_fields():
@@ -345,6 +382,12 @@ def _column_beam(root):
             ('bool', 'include_false_ceiling', "False Ceiling"),
             ('distance', 'false_ceiling_recess', "Recess Depth", {'when': _false_ceiling}),
             ('distance', 'false_ceiling_thickness', "Thickness", {'when': _false_ceiling}),
+        )}),
+        ('group', 'ff_cb_order', "Order Options", {'fields': (
+            ('number', 'butt_seam_sides', "Butt Seam Sides"),
+            ('number', 'random_staggered_sides', "Staggered Seam Sides"),
+            ('bool', 'angled_end_start', "Angled Start"),
+            ('bool', 'angled_end_end', "Angled End"),
         )}),
     )
     label = "Column" if column else "Beam"
@@ -720,6 +763,7 @@ def blocks(context, item):
     ), owner))
     if tag == LEG_TAG:
         out.extend(options_panel.field_blocks(context, _leg_gothic_fields(), cab))
+        out.extend(options_panel.field_blocks(context, _leg_end_fields(), cab))
     out.append(('gap', None))
     out.extend(generic_page.command_blocks(context, generic_page.menu_id(root)))
     return out

@@ -111,6 +111,17 @@ def _after_appliance(obj, context):
             panels.rebuild(obj)
 
 
+def _set_appliance_label(obj, value):
+    """The label drawn on the appliance; blank keeps the one it has."""
+    text = str(value).strip()
+    if not text:
+        return
+    obj['APPLIANCE_LABEL'] = text
+    for child in obj.children:
+        if child.get('IS_APPLIANCE_TEXT') and child.type == 'FONT':
+            child.data.body = text
+
+
 def _appliance_label(obj):
     label = obj.get('APPLIANCE_LABEL') or obj.get('APPLIANCE_TYPE') or "Appliance"
     return str(label).replace('_', ' ').title()
@@ -454,6 +465,10 @@ ROOM_TRIM_FIELDS = (
 def _register_schemas():
     from . import prop_proxy as P
     P.register(APPLIANCE_SCHEMA, {
+        'label': P.computed(
+            lambda o: str(o.get('APPLIANCE_LABEL')
+                          or o.get('APPLIANCE_TYPE') or ""),
+            _set_appliance_label, type='STRING', solve=False),
         'width': _appliance_size('Dim X'),
         'depth': _appliance_size('Dim Y'),
         'height': _appliance_size('Dim Z'),
@@ -551,6 +566,7 @@ WALL_FIELDS = (
 )
 
 APPLIANCE_FIELDS = (
+    ('text', 'label', "Label", {'when': lambda o: bool(o.label)}),
     ('distance', 'width', "Width"),
     ('distance', 'height', "Height"),
     ('distance', 'depth', "Depth"),

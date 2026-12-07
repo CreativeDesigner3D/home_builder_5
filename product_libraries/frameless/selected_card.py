@@ -1456,6 +1456,8 @@ def front_blocks(context, front):
     owner = prop_proxy.owner(front, FRONT_SCHEMA)
     out.extend(options_panel.field_blocks(context, FRONT_FIELDS, owner))
     out.extend(_pull_blocks(context, front))
+    from . import page_dialogs
+    out.extend(page_dialogs.front_blocks(context, front))
     out.extend(options_panel.field_blocks(context, FRONT_FRAME_FIELDS, owner))
     return out
 
@@ -1808,6 +1810,9 @@ def _cabinet_page(context, out, root):
     from ...operators import options_panel, prop_proxy
     out.extend(options_panel.field_blocks(
         context, _cabinet_fields(root), prop_proxy.owner(root, CABINET_SCHEMA)))
+    if not _several('cabinet'):
+        from . import page_dialogs
+        out.extend(page_dialogs.cabinet_blocks(context, root))
     _footer(out, 'hb_frameless.cabinet_prompts')
 
 
@@ -2208,6 +2213,12 @@ def _part_page(context, out, part_obj):
         if shown:
             out.extend(shown)
             out.append(('gap', None))
+    from . import page_dialogs
+    if any(part_obj.get('IS_APPLIED_END_' + s)
+           for s in ('LEFT', 'RIGHT', 'BACK')):
+        out.extend(page_dialogs.panel_blocks(context, part_obj))
+    else:
+        out.extend(page_dialogs.side_blocks(context, part_obj, side))
     front = bool(part_obj.get('IS_CABINET_FRONT'))
     if front:
         out.extend(_front_opening_blocks(context, part_obj))
@@ -2215,7 +2226,8 @@ def _part_page(context, out, part_obj):
         out.extend(accessory_blocks(context, part_obj))
     out.extend(material_blocks(context, part_obj))
     out.extend(edge_blocks(context, part_obj))
-    _quick(out, _menu_actions(context, part_obj, skip=_ON_PAGE),
+    _quick(out, _menu_actions(context, part_obj,
+                              skip=_ON_PAGE + page_dialogs.ON_PAGE),
            owner=part_obj)
     _footer(out, None)
 
@@ -2239,6 +2251,8 @@ def _product_page(context, out, root):
             context, MISC_BAND_FIELDS, prop_proxy.owner(root, schema)))
         out.extend(material_blocks(context, root))
     out.extend(product_option_blocks(context, root))
+    from . import page_dialogs
+    out.extend(page_dialogs.shelf_blocks(context, root))
     # One part of the product picked (a filler's face, a toe skin, a
     # ceiling closure board): its edges can be set one by one.
     part_obj = context.active_object
@@ -2246,7 +2260,8 @@ def _product_page(context, out, root):
         out.extend(material_blocks(context, part_obj))
         out.extend(edge_blocks(context, part_obj))
     _quick(out, _menu_actions(context, root,
-                              skip=('hb_frameless.product_prompts',)))
+                              skip=('hb_frameless.product_prompts',)
+                              + page_dialogs.ON_PAGE))
     _footer(out, None)
 
 

@@ -1405,6 +1405,11 @@ def _part_blocks(context, part_obj):
         out.extend(page)
         return out
     from ...operators import options_panel, quick_actions
+    extra = part_pages.extra_blocks(context, part_obj)
+    if extra:
+        if out:
+            out.append(('gap', None))
+        out.extend(extra)
     page = options_panel.field_blocks(context, quick_actions.fields(
         quick_actions.from_menu(context, generic_page.menu_id(part_obj),
                                 limit=8), fold=QUICK_FOLD), part_obj)
@@ -1573,6 +1578,10 @@ def blocks(context, item):
     if kind == 'cabinet':
         out.extend(cabinet_options.cabinet_blocks(
             context, root, cab, _cabinet_fields(root, cab)))
+        if not several:
+            from . import part_dialogs
+            out.extend(part_dialogs.blocks(
+                context, root, part_dialogs.BOTTOM_BAYS, part_dialogs.CHASE))
         out.extend(options_panel.field_blocks(
             context, _cabinet_quick(root, cab), cab))
         _footer(out, 'hb_face_frame.cabinet_prompts')

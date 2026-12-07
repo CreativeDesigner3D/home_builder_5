@@ -663,6 +663,20 @@ def drawer_blocks(context, part_obj):
             out.append(_option_pick(
                 'SLIDES', "Slides", options,
                 ops_cabinet.drawer_slides_label, openings))
+        from . import part_dialogs
+        out.extend(part_dialogs.drawer_box_blocks(context, openings))
+        if len(openings) == 1:
+            from ...operators import options_panel
+            out.extend(options_panel.field_blocks(context, (
+                ('enum', 'rollout_above_drawer_box_height',
+                 "Box Under Rollouts",
+                 {'when': lambda op: len(op.rollouts_above) > 0}),
+                ('bool', 'sink_duo', "U-Shaped Box"),
+                ('distance', 'sink_duo_notch_width', "Notch Width",
+                 {'when': lambda op: op.sink_duo}),
+                ('distance', 'sink_duo_notch_depth', "Notch Depth",
+                 {'when': lambda op: op.sink_duo}),
+            ), openings[0].face_frame_opening))
     if len(boxes) == 1:
         out.append(('gap', None))
         out.append(('actions', (

@@ -55,6 +55,8 @@ _OWN = (
     'l_top_opening_height', 'l_shelf_qty', 'l_back_width',
     'l_flip_partition', 'l_use_radius', 'l_corner_radius', 'l_radius_top',
     'l_radius_shelves', 'l_radius_bottom', 'l_add_cleat',
+    'l_rod_set_from_front', 'l_rod_from_front', 'l_rod_from_rear',
+    'l_remove_hangers',
 )
 
 
@@ -396,6 +398,16 @@ def _corner_fields(root):
          {'when': interior('ROD', 'DOUBLE')}),
         ('distance', 'l_top_opening_height', "Top Opening Height",
          {'when': interior('DOUBLE')}),
+        ('bool', 'l_rod_set_from_front', "Rod From Front",
+         {'when': interior('ROD', 'DOUBLE')}),
+        ('distance', 'l_rod_from_front', "Rod Location",
+         {'when': lambda _ow: (sp.l_interior in ('ROD', 'DOUBLE')
+                               and sp.l_rod_set_from_front)}),
+        ('distance', 'l_rod_from_rear', "Rod Location",
+         {'when': lambda _ow: (sp.l_interior in ('ROD', 'DOUBLE')
+                               and not sp.l_rod_set_from_front)}),
+        ('bool', 'l_remove_hangers', "Remove Hangers",
+         {'when': interior('ROD', 'DOUBLE')}),
         ('notes', warning, ""),
         ('distance', 'l_back_width', "Back Width"),
         ('bool', 'l_flip_partition', "Flip Partition"),

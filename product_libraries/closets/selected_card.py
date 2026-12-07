@@ -113,13 +113,22 @@ def blocks(context, item):
         from . import part_page
         shown = part_page.blocks(context, part, root, bay_obj, opening_obj)
         out.extend(shown)
-        _actions(context, out, part, skip=part_page.ON_PAGE)
+        from . import part_dialogs
+        out.extend(part_dialogs.blocks(context, part))
+        _actions(context, out, part,
+                 skip=part_page.ON_PAGE + part_dialogs.ON_PAGE)
         return out
     if kind == 'starter':
         # Starters mode: the closet's own page, its size on top and its
         # parts in folds, with nothing of a bay or opening under it.
         out.extend(options_panel.field_blocks(
             context, starter_card.page_fields(root), starter_card.owner(root)))
+        # A corner's opening is picked inside its starter: what it holds.
+        from . import part_dialogs
+        from ...operators import dialog_fields
+        if context.active_object is not None:
+            out.extend(dialog_fields.blocks(
+                context, part_dialogs.CORNER, context.active_object))
         _actions(context, out, root)
         return out
     if kind == 'bay':

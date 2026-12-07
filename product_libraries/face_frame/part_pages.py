@@ -14,6 +14,7 @@ import bpy
 from . import types_face_frame
 from . import types_face_frame_corner
 from . import gothic_stile
+from . import part_dialogs
 
 
 # ---- What a part is ---------------------------------------------------------
@@ -520,6 +521,7 @@ def _end_stile_page(context, part_obj, root, side):
         ('bool', f'extend_{side}_stile_to_floor', "Stile to Floor",
          {'when': selected_card._has_kick}),
     ) + gothic_fields(side), cab))
+    out.extend(part_dialogs.blocks(context, part_obj, part_dialogs.COLUMN))
     out.append(('gap', None))
     out.extend(_rows([_act("Cabinet Column", 'hb_face_frame.set_cabinet_column')]))
     return out
@@ -579,24 +581,22 @@ def _front_page(context, part_obj, root):
         out.extend(bay_config.opening_field_blocks(context, opening))
         out.extend(options_panel.field_blocks(
             context, selected_card.front_fields(), op))
+    # The front's dialogs, as folds: each shows where its dialog applies.
+    out.extend(part_dialogs.blocks(
+        context, part_obj, part_dialogs.PULL, part_dialogs.HARDWARE_TYPE,
+        part_dialogs.HARDWARE, part_dialogs.FRAME, part_dialogs.GLASS,
+        part_dialogs.SHAPE))
+    # Set Pull has the pictures, and sets every front in the room.
     actions = [_act("Set Pull", 'hb_face_frame.set_front_pull')]
-    actions.append(_act("Hardware Type",
-                        'hb_face_frame.set_front_hardware_type'))
-    styled = ops.has_door_style_modifier(part_obj)
-    if styled:
-        actions.append(_act("Door Frame", 'hb_face_frame.set_door_frame'))
-    if role == types_face_frame.PART_ROLE_DOOR:
-        actions.append(_act("Hardware", 'hb_face_frame.set_door_hardware'))
-        if styled:
-            from . import props_hb_face_frame
-            glass = props_hb_face_frame.front_glass_door(part_obj)
-            actions.append(_act("Glass Options" if glass else "Make Glass",
+    if (role == types_face_frame.PART_ROLE_DOOR
+            and ops.has_door_style_modifier(part_obj)):
+        from . import props_hb_face_frame
+        if props_hb_face_frame.front_glass_door(part_obj):
+            actions.append(_act("Remove Glass",
+                                'hb_face_frame.remove_glass_door'))
+        else:
+            actions.append(_act("Make Glass",
                                 'hb_face_frame.make_glass_door'))
-            if glass:
-                actions.append(_act("Remove Glass",
-                                    'hb_face_frame.remove_glass_door'))
-    if ops.door_shape_available(part_obj):
-        actions.append(_act("Door Shape", 'hb_face_frame.set_door_shape'))
     out.append(('gap', None))
     out.extend(_rows(actions))
     if role in ('DOOR', 'PULLOUT_FRONT'):
@@ -648,6 +648,8 @@ def page_blocks(context, part_obj):
                 ('distance', 'division_offset', "Division Offset",
                  {'when': lambda ms: ms.division_location == 'OFFSET'}),
             ), stiles[msi]))
+        out.extend(part_dialogs.blocks(context, part_obj,
+                                       part_dialogs.COLUMN))
         out.append(('gap', None))
         out.extend(_rows([
             _act("Stile to Floor", 'hb_face_frame.toggle_stile_to_floor'),
@@ -664,3 +666,18 @@ def page_blocks(context, part_obj):
     if role in _ops()._ROLES_WITH_WIDTH:
         return _width_blocks(context, part_obj)
     return None
+
+
+def extra_blocks(context, part_obj):
+    """The options of a part whose page is its menu's quick actions."""
+    from . import cabinet_column
+    role = role_of(part_obj)
+    if role == cabinet_column.PART_ROLE:
+        return part_dialogs.blocks(context, part_obj, part_dialogs.COLUMN)
+    if role in (types_face_frame.PART_ROLE_BOTTOM,
+                types_face_frame.PART_ROLE_FINISHED_BOTTOM,
+                types_face_frame.PART_ROLE_BAY_SHELF):
+        return (part_dialogs.shelf_blocks(context, part_obj)
+                or part_dialogs.blocks(context, part_obj,
+                                       part_dialogs.BOTTOM))
+    return []

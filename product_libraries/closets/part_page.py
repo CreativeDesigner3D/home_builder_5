@@ -190,7 +190,9 @@ def _opening_part(opening, role):
     if role in _INTERIOR_ROLES:
         return interior
     if role == tc.PART_ROLE_ROD and oc._rods(opening):
-        return oc._rod_fields(opening)
+        # How far down it hangs is the picked rod's own (part_dialogs).
+        return tuple(f for f in oc._rod_fields(opening)
+                     if f[1] != 'rod_top_offset')
     if role == tc.PART_ROLE_CAPTURED_BACK:
         return oc._back_fields(opening)
     return ()
