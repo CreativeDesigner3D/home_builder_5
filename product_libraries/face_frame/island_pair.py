@@ -58,7 +58,7 @@ def _key(side, suffix):
 # derived from the far run and cached on this root so the solver and
 # the part loop can read them without resolving the partner.
 _LINK_SUFFIXES = ('PARTNER', 'SIDE', 'ROLE',
-                  'COVER_T', 'FAR_KICK', 'FAR_SETBACK', 'FAR_FFT')
+                  'COVER_T', 'FAR_KICK', 'FAR_SETBACK', 'FAR_FFT', 'FAR_FACE')
 
 
 def _keys(side):
@@ -221,6 +221,15 @@ def far_end_notch(root, side):
     return (float(root.get(_key(side, 'FAR_KICK'), 0.0)),
             float(root.get(_key(side, 'FAR_SETBACK'), 0.0)),
             float(root.get(_key(side, 'FAR_FFT'), 0.0)))
+
+
+def far_face_frame(root, side):
+    """Thickness of the far run's face frame where a combined end panel
+    dies into it, zero when this end carries no combined panel. Unlike
+    far_end_notch's, it does not depend on that run having a kick."""
+    if root is None or side not in carried_sides(root):
+        return 0.0
+    return float(root.get(_key(side, 'FAR_FACE'), 0.0))
 
 
 # ---------------------------------------------------------------------------
@@ -497,6 +506,8 @@ def sync(root):
             root[_key(side, 'FAR_KICK')] = far_kick
             root[_key(side, 'FAR_SETBACK')] = far_setback
             root[_key(side, 'FAR_FFT')] = far_fft
+            root[_key(side, 'FAR_FACE')] = (
+                other.face_frame_cabinet.face_frame_thickness)
         else:
             if getattr(cab, f'{key}_finished_end_condition') != 'UNFINISHED':
                 setattr(cab, f'{key}_finished_end_condition', 'UNFINISHED')

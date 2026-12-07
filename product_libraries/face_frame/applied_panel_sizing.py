@@ -194,7 +194,8 @@ def _match_5_piece_door(cab, door_style, side, rails=None):
     applied_panel_geometry), so the FACING stile deducts fft and the
     visible corner reads as the full door stile: a 3" door stile =
     3/4" FF edge + 2.25" panel stile. The outer (wall-side) stile has
-    no FF in front of it and keeps the full door stile width.
+    no FF in front of it and keeps the full door stile width, except on
+    a combined island end (see resolve_panel_sizing).
     """
     rail = door_style.rail_width
     cab_top, cab_bottom = rails or (cab.top_rail_width,
@@ -248,6 +249,13 @@ def resolve_panel_sizing(cab_obj, side, panel_condition):
         msw = _mid_stile_width_for_panel(cab_obj, cab, side)
         sizes['left_stile_width'] = msw
         sizes['right_stile_width'] = msw
+    else:
+        # A combined island end dies into the far run's face frame, so
+        # its far stile gives up that thickness like the facing one.
+        far_fft = island_pair.far_face_frame(cab_obj, side)
+        if far_fft > 0.0:
+            outer = f'{side.lower()}_stile_width'
+            sizes[outer] = max(0.0, sizes[outer] - far_fft)
     return sizes
 
 
