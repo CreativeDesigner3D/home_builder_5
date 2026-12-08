@@ -4562,8 +4562,9 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         if not props.unlock_right_stile:
             props.right_stile_width = (self._ff_size_for(right_row, col)
                                        + _blind_stile_tuck(props, 'RIGHT'))
-        # A revolving susan's stiles are fixed by the product, so the
-        # style's stile row must not write over them.
+        # A revolving susan's or stock corner drawer's stiles are fixed
+        # by the product, so the style's stile row must not write over
+        # them.
         apply_revolving_stile_widths(props)
 
         # Bay-level rail widths are intentionally NOT written here. Each
@@ -7729,12 +7730,48 @@ def is_revolving_susan(cab_props):
             in REVOLVING_INTERIOR_OPTIONS)
 
 
+def has_fixed_corner_stiles(cab_props):
+    """True when the corner product, not the style, sets the stiles: a
+    revolving susan, or a corner drawer cabinet built in stock sizes."""
+    from . import corner_drawer_sizes
+    return (is_revolving_susan(cab_props)
+            or corner_drawer_sizes.applies(cab_props.corner_type))
+
+
+def _snap_corner_drawer_leg(cab_props, leg):
+    """Move the edited leg of a corner drawer cabinet ('width' or
+    'depth') to its nearest stock size. True when it moved: the write
+    re-ran the leg's own update, so the caller stops there."""
+    from . import corner_drawer_sizes
+    if not corner_drawer_sizes.applies(cab_props.corner_type):
+        return False
+    targets = corner_drawer_sizes.leg_targets(cab_props, leg)
+    want = targets[0] if leg == 'width' else targets[1]
+    if abs(getattr(cab_props, leg) - want) <= 1e-5:
+        return False
+    setattr(cab_props, leg, want)
+    return True
+
+
+def _match_corner_drawer_leg(cab_props, leg):
+    """Bring the other leg of a corner drawer cabinet to the size the
+    edited one now has: the stock sizes are square."""
+    from . import corner_drawer_sizes
+    if not corner_drawer_sizes.applies(cab_props.corner_type):
+        return
+    width, depth = corner_drawer_sizes.leg_targets(cab_props, leg)
+    other, want = (('depth', depth) if leg == 'width' else ('width', width))
+    if abs(getattr(cab_props, other) - want) > 1e-5:
+        setattr(cab_props, other, want)
+
+
 def apply_revolving_stile_widths(cab_props):
-    """Force both front stiles to 1-1/2" on a revolving susan. Written
+    """Force both front stiles to 1-1/2" on a corner whose product fixes
+    them (has_fixed_corner_stiles). Written
     to the properties rather than applied at build time so the sizes the
     user reads match the parts. An unlocked stile is left alone - that
     flag is the deliberate per-cabinet override everywhere else."""
-    if not is_revolving_susan(cab_props):
+    if not has_fixed_corner_stiles(cab_props):
         return False
     changed = False
     for attr, lock in (('left_stile_width', 'unlock_left_stile'),
@@ -7834,6 +7871,8 @@ def _update_cabinet_width(self, context):
     during a group/bay distribution (_DISTRIBUTING_WIDTHS) never
     shift - those passes place cabinets themselves.
     """
+    if _snap_corner_drawer_leg(self, 'width'):
+        return
     from . import types_face_frame
     root = self.id_data
     old = root.get('HB_ANCHOR_LAST_WIDTH')
@@ -7856,6 +7895,7 @@ def _update_cabinet_width(self, context):
         from . import corner_neighbors
         corner_neighbors.follow_corner_resize(root, old, self.depth)
     _update_cabinet_dim(self, context)
+    _match_corner_drawer_leg(self, 'width')
 
 
 def _update_cabinet_depth(self, context):
@@ -7863,6 +7903,8 @@ def _update_cabinet_depth(self, context):
     other wall, so the cabinet butted against that arm end follows it
     (corner_neighbors). The cage's Dim Y still holds the pre-write depth
     when the callback fires."""
+    if _snap_corner_drawer_leg(self, 'depth'):
+        return
     if getattr(self, 'corner_type', 'NONE') != 'NONE':
         root = self.id_data
         from ... import hb_types
@@ -7883,6 +7925,7 @@ def _update_cabinet_depth(self, context):
     if (root is not None and types_face_frame._RECALC_SUSPEND_DEPTH == 0
             and exposure._is_face_frame_carcass(root)):
         exposure.recalc_with_neighbors(root)
+    _match_corner_drawer_leg(self, 'depth')
 
 
 _BOTTOM_RAIL_PROFILE_ITEMS_CACHE = []
@@ -9322,6 +9365,12 @@ def _recompute_blind_stile_width(cab_props, side):
     scene = bpy.context.scene
     ff_scene = getattr(scene, 'hb_face_frame', None)
     if ff_scene is None:
+        return
+
+    # A corner product with its own stile width keeps it whatever the
+    # stile type is.
+    if has_fixed_corner_stiles(cab_props):
+        apply_revolving_stile_widths(cab_props)
         return
 
     if side == 'LEFT':

@@ -3993,6 +3993,7 @@ class BasePieCutDrawerCabinet(CornerFaceFrameCabinet):
         # top opening picks up the Top Drawer Opening Height default for a
         # 3 / 4 drawer stack; the recalc then solves the remaining shares.
         props_hb.populate_pie_drawer_sections(self.obj.face_frame_cabinet)
+        props_hb.apply_revolving_stile_widths(self.obj.face_frame_cabinet)
 
 
 # ---------------------------------------------------------------------------

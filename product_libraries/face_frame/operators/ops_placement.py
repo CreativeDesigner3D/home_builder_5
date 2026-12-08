@@ -6112,6 +6112,7 @@ class hb_face_frame_OT_place_corner_cabinet(bpy.types.Operator,
         else:
             size = scene_props.base_inside_corner_size
             height = scene_props.base_cabinet_height
+        size = self._stock_size(size)
         self._cabinet_width = size
         self._cabinet_depth = size
         self._cabinet_height = height
@@ -6579,6 +6580,14 @@ class hb_face_frame_OT_place_corner_cabinet(bpy.types.Operator,
         # _handle_offset_arrow), so offset typing still works.
         return hb_placement.TypingTarget.WIDTH
 
+    def _stock_size(self, size):
+        """The size this corner cabinet can be placed at: a corner drawer
+        cabinet only comes in stock sizes when a library lists them."""
+        from .. import corner_drawer_sizes
+        if corner_drawer_sizes.applies(self._cabinet_class.default_corner_type):
+            return corner_drawer_sizes.nearest(size)
+        return size
+
     def _apply_size(self, size):
         """Set the corner cabinet's uniform footprint on the preview cage.
 
@@ -6589,6 +6598,7 @@ class hb_face_frame_OT_place_corner_cabinet(bpy.types.Operator,
         """
         if size <= 0:
             return
+        size = self._stock_size(size)
         self._cabinet_width = size
         self._cabinet_depth = size
         if self._preview_cage is not None:
