@@ -211,6 +211,11 @@ def _assign(pg, pid, value, skipped):
             from . import props_hb_face_frame
             if not props_hb_face_frame.set_finish_pick(pg, pid, value):
                 skipped.append("%s=%r (not in the catalog)" % (pid, value))
+        elif pid == 'ss_drawer_box_construction':
+            # Saved by name: a construction renamed since still loads.
+            from . import props_hb_face_frame
+            entry = props_hb_face_frame.box_construction_entry(value)
+            setattr(pg, pid, entry.get('name') or value)
         else:
             setattr(pg, pid, value)
     except Exception as ex:

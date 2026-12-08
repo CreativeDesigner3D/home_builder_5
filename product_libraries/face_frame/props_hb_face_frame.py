@@ -2360,7 +2360,8 @@ def box_construction_entry(name):
     field stores names), or {}."""
     from ... import accessory_registry
     for it in accessory_registry.get_items(DRAWER_BOX_CONSTRUCTION_HOST):
-        if name and name in (it.get('name'), it.get('code')):
+        if name and (name in (it.get('name'), it.get('code'))
+                     or name in (it.get('former_names') or ())):
             return it
     return {}
 
@@ -2523,6 +2524,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         items=[
             ('MAPLE_PLY', "UV Plywood", "UV plywood", 0),
             ('PARTICLE_BOARD', "Particle Board", "Particle board", 3),
+            ('UNF_PARTICLEBOARD', "Unf. Particleboard", "Unfinished particleboard", 5),
             ('UNFINISHED_PLY', "Unfinished Plywood", "Unfinished plywood", 4),
             ('MATCHING', "Matching Exterior", "Use the same material as the exterior", 1),
             ('CUSTOM', "Custom Material", "Use a custom material from the file", 2),

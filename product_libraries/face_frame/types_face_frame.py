@@ -17079,9 +17079,12 @@ class FaceFrameCabinet(GeoNodeCage):
         if code:
             obj['DRAWER_BOX_CONSTRUCTION'] = code
             label = getattr(op_props, 'drawer_box_construction_label', '')
-            obj['DRAWER_BOX_CONSTRUCTION_NAME'] = label or code
             entry = accessory_registry.lookup(
                 'drawer_box_construction', code) or {}
+            # The current name, so a renamed construction follows; the
+            # saved label covers one no longer offered.
+            obj['DRAWER_BOX_CONSTRUCTION_NAME'] = (entry.get('name')
+                                                   or label or code)
         else:
             # No pick: the box is built to its cabinet style's
             # construction (left unstamped, it is the style default).
