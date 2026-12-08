@@ -14,6 +14,9 @@ set:
                     the hang height.
 - Fixed SHELVES     drag Z: the shelf slides between its neighbors;
                     the two openings trade height.
+- A bay's BOTTOM    drag Z: the bay's height and mount. Its shelves stay
+                    at the height they stand at; S during the drag
+                    switches to them moving with the bottom.
 - DIVISIONS         drag X: the division slides between its neighbors
                     in its own segment; the two columns trade width.
 
@@ -67,6 +70,10 @@ _hover = None       # boundary dict under the cursor
 _drag_op = None     # live drag operator instance, None between drags
 _draw_handle = None
 _addon_keymaps = []
+# What a bay's shelves do while its bottom is dragged: stay at the height
+# they stand at, or move with the bottom. S switches it mid-drag, and the
+# choice holds for the session.
+_shelves_move = False
 
 
 def grab_is_active():
@@ -761,19 +768,47 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
                 if c.get('hb_part_role')
                 == types_closets.PART_ROLE_FIXED_SHELF
                 and not c.get('hb_preview')]
+            # What stands up from the bay's bottom in its lowest
+            # openings. Hung parts (a rod) measure from the top and
+            # hold by themselves.
+            snap['low_parts'] = [
+                (c.name, c.get('hb_z_offset', 0.0))
+                for op in bay.children
+                if op.get(types_closets.TAG_OPENING_CAGE)
+                and int(op.get('hb_opening_index', 0)) == 0
+                and not types_closets.opening_min_interior(
+                    root, op, types_closets.run_sizes(root))
+                for c in op.children
+                if c.get('hb_part_role') in (
+                    types_closets.PART_ROLE_FIXED_SHELF,
+                    types_closets.PART_ROLE_ROD,
+                    types_closets.PART_ROLE_CLEAT)
+                and 'hb_z_offset' in c
+                and not c.get('hb_anchor_top')
+                and not c.get('hb_preview')
+                and not c.get(types_closets.PROP_DRAWER_CAP)
+                and not c.get(types_closets.PROP_CUBBY_BAND)]
         return snap
 
-    def _settle_bay_shelves(self, bay, root, snap):
-        """Bottom drags move the bay's interior bottom; shelves store
-        offsets FROM that bottom, so they ride it - the whole
-        arrangement follows the drag up and back down, and it is the
-        TOP opening that gives and takes the room, the same opening a
-        top drag trades with. Drawer stacks ride the same way (they
-        sit on the base), so a bank and the shelf capping it move as
-        one.
+    @staticmethod
+    def _bay_base(bay, root, floor, height):
+        """Where a bay's interior starts up the run (less the bottom's
+        own thickness, the same either way)."""
+        if floor:
+            return (0.0 if bay.hb_closet_bay.remove_bottom
+                    else root.hb_closet_starter.toe_kick_height)
+        return root.hb_closet_starter.height - height
 
-        What is enforced is only the frame the ride happens in: a
-        shelf stays inside the interior, and it never stands closer to
+    def _settle_bay_shelves(self, bay, root, snap):
+        """Bottom drags move the bay's interior bottom, and shelves
+        store offsets FROM that bottom. Either they stay where they
+        stand (the offsets give up what the bottom rose by, so the
+        lowest opening takes the change), or they move with it and the
+        TOP opening gives and takes the room (_shelves_move). A drawer
+        bank sits on the bottom, so the bank and the shelf capping it
+        move as one both ways.
+
+        What is enforced is only the frame that happens in: a shelf stays inside the interior, and it never stands closer to
         the bottom than the segments under it are holding (a drawer
         bank keeps the fronts it was given, an inch for anything
         else), so nothing the bay carries can be squeezed out. Offsets
@@ -790,11 +825,29 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
         # else bottoms out at, so a full drag leaves a sliver of an
         # opening rather than none at all.
         ceiling = interior_h - st - types_closets.MIN_SEGMENT
+        rise, with_bank = 0.0, set()
+        if not _shelves_move:
+            rise = (self._bay_base(bay, root, bp.floor_mounted, bp.height)
+                    - self._bay_base(bay, root, snap['floor'], snap['bh']))
+            # Banks standing one on another from the bottom up carry
+            # each of their shelves along.
+            for side in ('FRONT', 'BACK'):
+                shelves, needs = types_closets._bay_side_needs(
+                    bay, root, scene_props, side)
+                for k, sh in enumerate(shelves):
+                    if not needs.get(k):
+                        break
+                    with_bank.add(sh.name)
         for name, off0 in snap.get('shelves', ()):
             sh = bpy.data.objects.get(name)
             if sh is not None:
+                off = off0 if name in with_bank else off0 - rise
                 sh['hb_z_offset'] = float(
-                    max(floors.get(name, 0.0), min(off0, ceiling)))
+                    max(floors.get(name, 0.0), min(off, ceiling)))
+        for name, off0 in snap.get('low_parts', ()):
+            part = bpy.data.objects.get(name)
+            if part is not None:
+                part['hb_z_offset'] = float(max(0.0, off0 - rise))
         types_closets.recalculate_closet_starter(root)
 
     def _set_bay_height(self, root, bay, new_h, recalc=True):
@@ -1165,6 +1218,10 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
             self._settle_bay_shelves(bay, root, snap)
             self._drag_text = "H %s (%s)" % (
                 units.unit_to_string(us, new_h), state)
+            if snap['shelves'] or snap['low_parts']:
+                self._drag_text += (
+                    "   Shelves move (S: stay)" if _shelves_move
+                    else "   Shelves stay (S: move)")
         if context.area:
             context.area.tag_redraw()
 
@@ -1375,7 +1432,8 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
                     bay = bpy.data.objects.get(b['bay'])
                     if bay is not None:
                         bp = bay.hb_closet_bay
-                        for name, off0 in snap.get('shelves', ()):
+                        for name, off0 in (snap.get('shelves', [])
+                                           + snap.get('low_parts', [])):
                             sh = bpy.data.objects.get(name)
                             if sh is not None:
                                 sh['hb_z_offset'] = float(off0)
@@ -1508,6 +1566,14 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
             self._snap_mode = {'OFF': 'COARSE', 'COARSE': 'FINE',
                                'FINE': 'OFF'}[self._snap_mode]
             self.report({'INFO'}, f"Snap: {self._snap_mode}")
+            return {'RUNNING_MODAL'}
+
+        if event.type == 'S' and event.value == 'PRESS':
+            if self._drag_boundary['kind'] == 'BAY_BOT':
+                global _shelves_move
+                _shelves_move = not _shelves_move
+                if not self._typed:
+                    self._apply_drag(context, event)
             return {'RUNNING_MODAL'}
 
         if event.value == 'PRESS':
