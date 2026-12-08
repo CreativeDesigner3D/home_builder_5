@@ -6070,9 +6070,9 @@ class ClosetStarter(GeoNodeCage):
         above it.
 
         Where the bay's bottom is raised until its own cleat runs into
-        this one, the bay's stays and this one is left out. Raised so
-        far that the bay's cleat has no room under the shelf either, it
-        stands on top of the shelf instead."""
+        this one, this one stays and the bay's is left out. A shelf in
+        one column of a divided bay gives way instead: the bay's cleat
+        still carries the other columns."""
         cleat = next((c for c in shelf.children
                       if c.get('hb_part_role') == PART_ROLE_CLEAT), None)
         if cleat is None:
@@ -6094,11 +6094,9 @@ class ClosetStarter(GeoNodeCage):
             high = low + const.CLEAT_WIDTH
             meets = (low < shelf_z + st + eps
                      and high > shelf_z - const.CLEAT_WIDTH + eps)
-            on_top = shelf_z + st
-            if (meets and high > shelf_z + eps
-                    and on_top + const.CLEAT_WIDTH
-                    <= bay.get('top_z', 0.0) + eps):
-                bay_cleat.location.z = on_top
+            if meets and not shelf.get(PROP_COLUMN_SHELF):
+                _set_part_hidden(bay_cleat, True)
+                meets = False
         # An island has no wall behind the shelf to cleat to.
         _set_part_hidden(
             cleat,
