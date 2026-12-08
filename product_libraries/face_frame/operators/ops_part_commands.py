@@ -3829,18 +3829,37 @@ def _end_side_of(obj):
     return (None, None)
 
 
+def _end_sides_of(obj):
+    """(cabinet root, set of sides) the part can stand for.
+
+    A cabinet part names one side, as _end_side_of reads it. A leg is
+    the end of its run by itself, and which of its panels is built
+    depends on its finish, so any part of a leg stands for either side
+    and the end it shares with the other run settles which one.
+    """
+    root, side = _end_side_of(obj)
+    if root is not None:
+        return (root, {side})
+    root = types_face_frame.find_cabinet_root(obj)
+    if (root is not None and obj is not root
+            and root.get(types_face_frame.LEG_PRODUCT_TAG)):
+        return (root, {'LEFT', 'RIGHT'})
+    return (None, set())
+
+
 def combinable_end_parts(context):
     """(carrier, carrier_side, other, other_side) when exactly two
-    carcass sides are picked, on two runs standing back to back, at an
-    end the two actually share. None otherwise.
+    carcass sides (or a side and a leg) are picked, on two runs standing
+    back to back, at an end the two actually share. None otherwise.
 
     The side that was right-clicked - the active one - is the carrier,
     so the panel is built on the side the user is pointing at. Picking
     the other side and running the command again is what moves the
-    panel to the other run; there is nothing separate to swap.
+    panel to the other run; there is nothing separate to swap. Against
+    a leg the cabinet is always the carrier.
     """
     from .. import island_pair
-    carrier, carrier_side = _end_side_of(context.active_object)
+    carrier, carrier_sides = _end_sides_of(context.active_object)
     if carrier is None:
         return None
     # One other cabinet, contributing exactly one side. Several parts of
@@ -3849,19 +3868,26 @@ def combinable_end_parts(context):
     # that is not a two-end pick.
     picks = {}
     for obj in context.selected_objects:
-        root, side = _end_side_of(obj)
+        root, sides = _end_sides_of(obj)
         if root is None or root == carrier:
             continue
-        picks.setdefault(root.name, (root, set()))[1].add(side)
+        picks.setdefault(root.name, (root, set()))[1].update(sides)
     if len(picks) != 1:
         return None
     other, sides = next(iter(picks.values()))
-    if len(sides) != 1:
+    if len(sides) != 1 and not other.get(types_face_frame.LEG_PRODUCT_TAG):
         return None
-    other_side = sides.pop()
-    if (carrier_side, other_side) not in island_pair.shared_ends(carrier,
-                                                                other):
+    ends = [(a, b) for a, b in island_pair.shared_ends(carrier, other)
+            if a in carrier_sides and b in sides]
+    if len(ends) != 1:
         return None
+    carrier_side, other_side = ends[0]
+    # A leg has no run behind it to build a full-depth panel from, so
+    # the cabinet carries the panel whichever of the two was clicked.
+    if carrier.get(types_face_frame.LEG_PRODUCT_TAG):
+        if other.get(types_face_frame.LEG_PRODUCT_TAG):
+            return None
+        return (other, other_side, carrier, carrier_side)
     return (carrier, carrier_side, other, other_side)
 
 
@@ -3869,10 +3895,11 @@ def combined_end_side(obj):
     """The side of the clicked part's cabinet that is part of a combined
     end, when the clicked part stands at that end. None otherwise."""
     from .. import island_pair
-    root, side = _end_side_of(obj)
-    if root is None:
-        return None
-    return side if island_pair.end_link(root, side) is not None else None
+    root, sides = _end_sides_of(obj)
+    for side in sorted(sides):
+        if island_pair.end_link(root, side) is not None:
+            return side
+    return None
 
 
 # A combined end spans the whole island depth, so the two conditions
