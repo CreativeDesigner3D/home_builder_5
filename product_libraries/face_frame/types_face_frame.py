@@ -16426,7 +16426,7 @@ class FaceFrameCabinet(GeoNodeCage):
             x0=side, x1=dx - side, y0=front, y1=dy - side, z0=floor,
             # Inserts stand on the box bottom and stop under the rim.
             h=max(dz - floor - self.DRAWER_INSERT_RIM_GAP, inch(1.0)),
-            slots=0, divider_runs=[])
+            slots=0, divider_runs=[], box_d=dy)
         if (inner.x1 - inner.x0 < inch(1.0)
                 or inner.y1 - inner.y0 < inch(1.0)):
             return
@@ -16628,6 +16628,11 @@ class FaceFrameCabinet(GeoNodeCage):
         so _emit_drawer_dividers builds them once every run is known.
         """
         th = inch(params.get('TH', 0.0))
+        # DEEPTH is the stock for a box deeper than DEEPOVER.
+        deep_th = inch(params.get('DEEPTH', 0.0))
+        if (deep_th > 1e-6 and getattr(rect, 'box_d', 0.0)
+                > inch(params.get('DEEPOVER', 22.0)) + 1e-5):
+            th = deep_th
         if th < 1e-6:
             th = self.DRAWER_DIVIDER_TH
         if (rect.x1 - rect.x0 < th * 2) or (rect.y1 - rect.y0 < th * 2):

@@ -748,13 +748,23 @@ def _build_can_storage_wood(bm, w, d, h, params):
               if z + PANEL_T < top - inch(1.0)]
     rail_h = inch(2.7)
     tops = [floor] + [z + PANEL_T for z in levels]
-    for z in levels:
+    hub_h = inch(0.4)
+
+    def hub(z):
+        r = min(inch(1.0), (x1 - x0) / 4.0)
+        _peg(bm, (x0 + x1) / 2.0, (y0 + y1) / 2.0, z, z + hub_h, r, MI_STEEL)
+
+    if swivel:
+        # The shelves turn on hubs, all but the adjustable top one: the
+        # bottom shelf stands on its hub over the deck.
+        hub(floor)
+        tops[0] = floor + hub_h + PANEL_T
+        _box(bm, x0 + inch(0.1), x1 - inch(0.1), y0 + inch(0.1),
+             y1 - inch(0.1), floor + hub_h, tops[0])
+    for i, z in enumerate(levels):
         _box(bm, x0, x1, y0, y1, z, z + PANEL_T)
-        if swivel:
-            # Turntable hub under a swivel shelf.
-            r = min(inch(1.0), (x1 - x0) / 4.0)
-            _peg(bm, (x0 + x1) / 2.0, (y0 + y1) / 2.0,
-                 z - inch(0.4), z, r, MI_STEEL)
+        if swivel and i < len(levels) - 1:
+            hub(z - hub_h)
     for i, z in enumerate(tops):
         nxt = levels[i] if i < len(levels) else top
         _side_rails(bm, x0, x1, y0, y1, z, min(rail_h, nxt - z - inch(0.5)))

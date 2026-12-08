@@ -653,7 +653,64 @@ def _double_tier(host, box_obj, inner, item, params, cursor=None):
     m = _Mesh()
     organizer = float(params.get('ORGANIZER', 0.0)) >= 0.5
     knife = float(params.get('KNIFE', 0.0)) >= 0.5
+    foil = float(params.get('FOIL', 0.0)) >= 0.5
     w = inner.x1 - inner.x0
+    if foil and w >= inch(20.0):
+        # The wide drawers: the tray rides over the left half, and the
+        # right half is open compartments, the last one sized for the
+        # foil wrap insert.
+        from types import SimpleNamespace
+        wall = inch(0.5)
+        mid = (inner.x0 + inner.x1) / 2.0
+        top = min(inner.z0 + inch(3.25), _box_top(host, inner))
+        ly0, ly1 = inner.y0, inner.y1
+        m.box(mid - wall / 2.0, mid + wall / 2.0, ly0, ly1, inner.z0, top,
+              MAPLE)
+        left = SimpleNamespace(**vars(inner))
+        left.x1 = mid - wall / 2.0
+        slots = max(3, min(4, int((left.x1 - left.x0) / inch(3.0))))
+        _x0, _x1, _y0, _y1, tz0, _tz1 = _upper_tray(host, m, left, 0.58,
+                                                    inch(1.625), slots)
+        low_top = max(inner.z0 + inch(1.0), tz0 - inch(0.25))
+        if knife:
+            # Knife rack across the back, under the tray.
+            for x in _spread(left.x0, left.x1, 15):
+                m.box(x - inch(0.25), x + inch(0.25), ly1 - inch(5.0), ly1,
+                      inner.z0, inner.z0 + min(inch(2.0),
+                                               low_top - inner.z0), MAPLE)
+        for y in (ly0 + inch(3.0), ly0 + inch(6.375)):
+            m.box(left.x0, left.x1, y, y + inch(0.375), inner.z0, low_top,
+                  MAPLE)
+        fw, fl, fh = inch(3.39), inch(15.98), inch(2.6)
+        fx1 = inner.x1 - inch(0.0625)
+        fx0 = fx1 - fw
+        div = fx0 - inch(0.0625) - inch(0.375)
+        m.box(div, div + inch(0.375), ly0, ly1, inner.z0, top, MAPLE)
+        _partitions(m, mid + wall / 2.0, div, ly0, ly1, inner.z0, top, 3,
+                    inch(0.375))
+        # Foil wrap insert at the front of its slot: a box with a clear
+        # lid, its cutter along the left edge, a roll inside.
+        fy0 = ly0 + inch(0.125)
+        fy1 = min(fy0 + fl, ly1)
+        fz0, fz1 = inner.z0, min(inner.z0 + fh, _box_top(host, inner))
+        end, side = inch(0.6), inch(0.27)
+        for ya, yb in ((fy0, fy0 + end), (fy1 - end, fy1)):
+            m.box(fx0, fx1, ya, yb, fz0, fz1, MAPLE)
+        for xa, xb, zt in ((fx0, fx0 + side, fz1 - inch(0.55)),
+                           (fx1 - side, fx1, fz1 - inch(0.1))):
+            m.box(xa, xb, fy0 + end, fy1 - end, fz0, zt, MAPLE)
+        m.box(fx0 + side, fx1 - side, fy0 + end, fy1 - end, fz0,
+              fz0 + inch(0.125), MAPLE)
+        r = min(inch(1.0), (fz1 - fz0) * 0.4)
+        m.cyl((fx0 + fx1) / 2.0, fz0 + inch(0.15) + r, r,
+              fy0 + end + inch(0.6), fy1 - end - inch(0.6), STEEL,
+              seg=16, axis='Y')
+        m.box(fx0 + inch(0.05), fx0 + inch(0.2), fy0 + end, fy1 - end,
+              fz1 - inch(0.55), fz1 - inch(0.4), BLACK)
+        m.box(fx0 + side, fx1 - side, fy0 + end, fy1 - end,
+              fz1 - inch(0.1), fz1 - inch(0.03), CLEAR)
+        _emit(host, box_obj, item, m, 'Double Tier Tray')
+        return
     slots = (max(3, min(6, int(w / inch(3.0)))) if organizer else 0)
     x0, x1, y0, y1, z0, z1 = _upper_tray(host, m, inner, 0.58,
                                          inch(2.0), slots)

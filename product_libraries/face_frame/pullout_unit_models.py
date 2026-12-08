@@ -29,8 +29,9 @@ Pull-outs behind a door front:
 
 Units standing in an opening:
 
-- under_sink_l:       L-shaped deck around plumbing with a bin tower
-                      (``notch_width``, ``front_depth``, ``bins``).
+- under_sink_l:       a tall bin rack down one side and a low tray
+                      beside it (``low_height``, ``rack_width``,
+                      ``rack_side``, ``bins``).
 - under_sink_u:       U-shaped deck with dividers and a lidded waste
                       container (``notch_width``, ``front_depth``).
 - under_sink_wire:    U-shaped chrome basket; ``floor`` 'wire' or
@@ -494,43 +495,78 @@ def _outline_walls(bm, outline, t, z0, z1, mi=MI_WOOD):
 
 
 def _build_under_sink_l(bm, w, d, h, params):
-    nw = min(inch(_p(params, 'notch_width', 4.375)), w * 0.6)
-    fd = min(inch(_p(params, 'front_depth', 6.875)), d * 0.5)
-    fz = inch(0.75)
-    _slides(bm, w, d, z1=fz)
-    _box(bm, 0.0, w, 0.0, fd, fz, fz + T)
-    _box(bm, nw, w, fd, d, fz, fz + T)
-    floor = fz + T
-    wall_h = min(inch(2.5), h - floor)
-    outline = [(0.0, 0.0), (w, 0.0), (w, d), (nw, d), (nw, fd), (0.0, fd)]
-    _outline_walls(bm, outline, T, floor, floor + wall_h)
-    _box(bm, 0.0, w, -inch(0.0), T, floor, min(h, floor + inch(4.5)))
-    # Bin tower over the back of the strip, open toward the plumbing.
-    tx0, tx1 = nw, w
-    ty0, ty1 = max(fd, d - inch(12.0)), d
-    ttop = h
-    if ttop - floor > inch(4.0) and tx1 - tx0 > inch(2.0):
-        _box(bm, tx1 - T, tx1, ty0, ty1, floor, ttop)
-        _box(bm, tx0, tx1, ty1 - T, ty1, floor, ttop)
-        _box(bm, tx0, tx1, ty0, ty0 + T, floor, ttop)
-        _box(bm, tx0, tx1, ty0, ty1, ttop - T, ttop)
-        levels = 3
-        pitch = (ttop - T - floor) / levels
-        bins = int(_p(params, 'bins', 6))
-        per = max(1, int(math.ceil(bins / float(levels))))
-        for k in range(levels):
-            z = floor + k * pitch
-            if k:
-                _box(bm, tx0, tx1 - T, ty0 + T, ty1 - T, z - T * 0.5, z)
-            n = min(per, bins - k * per)
-            span = (ty1 - ty0 - 2 * T) / per
-            for i in range(max(n, 0)):
-                cy = ty0 + T + span * (i + 0.5)
-                _tub(bm, (tx0 + tx1 - T) / 2.0, cy, z,
-                     tx1 - tx0 - T - inch(0.3), span - inch(0.3),
-                     min(pitch - inch(0.6), inch(3.5)), MI_CLEAR,
-                     taper=inch(0.2), r=inch(0.3), wall=inch(0.08),
-                     lip=inch(0.05))
+    """A tall rack down one long side and a low open tray beside it, both
+    the full depth: two end panels and a center divider cut to the
+    stepped profile, with clear bins stacked in the rack."""
+    t = inch(0.59)
+    brk = min(inch(0.315), w * 0.05)          # slide bracket each side
+    bx0, bx1 = brk, w - brk
+    low = min(inch(_p(params, 'low_height', 6.875)), h * 0.6)
+    tall = min(inch(_p(params, 'rack_width', 3.375)), (bx1 - bx0) * 0.6)
+    left = str(params.get('rack_side', 'right')).lower() == 'left'
+    y0, y1 = inch(0.385), d - inch(0.385)
+    z0 = inch(0.3)
+
+    def mx(x):
+        return bx0 + bx1 - x if left else x
+
+    # Stepped end profile, the rack's top corner and the inside corner
+    # rounded.
+    r = min(inch(1.0), tall * 0.4, (h - low) * 0.4)
+    xs = bx1 - tall                           # open face of the rack
+    prof = [(bx0, z0), (bx1, z0), (bx1, h)]
+    for i in range(7):
+        a = math.radians(90.0 + 15.0 * i)
+        prof.append((xs + r + r * math.cos(a), h - r + r * math.sin(a)))
+    for i in range(7):
+        a = math.radians(-15.0 * i)
+        prof.append((xs - r + r * math.cos(a), low + r + r * math.sin(a)))
+    prof.append((bx0, low))
+    ym = (y0 + y1) / 2.0
+    for a0 in (y0, ym - t / 2.0, y1 - t):
+        am._prism(bm, [(mx(x), z) for x, z in prof], 'Y', a0, a0 + t)
+    st = inch(0.5)
+    # Low side, tall side and the floor the bins and bottles stand on.
+    _box(bm, mx(bx0), mx(bx0 + st), y0, y1, z0, low)
+    _box(bm, mx(bx1 - inch(0.25)), mx(bx1), y0, y1, z0, h)
+    _box(bm, bx0, bx1, y0, y1, inch(1.1), inch(1.35))
+
+    # Bins in two stacks: shallow trays with sloped front and ends on
+    # wedges against the panels.
+    bins = int(_p(params, 'bins', 6))
+    levels = max(1, int(math.ceil(bins / 2.0)))
+    pitch, bh = inch(2.8), inch(2.0)
+    cx0, cx1 = xs + inch(0.15), bx1 - inch(0.3)
+    bays = ((y0 + t, ym - t / 2.0), (ym + t / 2.0, y1 - t))
+    left_over = bins
+    for k in range(levels):
+        zt = h - inch(0.95) - k * pitch
+        if zt - bh < low:
+            break
+        for ya, yb in bays:
+            if left_over <= 0:
+                break
+            left_over -= 1
+            cy = (ya + yb) / 2.0
+            _tub(bm, mx((cx0 + cx1) / 2.0), cy, zt - bh,
+                 cx1 - cx0 - inch(0.1), yb - ya - inch(0.2), bh, MI_CLEAR,
+                 taper=inch(1.2), r=inch(0.35), wall=inch(0.08),
+                 lip=inch(0.03))
+            zb = zt - bh * 0.55
+            wx0, wx1 = xs + tall * 0.3, xs + tall * 0.6
+            for yw, sign in ((ya, 1.0), (yb, -1.0)):
+                wedge = [(yw, zb - inch(1.0)),
+                         (yw + sign * inch(0.4), zb - inch(1.0)),
+                         (yw, zb)]
+                a, b = sorted((mx(wx0), mx(wx1)))
+                am._prism(bm, wedge, 'X', a, b)
+
+    # Bottom-mount slides: thin channels with the bracket lip outside.
+    th = inch(0.06)
+    for x0, x1, out in ((0.0, inch(1.6), 0.0),
+                        (w - inch(1.6), w, w - th)):
+        _box(bm, x0, x1, 0.0, d, 0.0, th, MI_STEEL)
+        _box(bm, out, out + th, 0.0, d, th, inch(1.4), MI_STEEL)
     return True
 
 
