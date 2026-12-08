@@ -2817,6 +2817,29 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         items=get_ss_box_construction_items,
         update=_propagate_cabinet_style,
     )  # type: ignore
+    # Rows a user can leave off the style section page without changing
+    # the pick itself (the corner treatment, say, is still cut).
+    ss_show_corner_treatment: BoolProperty(
+        name="Show Corner Treatment",
+        description="Print the corner treatment on the Style Section page",
+        default=True,
+    )  # type: ignore
+    ss_show_fin_opening_edge: BoolProperty(
+        name="Show Fin Opening Edge",
+        description="Print the finished opening edge on the Style Section page",
+        default=True,
+    )  # type: ignore
+    ss_show_drawer_slides: BoolProperty(
+        name="Show Drawer Slides",
+        description="Print the drawer slides on the Style Section page",
+        default=True,
+    )  # type: ignore
+    ss_show_drawer_box_construction: BoolProperty(
+        name="Show Box Construction",
+        description="Print the drawer box construction on the Style "
+                    "Section page",
+        default=True,
+    )  # type: ignore
     # Free-text note lines printed in a NOTES section at the end of this
     # style's Style Section block (e.g. 'TOUCH LATCH = TL').
     ss_notes: CollectionProperty(type=Face_Frame_Style_Note)  # type: ignore
@@ -4849,6 +4872,9 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         self._draw_toggle_field(col, "finish_overlay", "Overlay", "ss_overlay")
         self._draw_toggle_field(col, "ss_corner_treatment", "Corner Treatment")
         self._draw_toggle_field(col, "ss_fin_opening_edge", "Fin Opening Edge")
+        col.label(text="Style Section Page")
+        col.prop(self, "ss_show_corner_treatment")
+        col.prop(self, "ss_show_fin_opening_edge")
         # Face frame size grid is large; collapsed by default.
         row = box.row()
         row.alignment = 'LEFT'
@@ -4966,6 +4992,9 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         col = box.column(align=True)
         self._draw_toggle_field(col, "ss_drawer_slides", "Drawer Slides")
         self._draw_toggle_field(col, "ss_drawer_box_construction", "Box Construction")
+        col.label(text="Style Section Page")
+        col.prop(self, "ss_show_drawer_slides")
+        col.prop(self, "ss_show_drawer_box_construction")
         # Drawer-box brand logo (FILE_PATH image) -- plain file-picker row; the
         # Style Section page renders the logo in the DRAWERS section when set.
         col.prop(self, "ss_drawer_box_brand", text="Box Brand Logo")
