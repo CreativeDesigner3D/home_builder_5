@@ -2834,7 +2834,7 @@ _CUTOUT_FIELDS = {
     'shape': 'shape', 'arrange': 'layout', 'count': 'count',
     'width': 'width', 'height': 'height', 'spacing': 'spacing',
     'alt_width': 'alt_width', 'even': 'even', 'position': 'position',
-    'distance': 'distance',
+    'distance': 'distance', 'across': 'across',
 }
 
 
@@ -2844,6 +2844,8 @@ def _load_cutout_fields(op, values):
     try:
         for field, name in _CUTOUT_FIELDS.items():
             setattr(op, field, values[name])
+        if values['drawn'] in vent_cutouts.patterns():
+            op.drawn = values['drawn']
     finally:
         _cutout_dialog['loading'] = held
 
@@ -2854,6 +2856,8 @@ def _apply_cutout_fields(self, context):
         return
     values = {name: getattr(self, field)
               for field, name in _CUTOUT_FIELDS.items()}
+    if self.shape == 'DRAWN':
+        values['drawn'] = self.drawn
     for front in _selected_vent_fronts(context):
         vent_cutouts.set_settings(front, values)
     screen = getattr(context, 'screen', None)
@@ -2867,6 +2871,29 @@ def _cutout_preset_picked(self, context):
         return
     _load_cutout_fields(self, vent_cutouts.preset_settings(self.preset))
     _apply_cutout_fields(self, context)
+
+
+def _cutout_shape_picked(self, context):
+    """A drawn pattern comes in one at a time, at the size it was drawn."""
+    if _cutout_dialog['loading']:
+        return
+    drawn = (vent_cutouts.drawn_settings(self.drawn)
+             if self.shape == 'DRAWN' else None)
+    if drawn is not None:
+        place = {name: getattr(self, field) for field, name
+                 in (('position', 'position'), ('distance', 'distance'),
+                     ('across', 'across'))}
+        _load_cutout_fields(self, dict(drawn, **place))
+    _apply_cutout_fields(self, context)
+
+
+_drawn_items = []       # Blender needs these kept
+
+
+def _drawn_pattern_items(self, context):
+    _drawn_items[:] = ([(name, name, "") for name in vent_cutouts.patterns()]
+                       or [('NONE', "None Drawn Yet", "")])
+    return _drawn_items
 
 
 def _cutout_enum(rows):
@@ -2888,7 +2915,11 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         update=_cutout_preset_picked, options={'SKIP_SAVE'})  # type: ignore
     shape: EnumProperty(
         name="Shape", items=_cutout_enum(vent_cutouts.SHAPES),
-        update=_apply_cutout_fields)  # type: ignore
+        update=_cutout_shape_picked)  # type: ignore
+    drawn: EnumProperty(
+        name="Drawn Pattern", items=_drawn_pattern_items,
+        update=_cutout_shape_picked,
+        options={'SKIP_SAVE'})  # type: ignore
     arrange: EnumProperty(
         name="Layout", items=_cutout_enum(vent_cutouts.LAYOUTS),
         update=_apply_cutout_fields)  # type: ignore
@@ -2924,6 +2955,11 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         description="From the top or bottom edge of the front to the "
                     "pattern, or how far it sits above the "
                     "centre")  # type: ignore
+    across: FloatProperty(
+        name="Move Right", subtype='DISTANCE', unit='LENGTH', precision=4,
+        update=_apply_cutout_fields,
+        description="How far right of the centre the pattern sits. "
+                    "Negative is left")  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -2936,6 +2972,7 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         _cutout_dialog['before'] = {f.name: vent_cutouts.settings(f)
                                     for f in fronts}
         now = vent_cutouts.settings(first)
+        vent_cutouts.restore_pattern(now)
         _load_cutout_fields(self, now or vent_cutouts.DEFAULTS)
         if now is None:
             _apply_cutout_fields(self, context)
@@ -2958,6 +2995,11 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         col.prop(self, "preset")
         col.separator()
         col.prop(self, "shape")
+        if self.shape == 'DRAWN':
+            col.prop(self, "drawn")
+            if not vent_cutouts.patterns():
+                col.label(text="Right-click a front > Draw Vent Pattern",
+                          icon='INFO')
         col.prop(self, "arrange")
         cross = self.arrange == 'CROSS'
         stack = self.arrange == 'STACK'
@@ -2975,6 +3017,7 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         col.prop(self, "position")
         col.prop(self, "distance", text="Move Up"
                  if self.position == 'CENTER' else "Distance from Edge")
+        col.prop(self, "across")
 
     def execute(self, context):
         _apply_cutout_fields(self, context)
@@ -3008,15 +3051,117 @@ class hb_face_frame_OT_apply_vent_preset(bpy.types.Operator):
     preset: EnumProperty(
         name="Pattern",
         items=_cutout_enum(vent_cutouts.PRESETS))  # type: ignore
+    drawn: StringProperty(
+        name="Drawn Pattern",
+        options={'SKIP_SAVE', 'HIDDEN'})  # type: ignore
 
     @classmethod
     def poll(cls, context):
         return bool(_selected_vent_fronts(context))
 
     def execute(self, context):
+        values = (vent_cutouts.drawn_settings(self.drawn) if self.drawn
+                  else vent_cutouts.preset_settings(self.preset))
+        if values is None:
+            return {'CANCELLED'}
         for front in _selected_vent_fronts(context):
-            vent_cutouts.set_settings(
-                front, vent_cutouts.preset_settings(self.preset))
+            vent_cutouts.set_settings(front, values)
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_draw_vent_pattern(bpy.types.Operator):
+    """Draw your own vent cutouts over this front's outline"""
+    bl_idname = "hb_face_frame.draw_vent_pattern"
+    bl_label = "Draw Vent Pattern"
+    bl_description = ("Open a drawing with this front's outline, to draw "
+                      "your own vent cutouts on")
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_selected_vent_fronts(context))
+
+    def execute(self, context):
+        fronts = _selected_vent_fronts(context)
+        obj = context.active_object
+        scene = vent_cutouts.new_drawing(
+            obj if obj in fronts else fronts[0], context.scene)
+        bpy.ops.home_builder_layouts.go_to_layout_view(scene_name=scene.name)
+        self.report({'INFO'}, "Draw the cutouts as closed outlines, then "
+                              "right-click one > Use as Vent Cutouts")
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_save_vent_pattern(bpy.types.Operator):
+    """Cut the drawn outlines through the front"""
+    bl_idname = "hb_face_frame.save_vent_pattern"
+    bl_label = "Use as Vent Cutouts"
+    bl_description = ("Save the closed outlines drawn here as a vent "
+                      "pattern. A drawing opened from a front is cut "
+                      "through that front; on any other detail, select the "
+                      "outlines first")
+    bl_options = {'UNDO'}
+
+    pattern_name: StringProperty(
+        name="Name", description="A name already used replaces that pattern, "
+                                 "on every front cut with it",
+        options={'SKIP_SAVE'})  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        scene = context.scene
+        if scene is None or not scene.get('IS_DETAIL_VIEW'):
+            return False
+        return bool(cls._curves(context))
+
+    @staticmethod
+    def _curves(context):
+        drawn = vent_cutouts.drawing_curves(context.scene)
+        if context.scene.get(vent_cutouts.DRAWING_KEY):
+            return drawn
+        return [o for o in drawn if o.select_get()]
+
+    def invoke(self, context, event):
+        if not self.pattern_name:
+            self.pattern_name = context.scene.name
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "pattern_name")
+        loops, left_open, inner = vent_cutouts.loops_from_curves(
+            self._curves(context))
+        layout.label(text="%d cutout%s" % (len(loops),
+                                           "" if len(loops) == 1 else "s"))
+        if left_open:
+            layout.label(text="%d outline%s not closed, left out" % (
+                left_open, "" if left_open == 1 else "s"), icon='ERROR')
+        if inner:
+            layout.label(text="%d inside another, left out" % inner,
+                         icon='ERROR')
+
+    def execute(self, context):
+        scene = context.scene
+        name = self.pattern_name.strip() or scene.name
+        loops, left_open, _inner = vent_cutouts.loops_from_curves(
+            self._curves(context))
+        if not loops:
+            self.report({'ERROR'}, "Draw the cutouts as closed outlines "
+                                   "first")
+            return {'CANCELLED'}
+        cx, cy = vent_cutouts.save_pattern(name, loops)
+        front, room = vent_cutouts.drawing_front(scene)
+        if front is None:
+            self.report({'INFO'}, "Saved %s. Pick it in a front's Vent "
+                                  "Cutouts" % name)
+            return {'FINISHED'}
+        values = vent_cutouts.drawn_settings(name)
+        values.update(vent_cutouts.drawn_position(front, cx, cy))
+        vent_cutouts.set_settings(front, values)
+        if room is not None:
+            bpy.ops.home_builder_layouts.go_to_layout_view(
+                scene_name=room.name)
+        self.report({'INFO'}, "%s cut through the front" % name)
         return {'FINISHED'}
 
 
@@ -5775,6 +5920,8 @@ classes = (
     hb_face_frame_OT_vent_cutouts,
     hb_face_frame_OT_remove_vent_cutouts,
     hb_face_frame_OT_apply_vent_preset,
+    hb_face_frame_OT_draw_vent_pattern,
+    hb_face_frame_OT_save_vent_pattern,
     hb_face_frame_OT_make_glass_door,
     hb_face_frame_OT_remove_glass_door,
     hb_face_frame_OT_set_door_shape,

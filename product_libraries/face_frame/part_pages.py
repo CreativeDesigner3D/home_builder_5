@@ -576,8 +576,10 @@ def _pull_locations(context):
 
 def _vent_presets(context):
     from . import vent_cutouts
-    return [(label, 'hb_face_frame.apply_vent_preset', {'preset': ident})
-            for ident, label, _values in vent_cutouts.PRESETS]
+    out = [(label, 'hb_face_frame.apply_vent_preset', {'preset': ident})
+           for ident, label, _values in vent_cutouts.PRESETS]
+    return out + [(name, 'hb_face_frame.apply_vent_preset', {'drawn': name})
+                  for name in vent_cutouts.patterns()]
 
 
 def _front_page(context, part_obj, root):
@@ -629,6 +631,9 @@ def _front_page(context, part_obj, root):
             context, vent_cutouts.fields(), vent_cutouts.owner(part_obj)))
         if vent_cutouts.settings(part_obj) is not None:
             out.append(('pick', ("Vent Pattern", _vent_presets)))
+            out.append(('actions', (
+                ("Draw Vent Pattern", 'hb_face_frame.draw_vent_pattern',
+                 {}, None),)))
     return out
 
 

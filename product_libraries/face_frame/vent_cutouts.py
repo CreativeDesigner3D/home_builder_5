@@ -7,6 +7,11 @@ centred left to right on the front's panel field and sits at its centre,
 or a set distance down from the top or up from the bottom of the front.
 PRESETS are ready-made patterns; every setting can be changed after.
 
+The cutout can also be a pattern the user drew: closed outlines on a
+drawing (new_drawing lays the front's outline down to draw over), kept by
+name on the main scene and copied into the settings of each front cut
+with it, so a front keeps its pattern in another file.
+
 The cut is a geometry node modifier ('Vent Cutouts', node group
 CPM_VENTCUTOUT) at the end of the front's stack. Its cutter is a mesh
 object in no scene, named for the pattern's settings, so fronts with the
@@ -25,7 +30,10 @@ import json
 import math
 
 import bpy
+from mathutils import Vector
+from mathutils.geometry import interpolate_bezier
 
+from ... import hb_project
 from ... import hb_utils
 from ...units import inch
 from . import door_vents
@@ -36,6 +44,13 @@ VERSION_KEY = 'HB_VENT_CUTOUT_VERSION'
 MODIFIER_NAME = 'Vent Cutouts'
 STORE_KEY = 'HB_VENT_CUTOUT'
 CUTTER_TAG = 'IS_VENT_CUTTER'
+PATTERNS_KEY = 'HB_VENT_PATTERNS'
+# On a drawing scene: what it was started from. On its objects: outlines
+# that are there to draw over and are not part of the pattern.
+DRAWING_KEY = 'HB_VENT_DRAWING'
+GUIDE_TAG = 'IS_VENT_GUIDE'
+# Called with (scene, room, front) after a drawing scene is made.
+DRAWING_HOOKS = []
 
 FRONT_ROLES = ('DOOR', 'DRAWER_FRONT', 'PULLOUT_FRONT', 'FALSE_FRONT',
                'TILT_OUT')
@@ -45,7 +60,7 @@ MAX_COUNT = 30
 
 SHAPES = (('SLOT', "Slot (round ends)"), ('RECT', "Rectangle"),
           ('DIAMOND', "Diamond"), ('OVAL', "Oval / Round"),
-          ('TEARDROP', "Teardrop"))
+          ('TEARDROP', "Teardrop"), ('DRAWN', "Drawn Pattern"))
 LAYOUTS = (('STACK', "Stacked"), ('ROW', "Side by Side"),
            ('CROSS', "Cross of Four"))
 POSITIONS = (('CENTER', "Centered"), ('TOP', "From Top"),
@@ -58,6 +73,9 @@ DEFAULTS = {
     'even': False,          # stack: share the panel's height out evenly
     'position': 'CENTER',
     'distance': 0.0,        # from the top / bottom, or up from the centre
+    'across': 0.0,          # right of the centre, seen from the front
+    'drawn': '',            # shape DRAWN: the pattern's name, and its
+    'outlines': (),         # outlines in a one by one box about 0, 0
 }
 
 PRESETS = (
@@ -116,6 +134,12 @@ def _shape_outline(shape, w, h):
             (-w / 2.0, -h / 2.0)]
 
 
+def _cutout_outlines(s, w, h):
+    if s['shape'] == 'DRAWN' and s['outlines']:
+        return [[(x * w, y * h) for x, y in o] for o in s['outlines']]
+    return [_shape_outline(s['shape'], w, h)]
+
+
 def pattern(settings, field_height=0.0):
     """(outlines, overall width, overall height) of the pattern about its
     centre, each outline (across, up) points. ``field_height`` is what an
@@ -128,10 +152,11 @@ def pattern(settings, field_height=0.0):
     if s['layout'] == 'CROSS':
         # Up from the centre, then turned a quarter at a time.
         mid = (gap + h) / 2.0
-        arm = [(x, y + mid) for x, y in _shape_outline(s['shape'], w, h)]
+        arm = [[(x, y + mid) for x, y in o]
+               for o in _cutout_outlines(s, w, h)]
         for turn in range(4):
-            out.append(arm)
-            arm = [(-y, x) for x, y in arm]
+            out += arm
+            arm = [[(-y, x) for x, y in o] for o in arm]
     else:
         stack = s['layout'] == 'STACK'
         widths = [max(s['alt_width'], MIN_SIZE)
@@ -146,8 +171,8 @@ def pattern(settings, field_height=0.0):
             c = at + size / 2.0
             at += size + gap
             dx, dy = (0.0, c) if stack else (c, 0.0)
-            out.append([(x + dx, y + dy)
-                        for x, y in _shape_outline(s['shape'], cw, h)])
+            out += [[(x + dx, y + dy) for x, y in o]
+                    for o in _cutout_outlines(s, cw, h)]
     xs = [p[0] for o in out for p in o]
     ys = [p[1] for o in out for p in o]
     return out, max(xs) - min(xs), max(ys) - min(ys)
@@ -157,7 +182,7 @@ def _cutter(outlines):
     """The cutter for a pattern: each outline a prism one unit deep,
     shared by every front cut the same."""
     digest = hashlib.md5(repr(
-        [[(round(x, 6), round(y, 6)) for x, y in o]
+        [VERSION] + [[(round(x, 6), round(y, 6)) for x, y in o]
          for o in outlines]).encode()).hexdigest()[:12]
     name = 'Vent Cutter %s' % digest
     obj = bpy.data.objects.get(name)
@@ -166,9 +191,9 @@ def _cutter(outlines):
     verts, faces = [], []
     for outline in outlines:
         n, base = len(outline), len(verts)
-        # (across, up) to the front's own axes: X up, Y across. That
-        # swap turns the outline clockwise seen from +Z.
-        pts = [(y, x) for x, y in reversed(outline)]
+        # (across, up) to the front's own axes: its face is +Z with X up,
+        # so right is -Y.
+        pts = [(y, -x) for x, y in outline]
         verts += [(x, y, -0.5) for x, y in pts]
         verts += [(x, y, 0.5) for x, y in pts]
         faces.append([base + i for i in reversed(range(n))])
@@ -283,6 +308,229 @@ def _build(ng):
     door_vents.add_cut(ng, gi, go, xf.outputs['Geometry'])
 
 
+# ---- Drawn patterns ------------------------------------------------------
+
+JOIN = inch(0.01)           # ends this close are the same point
+MIN_AREA = inch(0.125) ** 2
+
+
+def patterns():
+    """The file's drawn patterns: {name: {width, height, outlines}}."""
+    scene = hb_project.get_main_scene()
+    try:
+        return json.loads(scene.get(PATTERNS_KEY) or '{}')
+    except (AttributeError, TypeError, ValueError):
+        return {}
+
+
+def _keep_pattern(name, entry):
+    scene = hb_project.get_main_scene()
+    if scene is not None:
+        scene[PATTERNS_KEY] = json.dumps(dict(patterns(), **{name: entry}))
+
+
+def drawn_settings(name):
+    """Settings for one cutout of a drawn pattern at the size it was
+    drawn, or None when there is no such pattern."""
+    entry = patterns().get(name)
+    if entry is None:
+        return None
+    return dict(DEFAULTS, shape='DRAWN', drawn=name, count=1, spacing=0.0,
+                **entry)
+
+
+def restore_pattern(s):
+    """List a front's drawn pattern again in a file that lost it (the
+    front was pasted from another project)."""
+    if s and s['shape'] == 'DRAWN' and s['outlines'] \
+            and s['drawn'] not in patterns():
+        _keep_pattern(s['drawn'], {k: s[k] for k in
+                                   ('width', 'height', 'outlines')})
+
+
+def save_pattern(name, loops):
+    """Keep drawn outlines as a pattern, and recut the fronts already
+    using one of that name. Returns its (across, up) centre."""
+    xs = [p[0] for o in loops for p in o]
+    ys = [p[1] for o in loops for p in o]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    cx, cy = (max(xs) + min(xs)) / 2.0, (max(ys) + min(ys)) / 2.0
+    old = patterns().get(name)
+    entry = {'width': w, 'height': h, 'outlines': [
+        [(round((x - cx) / w, 6), round((y - cy) / h, 6)) for x, y in o]
+        for o in loops]}
+    _keep_pattern(name, entry)
+    for obj in bpy.data.objects if old else ():
+        if not is_front(obj):
+            continue
+        s = settings(obj)
+        if s is None or s['shape'] != 'DRAWN' or s['drawn'] != name:
+            continue
+        # One resized by hand keeps its size.
+        s['outlines'] = entry['outlines']
+        for key in ('width', 'height'):
+            if abs(s[key] - old[key]) < 1e-5:
+                s[key] = entry[key]
+        set_settings(obj, s)
+    return cx, cy
+
+
+def _spline_points(spline):
+    if spline.type != 'BEZIER':
+        return [p.co.to_3d() for p in spline.points]
+    pts = list(spline.bezier_points)
+    if spline.use_cyclic_u and pts:
+        pts.append(pts[0])
+    out = [pts[0].co.copy()] if pts else []
+    for a, b in zip(pts, pts[1:]):
+        out += interpolate_bezier(a.co, a.handle_right, b.handle_left,
+                                  b.co, 13)[1:]
+    return out
+
+
+def _area(loop):
+    return sum(a[0] * b[1] - b[0] * a[1]
+               for a, b in zip(loop, loop[1:] + loop[:1])) / 2.0
+
+
+def _inside(p, loop):
+    hit = False
+    for a, b in zip(loop, loop[1:] + loop[:1]):
+        if (a[1] > p[1]) != (b[1] > p[1]) and \
+                p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]):
+            hit = not hit
+    return hit
+
+
+def loops_from_curves(objs):
+    """(loops, left open, dropped) from flat drawn curves: the closed
+    outlines they make, as counterclockwise (across, up) points; how many
+    runs of lines don't close; and how many outlines sit inside another,
+    which would leave a loose piece."""
+    closed, runs = [], []
+    for obj in objs:
+        for spline in obj.data.splines:
+            pts = [(obj.matrix_world @ Vector(p)).to_2d()
+                   for p in _spline_points(spline)]
+            if len(pts) < 2:
+                continue
+            if spline.use_cyclic_u or (
+                    len(pts) > 2 and (pts[0] - pts[-1]).length < JOIN):
+                closed.append(pts)
+            else:
+                runs.append(pts)
+    # Lines and arcs drawn end to end.
+    left_open = 0
+    while runs:
+        run = runs.pop()
+        while (run[0] - run[-1]).length >= JOIN or len(run) < 3:
+            for i, other in enumerate(runs):
+                if (other[0] - run[-1]).length < JOIN:
+                    break
+                if (other[-1] - run[-1]).length < JOIN:
+                    other.reverse()
+                    break
+                if (other[-1] - run[0]).length < JOIN:
+                    run.reverse()
+                    other.reverse()
+                    break
+                if (other[0] - run[0]).length < JOIN:
+                    run.reverse()
+                    break
+            else:
+                break
+            run += runs.pop(i)[1:]
+        if len(run) > 2 and (run[0] - run[-1]).length < JOIN:
+            closed.append(run)
+        else:
+            left_open += 1
+    loops = []
+    for pts in closed:
+        loop = []
+        for p in pts:
+            if not loop or (p - loop[-1]).length > 1e-5:
+                loop.append(p)
+        while len(loop) > 1 and (loop[0] - loop[-1]).length < JOIN / 2.0:
+            loop.pop()
+        loop = [(p.x, p.y) for p in loop]
+        area = _area(loop)
+        if abs(area) >= MIN_AREA:
+            loops.append(loop if area > 0.0 else loop[::-1])
+    loops.sort(key=_area, reverse=True)
+    keep = []
+    for loop in loops:
+        if not any(_inside(loop[0], o) for o in keep):
+            keep.append(loop)
+    return keep, left_open, len(loops) - len(keep)
+
+
+def drawing_curves(scene):
+    """The curves drawn on a scene, without its guides."""
+    return [o for o in scene.objects
+            if o.type == 'CURVE' and not o.get(GUIDE_TAG)]
+
+
+def _guide(scene, x0, x1, y0, y1):
+    curve = bpy.data.curves.new('Vent Guide', 'CURVE')
+    curve.dimensions = '3D'
+    spline = curve.splines.new('POLY')
+    spline.points.add(3)
+    for p, co in zip(spline.points,
+                     ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+        p.co = (co[0], co[1], 0.0, 1.0)
+    spline.use_cyclic_u = True
+    curve.bevel_depth = inch(0.02)
+    obj = bpy.data.objects.new('Vent Guide', curve)
+    obj[GUIDE_TAG] = True
+    obj['IS_2D_ANNOTATION'] = True
+    obj.color = (0.5, 0.5, 0.5, 1.0)
+    obj.hide_select = True
+    scene.collection.objects.link(obj)
+    return obj
+
+
+def new_drawing(front_obj, room):
+    """Make and open a drawing with this front's outline (and its panel's)
+    full size about the origin, seen from the front."""
+    from ... import hb_details
+    box = front_obj.bound_box
+    high = max(c[0] for c in box) - min(c[0] for c in box)
+    wide = max(c[1] for c in box) - min(c[1] for c in box)
+    field = _field_box(front_obj)
+    store, key = _store_and_key(front_obj)
+    scene = hb_details.DetailView().create("Vent Pattern")
+    scene[DRAWING_KEY] = json.dumps(
+        {'store': store.name, 'key': key, 'room': room.name})
+    _guide(scene, -wide / 2.0, wide / 2.0, -high / 2.0, high / 2.0)
+    if field is not None:
+        up0, up1, y0, y1 = field
+        _guide(scene, -y1, -y0, up0, up1)
+    for hook in list(DRAWING_HOOKS):
+        try:
+            hook(scene, room, front_obj)
+        except Exception as ex:
+            print('Home Builder: vent drawing hook failed: %s' % ex)
+    return scene
+
+
+def drawing_front(scene):
+    """(front, room) a drawing was started from, as they are now; None
+    for what is gone."""
+    try:
+        info = json.loads(scene.get(DRAWING_KEY) or '{}')
+    except (TypeError, ValueError):
+        info = {}
+    room = bpy.data.scenes.get(info.get('room') or '')
+    store = bpy.data.objects.get(info.get('store') or '')
+    front = None
+    if store is not None:
+        for obj in [store] + list(store.children_recursive):
+            if is_front(obj) and _store_and_key(obj) == (store, info['key']):
+                front = obj
+                break
+    return front, room
+
+
 # ---- Per-front choice ---------------------------------------------------
 
 def _store_and_key(front_obj):
@@ -317,8 +565,31 @@ def set_settings(front_obj, values):
         if key in store:
             del store[key]
     else:
-        store[key] = json.dumps(dict(DEFAULTS, **values))
+        values = dict(DEFAULTS, **values)
+        if values['shape'] == 'DRAWN':
+            _fill_drawn(values, settings(front_obj))
+        store[key] = json.dumps(values)
     sync(front_obj)
+
+
+def _fill_drawn(values, before):
+    """Give settings asking for a drawn pattern its outlines: those they
+    carry, the named pattern's, or the file's first pattern. With none to
+    use, the shape stays as it was."""
+    if values['outlines']:
+        return
+    if before and before['outlines'] and before['drawn'] == values['drawn']:
+        values['outlines'] = before['outlines']
+        return
+    kept = patterns()
+    if values['drawn'] in kept:
+        values['outlines'] = kept[values['drawn']]['outlines']
+    elif kept:
+        name = next(iter(kept))
+        values.update(kept[name], drawn=name, count=1, alt_width=0.0)
+    else:
+        was = before['shape'] if before else 'SLOT'
+        values['shape'] = 'SLOT' if was == 'DRAWN' else was
 
 
 def change(front_obj, **values):
@@ -335,6 +606,33 @@ def _modifier(front_obj):
                 and mod.node_group.name == NODE_GROUP_NAME):
             return mod
     return None
+
+
+def _field_box(front_obj):
+    """(bottom, top, y0, y1) of the front's panel field about the middle
+    of the front, or None on a slab."""
+    if 'HB_DOOR_FRAME' not in front_obj or 'HB_STATIC_SLAB' in front_obj:
+        return None
+    me = front_obj.data
+    field = [me.vertices[i].co for poly in me.polygons
+             if poly.material_index in door_vents._PANEL_SLOTS
+             for i in poly.vertices]
+    if not field:
+        return None
+    mid = [(min(v.co[a] for v in me.vertices)
+            + max(v.co[a] for v in me.vertices)) / 2.0 for a in (0, 1)]
+    return (min(c.x for c in field) - mid[0],
+            max(c.x for c in field) - mid[0],
+            min(c.y for c in field) - mid[1],
+            max(c.y for c in field) - mid[1])
+
+
+def drawn_position(front_obj, cx, cy):
+    """Position settings putting a pattern's centre at (across, up) from
+    the middle of the front."""
+    off_x, off_y = door_vents._panel_offset(front_obj)
+    return {'position': 'CENTER', 'distance': cy - off_x,
+            'across': cx + off_y}
 
 
 def _field_height(front_obj):
@@ -394,6 +692,7 @@ def sync(front_obj):
         off_x = -anchor * (s['distance'] + high / 2.0)
     else:
         off_x += s['distance']
+    off_y -= s['across']
     cutter = _cutter(outlines)
     for name, value in (('Cutter', cutter), ('Anchor', anchor),
                         ('Offset X', off_x), ('Offset Y', off_y)):
@@ -437,6 +736,7 @@ def owner(front_obj):
             'even': _field('even', type='BOOLEAN'),
             'position': _field('position', type='ENUM', items=POSITIONS),
             'distance': _field('distance', **size),
+            'across': _field('across', **size),
         })
     return P.owner(front_obj, SCHEMA)
 
@@ -461,6 +761,7 @@ def fields():
          when(lambda o: o.position == 'CENTER')),
         ('distance', 'distance', "Distance from Edge",
          when(lambda o: o.position != 'CENTER')),
+        ('distance', 'across', "Move Right", when()),
     )
 
 

@@ -51,6 +51,13 @@ def draw_object_mode_right_click_menu(self, context):
     if not menu_id and ops_general.draw_attach_items(layout, context):
         layout.separator()
 
+    # Outlines drawn on a detail can be cut through a front.
+    if bpy.ops.hb_face_frame.save_vent_pattern.poll():
+        layout.operator_context = 'INVOKE_REGION_WIN'
+        layout.operator("hb_face_frame.save_vent_pattern",
+                        icon='MESH_GRID')
+        layout.separator()
+
     # A copied cabinet can be pasted from wherever the user right-clicks,
     # in any room.
     from ..operators import cabinet_clipboard
