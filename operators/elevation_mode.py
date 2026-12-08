@@ -1880,22 +1880,30 @@ def _drop_contents(items):
 
 # ---- Closets -------------------------------------------------------------------
 
+# A closet bay's number (hb_2d_number) is lettered under its width, so an
+# annotation source leaves its own out.
+LETTERS_BAY_NUMBERS = True
+
+
 def _closet_bays(it, Fi, wall):
-    """(x0, x1) of each bay of a closet run, along the wall. A corner L
-    unit has no bays: it is one opening, measured on its own wall only
-    (the wall it turns onto sees its side)."""
+    """(x0, x1, number) of each bay of a closet run, along the wall, with
+    the opening number it is labelled with ('' for none). A corner L unit
+    has no bays: it is one opening, measured on its own wall only (the
+    wall it turns onto sees its side)."""
     obj = it.obj
     if not obj.get('IS_CLOSET_STARTER_CAGE'):
         return []
     if str(obj.get('CLASS_NAME', '')).startswith('LShelf'):
-        return [(it.x0, it.x1)] if obj.parent == wall else []
+        return ([(it.x0, it.x1, str(obj.get('hb_2d_number') or ''))]
+                if obj.parent == wall else [])
     spans = []
     for bay in obj.children:
         if not bay.get('IS_CLOSET_BAY_CAGE'):
             continue
         box = _wall_box(bay, Fi)
         if box is not None and box[1] - box[0] > MERGE:
-            spans.append((box[0], box[1]))
+            spans.append((box[0], box[1],
+                          str(bay.get('hb_2d_number') or '')))
     return sorted(spans)
 
 
@@ -2455,6 +2463,10 @@ def _text_object_notes(scene, wall):
                 continue
             body = obj.data.body.strip()
             if not body:
+                continue
+            if obj.get('IS_ELEVATION_CLOSET_NUMBER') and body.isdigit():
+                # An opening number stands right where its width goes; it
+                # is lettered under the width instead (bay_numbers).
                 continue
             mw = _note_world(obj) if obj.get(HIDE_TAG) else obj.matrix_world
             normal = mw.col[2].xyz
@@ -3547,6 +3559,9 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
             # A stile run down to the floor as a furniture leg.
             if side < 0 and dims[-1]['stile']                     and (it.name, round(a, 4)) in ff_all['legs']:
                 dims[-1]['tag'] = "LEG"
+            number = bay_numbers.get((it.name, round(a, 4)))
+            if number:
+                dims[-1]['tag'] = number
 
     # Below the floor: the face frames' stiles and openings, the
     # floor-standing run, then the overall length.
@@ -3554,9 +3569,14 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
     # its own (the panels between them are not dimensioned), below the
     # floor for a floor run, above the wall for a hanging one.
     closet_low, closet_up = [], []
+    # Each bay's opening number, lettered under its width.
+    bay_numbers = {}
     for it in items:
         row = closet_low if it.z0 < KICK_MAX else closet_up
-        row += [(a, b, it) for a, b in _closet_bays(it, fr[1], wall)]
+        for a, b, number in _closet_bays(it, fr[1], wall):
+            row.append((a, b, it))
+            if number:
+                bay_numbers[(it.name, round(a, 4))] = number
     t = 0
     detail = (ff['lower'] if ff else []) + closet_low
     if detail:
