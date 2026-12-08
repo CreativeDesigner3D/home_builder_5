@@ -172,6 +172,10 @@ def check_fit(target, item):
     ow = ops_cabinet._opening_width_in(target)
     if mw and ow is not None and ow + 1e-6 < mw:
         return False, 'Opening is %g" wide, needs %g"' % (round(ow, 3), mw)
+    shallow = ops_cabinet.accessory_too_shallow(item, target)
+    if shallow:
+        return False, 'Cabinet is %g" deep, needs %g"' % (
+            round(shallow[0], 3), shallow[1])
     return True, ""
 
 

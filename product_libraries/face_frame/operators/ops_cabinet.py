@@ -5457,6 +5457,57 @@ def _accessory_min_width_in(item, target):
     return mw
 
 
+def _accessory_min_depth_in(item, target):
+    """Minimum cabinet depth of catalog ``item`` going into ``target``, in
+    inches, or None. A product with ``inset_add_d`` needs that much more
+    behind full or partial inset doors."""
+    md = item.get('min_depth') if item else None
+    if md is None:
+        return None
+    add = item.get('inset_add_d')
+    if add and target is not None:
+        from .. import break_cover
+        root = types_face_frame.find_cabinet_root(target)
+        if break_cover.overlay_type(root) in _INSET_OVERLAYS:
+            md += add
+    return md
+
+
+def _cabinet_depth_in(target):
+    """Depth, in inches, of the cabinet at ``target`` (an opening or a
+    region in one): its bay's, which can differ from the cabinet's."""
+    if target is None:
+        return None
+    bay = _find_bay(target)
+    props = getattr(bay, 'face_frame_bay', None) if bay is not None else None
+    if props is None:
+        root = types_face_frame.find_cabinet_root(target)
+        props = getattr(root, 'face_frame_cabinet', None) \
+            if root is not None else None
+    return meter_to_inch(props.depth) if props is not None else None
+
+
+def accessory_too_shallow(item, target):
+    """(depth, minimum) in inches when the cabinet at ``target`` is
+    shallower than catalog ``item`` needs, else None."""
+    md = _accessory_min_depth_in(item, target)
+    depth = _cabinet_depth_in(target) if md is not None else None
+    if depth is None or depth + 1e-4 >= md:
+        return None
+    return depth, md
+
+
+def _draw_min_depth(box, item, target):
+    md = _accessory_min_depth_in(item, target)
+    if md is None:
+        return
+    box.label(text="Minimum cabinet depth: %g\"" % md)
+    shallow = accessory_too_shallow(item, target)
+    if shallow:
+        box.label(text="Cabinet is %g\" deep - below the minimum"
+                  % round(shallow[0], 3), icon='ERROR')
+
+
 def _find_pullout_openings(bay_obj):
     """Descendant opening cages of bay_obj whose front_type is PULLOUT."""
     found = []
@@ -5671,6 +5722,7 @@ class hb_face_frame_OT_add_interior_accessory(bpy.types.Operator):
             return
         box.label(text="Accessory: %s" % item.get('name', self.product))
         target = _resolve_interior_target(self, context)
+        _draw_min_depth(box, item, target)
         mw = _accessory_min_width_in(item, target)
         if mw is None:
             box.label(text="Minimum opening width: not specified")
@@ -5829,6 +5881,7 @@ def _draw_accessory_notes(box, item, code, is_pullout, region_pullout, ow_in,
                        "(front unchanged)", icon='INFO')
     elif is_pullout:
         box.label(text="Adds a pullout front to the opening", icon='INFO')
+    _draw_min_depth(box, item, target)
     mw = _accessory_min_width_in(item, target)
     if mw is None:
         box.label(text="Minimum opening width: not specified")
