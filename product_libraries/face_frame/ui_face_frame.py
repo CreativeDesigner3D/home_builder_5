@@ -1888,7 +1888,11 @@ def draw_drawer_insert_settings(layout, item, show_hint=True):
     """
     kind = types_face_frame.render_hint_kind(item.accessory_render)
     if not kind:
-        if show_hint:
+        from . import accessory_models
+        if accessory_models.has_rack_side(item.accessory_code):
+            layout.prop(item, 'accessory_rack_side')
+        if (show_hint
+                and accessory_models.model_for(item.accessory_code) is None):
             layout.label(text="This accessory is listed, not modeled",
                          icon='INFO')
         return

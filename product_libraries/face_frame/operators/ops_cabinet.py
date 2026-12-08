@@ -6335,7 +6335,8 @@ class hb_face_frame_OT_accessory_menu(bpy.types.Operator):
     @staticmethod
     def _draw_item_settings(layout, ffo, props):
         """Settings for the highlighted accessory: the door a single
-        door-mounted rack goes on, when there is a pair of doors."""
+        door-mounted rack goes on, when there is a pair of doors, and the
+        side an L-shaped unit's rack stands on."""
         idx = props.interior_items_index
         if not (0 <= idx < len(props.interior_items)):
             return
@@ -6347,6 +6348,9 @@ class hb_face_frame_OT_accessory_menu(bpy.types.Operator):
                 and getattr(ffo, 'hinge_side', '') == 'DOUBLE'
                 and item.accessory_qty < 2):
             layout.prop(item, 'accessory_door')
+        from .. import accessory_models
+        if accessory_models.has_rack_side(item.accessory_code):
+            layout.prop(item, 'accessory_rack_side')
 
     def _draw_choice(self, context, layout, tgt, code, item):
         is_pullout = item.get('host') == _ACCESSORY_PULLOUT_HOST

@@ -795,13 +795,18 @@ def _item_fields(it, index=0, owner_name=""):
     elif k == 'CLOSET_ROD':
         f.append(('distance', 'rod_distance_from_top', "Distance From Top"))
     elif k == 'ACCESSORY':
+        from . import accessory_models
         if it.accessory_code:
             f.append(('value', lambda o: o.accessory_code, "Code"))
         f += [
             ('text', 'accessory_label', "Label"),
             ('number', 'accessory_qty', "Quantity"),
             ('label', None, "This accessory is listed, not modeled",
-             {'when': lambda o: not _render_kind(o)}),
+             {'when': lambda o: not _render_kind(o)
+              and accessory_models.model_for(o.accessory_code) is None}),
+            ('enum', 'accessory_rack_side', "Rack Side",
+             {'when': lambda o:
+              accessory_models.has_rack_side(o.accessory_code)}),
             # A divider insert: its spaces and how far it crosses
             ('bool', 'divider_lengthwise', "Run Lengthwise",
              {'when': lambda o: _render_kind(o) == 'DIVIDER'}),

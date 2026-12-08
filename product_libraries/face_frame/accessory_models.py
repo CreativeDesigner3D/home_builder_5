@@ -142,6 +142,15 @@ def model_for(code):
     return model, params
 
 
+# Models with a tall rack down one side, left or right per item.
+RACK_SIDE_MODELS = {'under_sink_l'}
+
+
+def has_rack_side(code):
+    spec = model_for(code)
+    return spec is not None and spec[0] in RACK_SIDE_MODELS
+
+
 def _p(params, key, default):
     try:
         return float(params.get(key, default))
@@ -312,12 +321,16 @@ def descriptor(rect, cage_dim_y, item, front_y, back_setback):
     if w <= inch(0.5) or h <= inch(0.5) or depth <= inch(0.5):
         return None
     label = getattr(item, 'accessory_label', '') or item.accessory_code
+    params = dict(params)
+    if model in RACK_SIDE_MODELS:
+        params['rack_side'] = getattr(item, 'accessory_rack_side',
+                                      'RIGHT').lower()
     return {
         'kind':     'ACCESSORY_MODEL',
         'role':     ROLE,
         'name':     '%s Model' % label,
         'model':    model,
-        'params':   dict(params),
+        'params':   params,
         'position': (x0, front_y, z0),
         'dims':     (w, depth, h),
     }

@@ -12739,6 +12739,14 @@ class Face_Frame_Interior_Item(bpy.types.PropertyGroup):
                ('RIGHT', "Right Door", "Mount on the right door")],
         default='LEFT', update=_update_cabinet_dim,
     )  # type: ignore
+    # ACCESSORY: which side the tall rack of an L-shaped unit stands on.
+    accessory_rack_side: EnumProperty(
+        name="Rack Side",
+        description="Which side of the unit the tall rack is on",
+        items=[('LEFT', "Left", "Tall rack on the left"),
+               ('RIGHT', "Right", "Tall rack on the right")],
+        default='RIGHT', update=_update_cabinet_dim,
+    )  # type: ignore
     divider_lengthwise: BoolProperty(
         name="Run Front to Back",
         description="Turn the divider(s) to run front-to-back, splitting "
