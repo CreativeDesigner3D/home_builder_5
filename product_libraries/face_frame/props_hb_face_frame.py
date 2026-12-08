@@ -4811,6 +4811,13 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             row.prop(self, dropdown_attr, text=label)
         row.prop(self, base + "_is_custom", text="",
                  icon='GREASEPENCIL', toggle=True)
+        # A row that can be left off the style section page.
+        if base.startswith("ss_"):
+            show = "ss_show_" + base[3:]
+            if hasattr(self, show):
+                row.prop(self, show, text="", toggle=True,
+                         icon='HIDE_OFF' if getattr(self, show)
+                         else 'HIDE_ON')
 
     def _draw_finish_reference(self, col, ref_name_attr, ref_image_attr):
         """Compact reference row beneath a finish field: a ref NAME (appended
@@ -4872,9 +4879,6 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         self._draw_toggle_field(col, "finish_overlay", "Overlay", "ss_overlay")
         self._draw_toggle_field(col, "ss_corner_treatment", "Corner Treatment")
         self._draw_toggle_field(col, "ss_fin_opening_edge", "Fin Opening Edge")
-        col.label(text="Style Section Page")
-        col.prop(self, "ss_show_corner_treatment")
-        col.prop(self, "ss_show_fin_opening_edge")
         # Face frame size grid is large; collapsed by default.
         row = box.row()
         row.alignment = 'LEFT'
@@ -4992,9 +4996,6 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         col = box.column(align=True)
         self._draw_toggle_field(col, "ss_drawer_slides", "Drawer Slides")
         self._draw_toggle_field(col, "ss_drawer_box_construction", "Box Construction")
-        col.label(text="Style Section Page")
-        col.prop(self, "ss_show_drawer_slides")
-        col.prop(self, "ss_show_drawer_box_construction")
         # Drawer-box brand logo (FILE_PATH image) -- plain file-picker row; the
         # Style Section page renders the logo in the DRAWERS section when set.
         col.prop(self, "ss_drawer_box_brand", text="Box Brand Logo")

@@ -61,7 +61,8 @@ buttons, each an icon that names itself on hover: ``(icon, label,
 operator[, kwargs[, when]])``, ``when`` taking the owner), ``notes`` (lines of text a callable
 works out from the context) and ``gap`` (space). A field may carry a dict after its label: ``when``
 hides it unless the callable, given the owner, says so; ``thumb`` maps
-a choice to its picture.
+a choice to its picture; ``eye`` names a bool shown as an eye chip at the
+row's end, for a value that can be left off what is printed.
 """
 
 import bpy
@@ -1559,6 +1560,9 @@ def _field_entries(context, field, owner, x, top, row_w, row_h, s):
     clear = fkind == 'file' and bool(getattr(owner, prop, ""))
     chip_room = ((CHIP + ARROW_GAP) * s
                  if (chip_prop or remove or clear or action) else 0.0)
+    eye = options.get('eye')
+    eye_room = (CHIP + ARROW_GAP) * s if eye else 0.0
+    chip_room += eye_room
     rect = (x, top - row_h, row_w - chip_room, row_h)
     # The label column is measured on the full row, so a row that gives
     # up room to a chip still lines its value up with its neighbours.
@@ -1600,6 +1604,11 @@ def _field_entries(context, field, owner, x, top, row_w, row_h, s):
     chip = CHIP * s
     chip_rect = (x + row_w - chip, top - row_h + (row_h - chip) / 2.0,
                  chip, chip)
+    if eye:
+        # Outermost, so it stays put as the other chip comes and goes.
+        out.append(('toggle_chip', owner, eye, chip_rect,
+                    bool(getattr(owner, eye, True)), 'eye'))
+        chip_rect = (chip_rect[0] - eye_room,) + chip_rect[1:]
     if chip_prop:
         out.append(('toggle_chip', owner, chip_prop, chip_rect,
                     bool(getattr(owner, chip_prop, False)), glyph))
@@ -2031,6 +2040,13 @@ def paint(entries, mx, my):
                     if not draw_icon('unlock' if on else 'lock', rect,
                                      color):
                         _glyph_lock(shader, rect, not on, color)
+                elif glyph == 'eye':
+                    draw_icon('eye' if on else 'eye_off', rect, color)
+                    shader.bind()
+                    if c_hot:
+                        note_tip(rect, "On the Style Section page"
+                                 if on else
+                                 "Hidden from the Style Section page")
                 else:
                     glyph_rename(shader, rect, color)
             elif kind == 'clear_chip':

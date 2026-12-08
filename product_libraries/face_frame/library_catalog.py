@@ -551,11 +551,11 @@ def _cabinet_style_fields():
          {'when': lambda p: (_interior_differs(p)
                              and p.show_interior_color_in_2d)}),
         ('choice', 'finish_overlay', "Overlay", {'custom': 'ss_overlay'}),
-        ('choice', 'ss_corner_treatment', "Corner Treatment"),
-        ('choice', 'ss_fin_opening_edge', "Fin Opening Edge"),
-        ('label', None, "Style Section Page"),
-        ('bool', 'ss_show_corner_treatment', "Show Corner Treatment"),
-        ('bool', 'ss_show_fin_opening_edge', "Show Fin Opening Edge"),
+        # The eye leaves a row off the style section page.
+        ('choice', 'ss_corner_treatment', "Corner Treatment",
+         {'eye': 'ss_show_corner_treatment'}),
+        ('choice', 'ss_fin_opening_edge', "Fin Opening Edge",
+         {'eye': 'ss_show_fin_opening_edge'}),
         # Sixteen sizes by three cabinet types read best as the grid they
         # are, so they open in one rather than filling the panel a greyed
         # row at a time. A rail follows the overlay until its padlock is
@@ -1438,12 +1438,11 @@ _DRAWER_STYLE_FIELDS = (
     # Drawer front styles with an edge of their own don't follow the
     # two rows above; name them so a mismatch can be traced.
     ('value', _drawer_fronts_own_edge, "Own Edge"),
-    ('choice', 'ss_drawer_slides', "Drawer Slides"),
-    ('choice', 'ss_drawer_box_construction', "Box Construction"),
+    ('choice', 'ss_drawer_slides', "Drawer Slides",
+     {'eye': 'ss_show_drawer_slides'}),
+    ('choice', 'ss_drawer_box_construction', "Box Construction",
+     {'eye': 'ss_show_drawer_box_construction'}),
     ('file', 'ss_drawer_box_brand', "Box Brand Logo"),
-    ('label', None, "Style Section Page"),
-    ('bool', 'ss_show_drawer_slides', "Show Drawer Slides"),
-    ('bool', 'ss_show_drawer_box_construction', "Show Box Construction"),
 )
 
 
