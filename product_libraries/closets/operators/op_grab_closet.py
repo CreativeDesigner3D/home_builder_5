@@ -33,6 +33,7 @@ from bpy_extras import view3d_utils
 from .... import units
 from ....units import inch
 from ....hb_types import GeoNodeCage, GeoNodeCutpart
+from .. import drop_dims_closets
 from .. import types_closets
 from ...face_frame import split_preview
 
@@ -440,6 +441,29 @@ def _collect_boundaries(scene, mode=None):
     return out
 
 
+def _bay_width_dims(root):
+    """Every bay's opening width as drop_dims entries: a line across the
+    front of the bay, below the middle so it stays clear of the closet's
+    own labels."""
+    out = []
+    bays = sorted([c for c in root.children
+                   if c.get(types_closets.TAG_BAY_CAGE)],
+                  key=lambda o: o.get('hb_bay_index', 0))
+    for bay in bays:
+        w, h = split_preview._cage_dims(bay)
+        if w <= 0.0 or h <= 0.0:
+            continue
+        try:
+            d = GeoNodeCage(bay).get_input('Dim Y')
+        except Exception:
+            d = 0.0
+        mw = split_preview._world_matrix(bay)
+        out.append((mw @ Vector((0.0, -d, h * 0.35)),
+                    mw @ Vector((w, -d, h * 0.35)),
+                    drop_dims_closets.label_for(w), False))
+    return out
+
+
 def _screen_seg(region, rv3d, b):
     a = view3d_utils.location_3d_to_region_2d(region, rv3d, b['p0'])
     c = view3d_utils.location_3d_to_region_2d(region, rv3d, b['p1'])
@@ -628,6 +652,7 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
     def _finish(self, context, cancelled=False):
         global _drag_op
         _drag_op = None
+        drop_dims_closets.hide()
         try:
             context.window.cursor_modal_restore()
         except Exception:
@@ -654,6 +679,15 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
         self._px_per_unit = max(self._axis2d.length, 1e-6)
         self._axis2d.normalize()
         self._snapshot = self._take_snapshot(b)
+        self._show_bay_widths()
+
+    def _show_bay_widths(self):
+        """While an end of the closet is dragged, the opening width each
+        bay comes out to."""
+        b = self._drag_boundary
+        root = bpy.data.objects.get(b['root'])
+        if root is not None and b['kind'] in ('END_L', 'END_R'):
+            drop_dims_closets.show(_bay_width_dims(root))
 
     @staticmethod
     def _end_shift_vector(root, shift):
@@ -1013,6 +1047,7 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
                                  + self._end_shift_vector(root, shift))
             sp.width = new_w
             self._drag_text = "W " + units.unit_to_string(us, new_w)
+            self._show_bay_widths()
         elif b['kind'] == 'TOP':
             sp = root.hb_closet_starter
             new_h = self._snap_height(snap['height'] + delta, event)
