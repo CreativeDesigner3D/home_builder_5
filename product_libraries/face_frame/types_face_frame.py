@@ -16378,6 +16378,8 @@ class FaceFrameCabinet(GeoNodeCage):
         when a box is built some other way. A box with no subfront has
         no front panel, so its inside starts at the front face.
         """
+        if box_obj.get('HB_NO_DRAWER_BOX'):
+            return 0.0, 0.0, 0.0
         side = cls.DRAWER_BOX_SIDE_TH
         floor = cls.DRAWER_BOX_INSIDE_FLOOR
         front = side
@@ -17204,6 +17206,25 @@ class FaceFrameCabinet(GeoNodeCage):
         if box_dy <= 0.0:
             return None
         chase_notch = notch_w is not None
+
+        # A unit that mounts on the glides itself and carries the drawer
+        # face is built in place of the box, on an empty standing where
+        # the box would.
+        if op_props is not None and any(
+                it.kind == 'ACCESSORY' and
+                parse_render_hint(it.accessory_render)[0]
+                in misc_accessory_models.NO_DRAWER_BOX_KINDS
+                for it in op_props.interior_items):
+            mount = bpy.data.objects.new('Drawer Unit', None)
+            bpy.context.scene.collection.objects.link(mount)
+            mount.parent = pivot_obj
+            mount.location = (op_x - a_x, op_y - a_y, op_z - a_z)
+            mount.empty_display_size = inch(0.5)
+            mount.hide_select = True
+            mount['HB_NO_DRAWER_BOX'] = True
+            self._spawn_drawer_inserts(mount, box_dx, box_dy, box_dz,
+                                       op_props)
+            return None
 
         box = GeoNodeDrawerBox()
         box.create('Drawer Box')

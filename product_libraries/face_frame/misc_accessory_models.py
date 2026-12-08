@@ -223,6 +223,10 @@ DRAWER_INSERT_KINDS = {
     'CANISTER_RACK':      ('misc:canister_rack', 7.0, True),
 }
 
+# Units that mount on the drawer glides themselves, with the drawer face
+# fixed to the unit: no drawer box is built around them.
+NO_DRAWER_BOX_KINDS = {'DRYING_RACK', 'IRONING_BOARD'}
+
 PEG_BOARD_T = inch(0.5)
 MAT_T = inch(0.125)
 
@@ -301,6 +305,15 @@ def _side_slides(m, inner, z0, z1, y0, y1):
     for x0, x1 in ((inner.x0, inner.x0 + inch(0.5)),
                    (inner.x1 - inch(0.5), inner.x1)):
         m.box(x0, x1, y0, y1, z0, z1, STEEL)
+
+
+def _unit_glides(m, inner):
+    """The glides a unit with no drawer box rides on, one each side.
+    Returns the room left between them (x0, x1)."""
+    t = inch(0.5)
+    z1 = inner.z0 + inch(1.75)
+    _side_slides(m, inner, inner.z0, z1, inner.y0, inner.y1)
+    return inner.x0 + t, inner.x1 - t
 
 
 def _upper_tray(host, m, inner, depth_frac, height, slots):
@@ -395,11 +408,12 @@ def _file_rails(host, box_obj, inner, item, params, cursor=None):
 
 def _drying_rack(host, box_obj, inner, item, params, cursor=None):
     """Drying rack drawer: a maple frame with stainless rods across it,
-    folded in two layers inside the drawer."""
+    folded in two layers. It rides on the glides itself, the drawer face
+    on the front of the frame."""
     m = _Mesh()
     rods = int(params.get('RODS', 15))
-    x0, x1 = inner.x0 + inch(0.25), inner.x1 - inch(0.25)
-    y0, y1 = inner.y0 + inch(0.25), inner.y1 - inch(0.25)
+    x0, x1 = _unit_glides(m, inner)
+    y0, y1 = inner.y0, inner.y1 - inch(0.25)
     rail_w, rail_h = inch(1.0), inch(0.75)
     half = max(1, rods // 2)
     for layer, (z, n) in enumerate(((inner.z0 + inch(0.25), rods - half),
@@ -494,19 +508,20 @@ def _grooming(host, box_obj, inner, item, params, cursor=None):
 
 def _ironing_board(host, box_obj, inner, item, params, cursor=None):
     """Ironing board drawer: the board folded flat on its steel frame,
-    stored behind the drawer face."""
+    on the glides behind the drawer face."""
     m = _Mesh()
+    gx0, gx1 = _unit_glides(m, inner)
     bw = min(inch(11.75), inner.x1 - inner.x0 - inch(1.0))
     cx = (inner.x0 + inner.x1) / 2.0
     x0, x1 = cx - bw / 2.0, cx + bw / 2.0
     y0, y1 = inner.y0 + inch(0.5), inner.y1 - inch(0.5)
     z = inner.z0
     # Frame: two steel channels along the sides, cross bars.
-    for xa in (inner.x0 + inch(0.25), inner.x1 - inch(1.25)):
+    for xa in (gx0, gx1 - inch(1.0)):
         m.box(xa, xa + inch(1.0), inner.y0, inner.y1, z, z + inch(1.0),
               STEEL)
     for y in (y0 + inch(1.0), y1 - inch(1.0)):
-        m.box(inner.x0 + inch(1.25), inner.x1 - inch(1.25),
+        m.box(gx0 + inch(1.0), gx1 - inch(1.0),
               y - inch(0.375), y + inch(0.375), z + inch(0.25), z + inch(0.75),
               STEEL)
     # Folded board: two layers, the nose rounded.
