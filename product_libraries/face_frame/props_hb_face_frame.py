@@ -7620,6 +7620,18 @@ def _update_insert_half(self, context):
     _update_cabinet_dim(self, context)
 
 
+def _update_stile_to_floor(self, context):
+    """Stile to Floor change. On an applied panel the notch the flag
+    turns off is cut by the host cabinet's recalc, so run that too."""
+    _update_cabinet_dim(self, context)
+    from . import types_face_frame
+    root = types_face_frame.find_cabinet_root(self.id_data)
+    if (root is not None
+            and root.get(types_face_frame.TAG_APPLIED_PANEL_SIDE)
+            and root.parent is not None):
+        types_face_frame.recalc_applied_panel_host(root.parent)
+
+
 def _update_bottom_rail(self, context):
     """Bottom rail width / lock change. On an applied panel the opening
     above the bottom rail is sized off the host cabinet's mid rail, but
@@ -10438,11 +10450,11 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
     # for FLUSH so the wide bottom rail butts into a full-height stile.
     extend_left_stile_to_floor: BoolProperty(
         name="Extend Left Stile To Floor", default=False,
-        update=_update_cabinet_dim,
+        update=_update_stile_to_floor,
     )  # type: ignore
     extend_right_stile_to_floor: BoolProperty(
         name="Extend Right Stile To Floor", default=False,
-        update=_update_cabinet_dim,
+        update=_update_stile_to_floor,
     )  # type: ignore
 
     # Refrigerator cabinet: per-cabinet opening height + per-side raise.

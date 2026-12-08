@@ -24002,6 +24002,11 @@ def recalculate_face_frame_cabinet(obj):
 
     _send_parts_home(root)
 
+    # A combined island end is built by the other run: when this one's
+    # kick or stile changed under it, rebuild that run as well.
+    for partner in island_pair.stale_carriers(root):
+        recalculate_face_frame_cabinet(partner)
+
     for hook in tuple(POST_RECALC_HOOKS):
         try:
             hook(root)

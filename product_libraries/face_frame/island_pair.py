@@ -459,6 +459,38 @@ def combine_end(carrier, carrier_side, other, other_side, condition=None):
 # Keeping it right
 # ---------------------------------------------------------------------------
 
+def stale_carriers(root):
+    """Cabinets carrying a combined end over one of `root`'s ends whose
+    panel was built for what `root` was before: its toe kick, its stile
+    to the floor or its face frame has changed since. (A depth change
+    already rebuilds both, through the exposure pass.)"""
+    out = []
+    for side in _SIDES:
+        if not end_is_covered(root, side):
+            continue
+        link = end_link(root, side)
+        if link is None:
+            continue
+        other, other_side, _role = link
+        # The far half must agree it carries this end and still have a
+        # finish to carry; sync leaves it alone otherwise.
+        raw = _raw_link(other, other_side)
+        cab = other.face_frame_cabinet
+        key = other_side.lower()
+        if (raw is None or raw[0] != root.name or raw[2] != CARRIER
+                or getattr(cab, f'{key}_finished_end_condition')
+                == 'UNFINISHED'):
+            continue
+        built = far_end_notch(other, other_side) + (
+            far_face_frame(other, other_side),)
+        wanted = _far_end_kick(root, side) + (
+            root.face_frame_cabinet.face_frame_thickness,)
+        if (any(abs(a - b) > 1e-5 for a, b in zip(built, wanted))
+                and other not in out):
+            out.append(other)
+    return out
+
+
 def sync(root):
     """Bring one cabinet's ends in line with the arrangements they are
     in.
