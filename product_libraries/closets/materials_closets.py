@@ -1078,7 +1078,9 @@ def _finish(objs, carcass_name=None, front_name=None):
                 mat = plain if want == 'VERTICAL' else turned
             else:
                 mat = turned if want == 'VERTICAL' else plain
-        elif role in ctop_roles:
+        elif (role in ctop_roles
+              or types_closets.is_slab_countertop(child)):
+            # A slab top carries a loose part's role.
             mat, edge = ctop, ctop_edge
         elif role == role_fence:
             # A purchased metal rail. It takes the finish chosen for its
