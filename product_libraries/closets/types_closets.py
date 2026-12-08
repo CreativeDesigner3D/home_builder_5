@@ -3403,7 +3403,8 @@ class ClosetStarter(GeoNodeCage):
                     part.set_input('Thickness', st)
                     _set_part_hidden(sh, False)
                     boundaries.append(z_off)
-                    self._lay_out_shelf_cleat(sh, bay_obj, bay, st)
+                    self._lay_out_shelf_cleat(sh, bay_obj, bay, st,
+                                              sh.location.z)
 
                 bottoms = [0.0] + [b + st for b in boundaries]
                 tops = boundaries + [bay['interior_h']]
@@ -3573,7 +3574,8 @@ class ClosetStarter(GeoNodeCage):
                     # Its cleat hangs under it across the column, as
                     # a bay shelf's does across the bay.
                     self._lay_out_shelf_cleat(
-                        child, _bay, {'width': width}, st)
+                        child, _bay, {'width': width}, st,
+                        opening.location.z + z)
             elif role == PART_ROLE_CLEAT:
                 # A cleat dropped into an opening spans it at the back
                 # the way a bay's cleat spans the bay, and rides the
@@ -6061,10 +6063,16 @@ class ClosetStarter(GeoNodeCage):
             obj['hb_cubby_index'] = len(shelves)
             shelves.append(obj)
 
-    def _lay_out_shelf_cleat(self, shelf, bay_obj, bay, st):
+    def _lay_out_shelf_cleat(self, shelf, bay_obj, bay, st, shelf_z):
         """Size and place the cleat under a shelf that carries one. It
-        hangs from the shelf's underside at the back of the bay, the
-        same four inches deep as the wall cleat above it."""
+        hangs from the shelf's underside (``shelf_z`` up the bay) at the
+        back of the bay, the same four inches deep as the wall cleat
+        above it.
+
+        Where the bay's bottom is raised until its own cleat runs into
+        this one, the bay's stays and this one is left out. Raised so
+        far that the bay's cleat has no room under the shelf either, it
+        stands on top of the shelf instead."""
         cleat = next((c for c in shelf.children
                       if c.get('hb_part_role') == PART_ROLE_CLEAT), None)
         if cleat is None:
@@ -6077,10 +6085,24 @@ class ClosetStarter(GeoNodeCage):
         part.set_input('Length', bay['width'])
         part.set_input('Width', const.CLEAT_WIDTH)
         part.set_input('Thickness', st)
+        meets = False
+        bay_cleat = self._bay_part(bay_obj, PART_ROLE_CLEAT)
+        if (bay_cleat is not None and not bay_cleat.hide_viewport
+                and not bay_obj.hb_closet_bay.remove_shelf_cleat):
+            eps = 1e-5
+            low = bay_cleat.location.z
+            high = low + const.CLEAT_WIDTH
+            meets = (low < shelf_z + st + eps
+                     and high > shelf_z - const.CLEAT_WIDTH + eps)
+            on_top = shelf_z + st
+            if (meets and high > shelf_z + eps
+                    and on_top + const.CLEAT_WIDTH
+                    <= bay.get('top_z', 0.0) + eps):
+                bay_cleat.location.z = on_top
         # An island has no wall behind the shelf to cleat to.
         _set_part_hidden(
             cleat,
-            isinstance(self, IslandClosetStarter)
+            isinstance(self, IslandClosetStarter) or meets
             or bay_obj.hb_closet_bay.remove_shelf_cleat)
 
     def _bay_split_shelves(self, bay_obj, side):
