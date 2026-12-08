@@ -7027,6 +7027,9 @@ class Face_Frame_Door_Style(PropertyGroup):
         if result is not False and front_obj.get('hb_part_role') == 'DOOR':
             from . import door_vents
             door_vents.sync(front_obj)
+        if result is not False:
+            from . import vent_cutouts
+            vent_cutouts.sync(front_obj)
         return result
 
     def _assign_style_to_inset_panel(self, panel_obj, record_override):

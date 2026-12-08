@@ -176,12 +176,20 @@ def _build(ng):
         links.new(scale.outputs[0], xf.inputs['Scale'])
         links.new(xf.outputs['Geometry'], join.inputs['Geometry'])
 
+    add_cut(ng, gi, go, join.outputs['Geometry'])
+
+
+def add_cut(ng, gi, go, cutter):
+    """Nodes cutting the ``cutter`` geometry socket out of the group's
+    incoming front and on to its output, the hole walls in the material
+    they cut through. Shared with vent_cutouts."""
+    nodes, links = ng.nodes, ng.links
     mark = nodes.new('GeometryNodeStoreNamedAttribute')
     mark.data_type = 'BOOLEAN'
     mark.domain = 'FACE'
     mark.inputs['Name'].default_value = _WALL_ATTR
     mark.inputs['Value'].default_value = True
-    links.new(join.outputs['Geometry'], mark.inputs['Geometry'])
+    links.new(cutter, mark.inputs['Geometry'])
 
     # A python-built door is several closed parts that touch (stiles,
     # rails, panel, sticking strips), so the exact solver has to treat

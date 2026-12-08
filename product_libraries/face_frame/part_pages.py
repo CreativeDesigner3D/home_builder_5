@@ -100,7 +100,7 @@ def proxy_peers(owner):
     """Peers for a part seen through the width schema, or a door seen
     through its vent schema."""
     from ...operators import prop_proxy
-    from . import door_vents
+    from . import door_vents, vent_cutouts
     try:
         # Not one of the picked parts (and no pending write-all to clear):
         # no peers, without paying for path_from_id on every redraw.
@@ -113,6 +113,12 @@ def proxy_peers(owner):
                 return ()
             return [door_vents.vent_owner(o) for o in _part_peers
                     if o != obj]
+        if path == prop_proxy.PATH_PREFIX + vent_cutouts.SCHEMA:
+            obj = owner.id_data
+            if obj not in _part_peers:
+                return ()
+            return [vent_cutouts.owner(o) for o in _part_peers
+                    if o != obj and vent_cutouts.is_front(o)]
         if path != prop_proxy.PATH_PREFIX + WIDTH_KEY:
             return ()
         if _wrote_all[0]:
@@ -568,6 +574,12 @@ def _pull_locations(context):
             for ident, label, _desc in ops._PULL_LOCATION_ITEMS]
 
 
+def _vent_presets(context):
+    from . import vent_cutouts
+    return [(label, 'hb_face_frame.apply_vent_preset', {'preset': ident})
+            for ident, label, _values in vent_cutouts.PRESETS]
+
+
 def _front_page(context, part_obj, root):
     from ...operators import options_panel
     from . import selected_card
@@ -611,6 +623,12 @@ def _front_page(context, part_obj, root):
         out.extend(options_panel.field_blocks(
             context, door_vents.vent_fields(),
             door_vents.vent_owner(part_obj)))
+    from . import vent_cutouts
+    if vent_cutouts.is_front(part_obj):
+        out.extend(options_panel.field_blocks(
+            context, vent_cutouts.fields(), vent_cutouts.owner(part_obj)))
+        if vent_cutouts.settings(part_obj) is not None:
+            out.append(('pick', ("Vent Pattern", _vent_presets)))
     return out
 
 

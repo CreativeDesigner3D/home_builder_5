@@ -543,6 +543,13 @@ class HOME_BUILDER_MT_face_frame_part_commands(bpy.types.Menu):
                                      text="Add Diamond Vent",
                                      icon='MESH_GRID')
                 op.add = True
+        from . import vent_cutouts
+        if vent_cutouts.is_front(obj):
+            layout.operator("hb_face_frame.vent_cutouts",
+                            text="Vent Cutouts...", icon='MESH_GRID')
+            if vent_cutouts.settings(obj) is not None:
+                layout.operator("hb_face_frame.remove_vent_cutouts",
+                                text="Remove Vent Cutouts", icon='X')
 
         # Door / drawer / pullout / tilt-out fronts: per-opening pull
         # override (applies to every selected front).
@@ -1262,6 +1269,13 @@ class HOME_BUILDER_MT_face_frame_door_part_commands(bpy.types.Menu):
                 text="Remove Diamond Vent" if on else "Add Diamond Vent",
                 icon='X' if on else 'MESH_GRID')
             op.add = not on
+        from . import vent_cutouts
+        if vent_cutouts.is_front(obj):
+            layout.operator("hb_face_frame.vent_cutouts",
+                            text="Vent Cutouts...", icon='MESH_GRID')
+            if vent_cutouts.settings(obj) is not None:
+                layout.operator("hb_face_frame.remove_vent_cutouts",
+                                text="Remove Vent Cutouts", icon='X')
         layout.separator()
         # Front kind: door vs drawer front (only the pull placement /
         # asset differs). Label offers the OTHER kind.

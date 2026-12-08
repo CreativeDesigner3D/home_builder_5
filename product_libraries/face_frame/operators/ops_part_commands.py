@@ -27,6 +27,7 @@ from bpy.props import (BoolProperty, BoolVectorProperty, EnumProperty,
 from .. import types_face_frame
 from .. import types_face_frame_corner
 from .. import cabinet_column
+from .. import vent_cutouts
 from .. import ui_face_frame
 from ....hb_types import GeoNodeCutpart, CabinetPartModifier
 from .... import units
@@ -2813,6 +2814,213 @@ class hb_face_frame_OT_door_vent_options(bpy.types.Operator):
 
 
 # ---------------------------------------------------------------------------
+# Vent cutouts: slots, diamonds and so on cut through doors and drawer
+# fronts (vent_cutouts.py). Applies to every selected front.
+# ---------------------------------------------------------------------------
+
+def _selected_vent_fronts(context):
+    fronts = [o for o in context.selected_objects if vent_cutouts.is_front(o)]
+    obj = context.active_object
+    if vent_cutouts.is_front(obj) and obj not in fronts:
+        fronts.append(obj)
+    return fronts
+
+
+# As _vent_dialog: what the fronts had when the dialog opened, and a hold
+# while it loads its fields.
+_cutout_dialog = {'before': {}, 'loading': False}
+# Dialog field -> setting. ('layout' is taken on an operator.)
+_CUTOUT_FIELDS = {
+    'shape': 'shape', 'arrange': 'layout', 'count': 'count',
+    'width': 'width', 'height': 'height', 'spacing': 'spacing',
+    'alt_width': 'alt_width', 'even': 'even', 'position': 'position',
+    'distance': 'distance',
+}
+
+
+def _load_cutout_fields(op, values):
+    held = _cutout_dialog['loading']
+    _cutout_dialog['loading'] = True
+    try:
+        for field, name in _CUTOUT_FIELDS.items():
+            setattr(op, field, values[name])
+    finally:
+        _cutout_dialog['loading'] = held
+
+
+def _apply_cutout_fields(self, context):
+    """Cut the dialog's pattern into the selected fronts now."""
+    if _cutout_dialog['loading']:
+        return
+    values = {name: getattr(self, field)
+              for field, name in _CUTOUT_FIELDS.items()}
+    for front in _selected_vent_fronts(context):
+        vent_cutouts.set_settings(front, values)
+    screen = getattr(context, 'screen', None)
+    for area in (screen.areas if screen else ()):
+        if area.type == 'VIEW_3D':
+            area.tag_redraw()
+
+
+def _cutout_preset_picked(self, context):
+    if _cutout_dialog['loading'] or self.preset == 'CUSTOM':
+        return
+    _load_cutout_fields(self, vent_cutouts.preset_settings(self.preset))
+    _apply_cutout_fields(self, context)
+
+
+def _cutout_enum(rows):
+    return [(row[0], row[1], "") for row in rows]
+
+
+class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
+    """Cut a pattern of vent openings through the selected fronts"""
+    bl_idname = "hb_face_frame.vent_cutouts"
+    bl_label = "Vent Cutouts"
+    bl_description = ("Cut slots, diamonds or other vent openings through "
+                      "the selected doors and drawer fronts")
+    bl_options = {'UNDO'}
+
+    preset: EnumProperty(
+        name="Pattern",
+        items=[('CUSTOM', "Custom", "Type the sizes below")]
+        + _cutout_enum(vent_cutouts.PRESETS),
+        update=_cutout_preset_picked, options={'SKIP_SAVE'})  # type: ignore
+    shape: EnumProperty(
+        name="Shape", items=_cutout_enum(vent_cutouts.SHAPES),
+        update=_apply_cutout_fields)  # type: ignore
+    arrange: EnumProperty(
+        name="Layout", items=_cutout_enum(vent_cutouts.LAYOUTS),
+        update=_apply_cutout_fields)  # type: ignore
+    count: IntProperty(
+        name="Cutouts", default=3, min=1, max=vent_cutouts.MAX_COUNT,
+        update=_apply_cutout_fields)  # type: ignore
+    width: FloatProperty(
+        name="Cutout Width", subtype='DISTANCE', unit='LENGTH', precision=4,
+        min=vent_cutouts.MIN_SIZE, update=_apply_cutout_fields)  # type: ignore
+    height: FloatProperty(
+        name="Cutout Height", subtype='DISTANCE', unit='LENGTH', precision=4,
+        min=vent_cutouts.MIN_SIZE, update=_apply_cutout_fields)  # type: ignore
+    spacing: FloatProperty(
+        name="Space Between", subtype='DISTANCE', unit='LENGTH', precision=4,
+        min=0.0, update=_apply_cutout_fields,
+        description="Clear space between one cutout and the next. On a "
+                    "cross, between the two facing cutouts")  # type: ignore
+    alt_width: FloatProperty(
+        name="Every Other Width", subtype='DISTANCE', unit='LENGTH',
+        precision=4, min=0.0, update=_apply_cutout_fields,
+        description="Width of every second cutout. 0 makes them all "
+                    "the same")  # type: ignore
+    even: BoolProperty(
+        name="Space Evenly", update=_apply_cutout_fields,
+        description="Share the cutouts out evenly over the height of the "
+                    "panel, or of the whole front on a slab")  # type: ignore
+    position: EnumProperty(
+        name="Position", items=_cutout_enum(vent_cutouts.POSITIONS),
+        update=_apply_cutout_fields)  # type: ignore
+    distance: FloatProperty(
+        name="Distance", subtype='DISTANCE', unit='LENGTH', precision=4,
+        update=_apply_cutout_fields,
+        description="From the top or bottom edge of the front to the "
+                    "pattern, or how far it sits above the "
+                    "centre")  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_selected_vent_fronts(context))
+
+    def invoke(self, context, event):
+        fronts = _selected_vent_fronts(context)
+        obj = context.active_object
+        first = obj if obj in fronts else fronts[0]
+        _cutout_dialog['before'] = {f.name: vent_cutouts.settings(f)
+                                    for f in fronts}
+        now = vent_cutouts.settings(first)
+        _load_cutout_fields(self, now or vent_cutouts.DEFAULTS)
+        if now is None:
+            _apply_cutout_fields(self, context)
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def check(self, context):
+        return True
+
+    def cancel(self, context):
+        for name, values in _cutout_dialog['before'].items():
+            front = bpy.data.objects.get(name)
+            if front is not None:
+                vent_cutouts.set_settings(front, values)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        col = layout.column()
+        col.prop(self, "preset")
+        col.separator()
+        col.prop(self, "shape")
+        col.prop(self, "arrange")
+        cross = self.arrange == 'CROSS'
+        stack = self.arrange == 'STACK'
+        if not cross:
+            col.prop(self, "count")
+        col.prop(self, "width")
+        col.prop(self, "height")
+        if not cross and self.count > 1:
+            col.prop(self, "alt_width")
+        if stack:
+            col.prop(self, "even")
+        if not (stack and self.even):
+            col.prop(self, "spacing")
+        col.separator()
+        col.prop(self, "position")
+        col.prop(self, "distance", text="Move Up"
+                 if self.position == 'CENTER' else "Distance from Edge")
+
+    def execute(self, context):
+        _apply_cutout_fields(self, context)
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_remove_vent_cutouts(bpy.types.Operator):
+    """Take the vent cutouts off the selected fronts"""
+    bl_idname = "hb_face_frame.remove_vent_cutouts"
+    bl_label = "Remove Vent Cutouts"
+    bl_description = "Take the vent cutouts off the selected fronts"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_selected_vent_fronts(context))
+
+    def execute(self, context):
+        for front in _selected_vent_fronts(context):
+            vent_cutouts.set_settings(front, None)
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_apply_vent_preset(bpy.types.Operator):
+    """Cut a ready-made vent pattern into the selected fronts"""
+    bl_idname = "hb_face_frame.apply_vent_preset"
+    bl_label = "Vent Pattern"
+    bl_description = "Cut a ready-made vent pattern into the selected fronts"
+    bl_options = {'UNDO'}
+
+    preset: EnumProperty(
+        name="Pattern",
+        items=_cutout_enum(vent_cutouts.PRESETS))  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_selected_vent_fronts(context))
+
+    def execute(self, context):
+        for front in _selected_vent_fronts(context):
+            vent_cutouts.set_settings(
+                front, vent_cutouts.preset_settings(self.preset))
+        return {'FINISHED'}
+
+
+# ---------------------------------------------------------------------------
 # Set Size  (any cabinet cutpart: direct GeoNode Length / Width / Thickness).
 # Transient for solver-driven parts - overwritten on the next recalc. A
 # durable override path will come later.
@@ -5564,6 +5772,9 @@ classes = (
     hb_face_frame_OT_set_door_hardware,
     hb_face_frame_OT_set_door_vent,
     hb_face_frame_OT_door_vent_options,
+    hb_face_frame_OT_vent_cutouts,
+    hb_face_frame_OT_remove_vent_cutouts,
+    hb_face_frame_OT_apply_vent_preset,
     hb_face_frame_OT_make_glass_door,
     hb_face_frame_OT_remove_glass_door,
     hb_face_frame_OT_set_door_shape,

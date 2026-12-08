@@ -12,6 +12,7 @@ from . import glass_door_overlay
 from . import cage_shape
 from . import miter_joints
 from . import door_vents
+from . import vent_cutouts
 from . import selected_card
 from . import selected_products
 from . import drill
@@ -36,6 +37,7 @@ def register():
     cage_shape.register()
     miter_joints.register()
     door_vents.register()
+    vent_cutouts.register()
     selected_card.register()
     selected_products.register()
     drill.register()
@@ -49,6 +51,7 @@ def unregister():
     drill.unregister()
     selected_products.unregister()
     selected_card.unregister()
+    vent_cutouts.unregister()
     door_vents.unregister()
     miter_joints.unregister()
     cage_shape.unregister()
