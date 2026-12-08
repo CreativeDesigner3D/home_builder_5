@@ -4557,9 +4557,11 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         left_row = self._STILE_TYPE_TO_ROW.get(props.left_stile_type, 'end_stile')
         right_row = self._STILE_TYPE_TO_ROW.get(props.right_stile_type, 'end_stile')
         if not props.unlock_left_stile:
-            props.left_stile_width = self._ff_size_for(left_row, col)
+            props.left_stile_width = (self._ff_size_for(left_row, col)
+                                      + _blind_stile_tuck(props, 'LEFT'))
         if not props.unlock_right_stile:
-            props.right_stile_width = self._ff_size_for(right_row, col)
+            props.right_stile_width = (self._ff_size_for(right_row, col)
+                                       + _blind_stile_tuck(props, 'RIGHT'))
         # A revolving susan's stiles are fixed by the product, so the
         # style's stile row must not write over them.
         apply_revolving_stile_widths(props)
@@ -9287,6 +9289,23 @@ def _style_stile_width_for(cab_props, stile_type):
     return getattr(style, f"ff_{row}_width_{col}", None)
 
 
+def _blind_stile_tuck(cab_props, side):
+    """How much of a corner stile hides behind the adjacent cabinet's face
+    frame, added to its width so the EXPOSED amount stays at the style's
+    Blind Stile size: 0.75" on a void blind side (blind flag on) AND a
+    match-depth corner (flag off, but the HB_BLIND_VOID_* marker names this
+    side as the corner's void owner). The PLACED cabinet's corner stile is
+    also typed BLIND but tucks behind nothing -- no marker, no flag, no
+    add. 0 on any other stile type."""
+    key = side.lower()
+    if getattr(cab_props, f'{key}_stile_type') != 'BLIND':
+        return 0.0
+    if (getattr(cab_props, f'blind_{key}')
+            or f'HB_BLIND_VOID_{side}' in cab_props.id_data):
+        return units.inch(0.75)
+    return 0.0
+
+
 def _recompute_blind_stile_width(cab_props, side):
     """Set left_stile_width or right_stile_width from the current stile-type
     and blind-state combination. No-op when the side's unlock flag is True
@@ -9309,13 +9328,11 @@ def _recompute_blind_stile_width(cab_props, side):
         if cab_props.unlock_left_stile:
             return
         stile_type = cab_props.left_stile_type
-        is_blind = cab_props.blind_left
         target_attr = 'left_stile_width'
     else:
         if cab_props.unlock_right_stile:
             return
         stile_type = cab_props.right_stile_type
-        is_blind = cab_props.blind_right
         target_attr = 'right_stile_width'
 
     if stile_type == 'BLIND':
@@ -9326,17 +9343,7 @@ def _recompute_blind_stile_width(cab_props, side):
         width = _style_stile_width_for(cab_props, 'BLIND')
         if width is None:
             width = ff_scene.ff_blind_stile_width
-        # +0.75" for the portion tucked behind the adjacent cabinet's
-        # face, keeping the EXPOSED amount at the entered width. True
-        # for a void blind side (blind flag on) AND a match-depth corner
-        # (flag off, but the HB_BLIND_VOID_* marker names this side as
-        # the corner's void owner). The PLACED cabinet's corner stile is
-        # also typed BLIND but tucks behind nothing -- no marker, no
-        # flag, no add.
-        marker = ('HB_BLIND_VOID_LEFT' if side == 'LEFT'
-                  else 'HB_BLIND_VOID_RIGHT')
-        if is_blind or marker in cab_props.id_data:
-            width += units.inch(0.75)
+        width += _blind_stile_tuck(cab_props, side)
     elif stile_type in ('WALL', 'BUTT', 'INSIDE_90', 'ANGLE'):
         # Width-only types (incl. WALL): take the style's per-row/column value.
         width = _style_stile_width_for(cab_props, stile_type)
