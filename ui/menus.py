@@ -838,6 +838,8 @@ class HOME_BUILDER_MT_dimension_commands(bpy.types.Menu):
         layout.operator("home_builder.update_dimensions", text="Update Dimensions", icon='FILE_REFRESH')
         layout.operator_menu_enum("home_builder.set_text_background", "mode",
                                   text="White Background", icon='IMAGE_BACKGROUND')
+        layout.operator_menu_enum("home_builder.set_text_background_size", "size",
+                                  text="White Background Size", icon='FULLSCREEN_ENTER')
         layout.operator("home_builder.toggle_text_background_preview",
                         text="Show All White Backgrounds", icon='OVERLAY',
                         depress=show_all_text_backgrounds(context))
@@ -983,6 +985,9 @@ def _toggle_text_style(op, context, attr, is_set):
 # the drawing decide, ON / OFF override it for that one object. Read by
 # whatever builds the print-time text masks.
 TEXT_BACKGROUND_KEY = "TEXT_BACKGROUND"
+# How far that white background reaches past the letters: TIGHT, WIDE,
+# or absent for the normal margin.
+TEXT_BACKGROUND_SIZE_KEY = "TEXT_BACKGROUND_SIZE"
 
 
 def is_annotation_dimension(obj):
@@ -1057,6 +1062,49 @@ class HOME_BUILDER_OT_set_text_background(bpy.types.Operator):
                 fn(scenes)
             except Exception as exc:
                 print(f"White Background refresh failed: {exc}")
+        return {'FINISHED'}
+
+
+def _refresh_text_backgrounds(objs):
+    scenes = []
+    for obj in objs:
+        for scene in obj.users_scene:
+            if scene not in scenes:
+                scenes.append(scene)
+    for fn in list(_text_background_handlers):
+        try:
+            fn(scenes)
+        except Exception as exc:
+            print(f"White Background refresh failed: {exc}")
+
+
+class HOME_BUILDER_OT_set_text_background_size(bpy.types.Operator):
+    bl_idname = "home_builder.set_text_background_size"
+    bl_label = "White Background Size"
+    bl_description = ("Choose how far the white background reaches past the "
+                      "letters of the selected text or dimension")
+    bl_options = {'UNDO'}
+
+    size: bpy.props.EnumProperty(
+        name="White Background Size",
+        items=[('TIGHT', "Tight", "Keep the white background close to the letters"),
+               ('NORMAL', "Normal", "The usual margin round the letters"),
+               ('WIDE', "Wide", "A wider margin round the letters")],
+        default='NORMAL')
+
+    @classmethod
+    def poll(cls, context):
+        return len(get_text_background_objects(context)) > 0
+
+    def execute(self, context):
+        objs = get_text_background_objects(context)
+        for obj in objs:
+            if self.size == 'NORMAL':
+                if TEXT_BACKGROUND_SIZE_KEY in obj:
+                    del obj[TEXT_BACKGROUND_SIZE_KEY]
+            else:
+                obj[TEXT_BACKGROUND_SIZE_KEY] = self.size
+        _refresh_text_backgrounds(objs)
         return {'FINISHED'}
 
 
@@ -1328,6 +1376,8 @@ class HOME_BUILDER_MT_text_commands(bpy.types.Menu):
                         text="Line Spacing...", icon='LINENUMBERS_ON')
         layout.operator_menu_enum("home_builder.set_text_background", "mode",
                                   text="White Background", icon='IMAGE_BACKGROUND')
+        layout.operator_menu_enum("home_builder.set_text_background_size", "size",
+                                  text="White Background Size", icon='FULLSCREEN_ENTER')
         layout.operator("home_builder.toggle_text_background_preview",
                         text="Show All White Backgrounds", icon='OVERLAY',
                         depress=show_all_text_backgrounds(context))
@@ -1413,6 +1463,7 @@ classes = (
     HOME_BUILDER_OT_style_text_part,
     HOME_BUILDER_OT_set_text_line_spacing,
     HOME_BUILDER_OT_set_text_background,
+    HOME_BUILDER_OT_set_text_background_size,
     HOME_BUILDER_OT_toggle_text_background_preview,
     HOME_BUILDER_MT_text_commands,
     HOME_BUILDER_OT_show_reference_image_properties,
