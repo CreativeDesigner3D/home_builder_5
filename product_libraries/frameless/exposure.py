@@ -42,6 +42,12 @@ SLACK = units.inch(0.25)
 # Walls meeting at an angle the box test can't read: how close the next
 # wall has to start to the end of this one to close it.
 WALL_JOIN = units.inch(6.0)
+# A range or dishwasher slides into an opening between cabinets: the
+# side facing it is hidden even with the opening's clearance beside it,
+# a little overlap, or the unit standing a bit short of the counter.
+SLIDE_IN_TYPES = ('RANGE', 'DISHWASHER')
+SLIDE_IN_GAP = units.inch(0.5)
+SLIDE_IN_SHORT = units.inch(1.0)
 
 # The top of a wall or tall cabinet shows when it is no higher than this.
 TOP_SEEN_HEIGHT = units.inch(72.0)
@@ -231,19 +237,19 @@ def side_exposure(cab_obj, side, scan):
 
     rects = []
 
-    def cover(spans, gap):
+    def cover(spans, gap, overlap=TOUCH, short=SLACK):
         near = spans[axis][1] if out < 0.0 else spans[axis][0]
         far = spans[axis][0] if out < 0.0 else spans[axis][1]
         # The face toward this end lies on it (or within the gap, for a
         # wall), and the box stands outside the cabinet.
         dist = (near - plane) * out
-        if dist < -TOUCH or dist > gap:
+        if dist < -overlap or dist > gap:
             return
-        if (far - plane) * out <= dist:
+        if (far - plane) * out <= max(dist, 0.0):
             return
         a0 = max(spans[across][0] - SLACK, a_lo)
         a1 = min(spans[across][1] + SLACK, a_hi)
-        b0, b1 = max(spans[2][0] - SLACK, z0), min(spans[2][1] + SLACK, z1)
+        b0, b1 = max(spans[2][0] - SLACK, z0), min(spans[2][1] + short, z1)
         if a1 - a0 > SLACK * 2 and b1 - b0 > SLACK * 2:
             rects.append((a0, a1, b0, b1))
 
@@ -251,7 +257,12 @@ def side_exposure(cab_obj, side, scan):
         if obj is cab_obj:
             continue
         spans = _box_in(inv, omw, obox)
-        if spans is not None:
+        if spans is None:
+            continue
+        if (side != 'BACK' and obj.get('IS_APPLIANCE')
+                and obj.get('APPLIANCE_TYPE') in SLIDE_IN_TYPES):
+            cover(spans, SLIDE_IN_GAP, SLIDE_IN_GAP, SLIDE_IN_SHORT)
+        else:
             cover(spans, TOUCH)
     for obj, omw, obox in scan.walls:
         spans = _box_in(inv, omw, obox)
