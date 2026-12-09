@@ -773,16 +773,35 @@ def update_countertop_construction(self, context):
 
 
 def _set_standard_corner_radius(props):
-    """Give a laminate top the corner radius its edge can normally be
-    made with (3" banded, 2" self edge). Only set when the type or edge
-    is picked, so a value typed in afterwards holds as an override."""
+    """Give a laminate top with radius corners the radius its edge can
+    normally be made with (3" banded, 2" self edge). Only set when the
+    corners, type or edge are picked, so a value typed in afterwards
+    holds as an override. Square corners are left alone."""
     from .operators import ops_countertop
     if props.countertop_construction == 'STANDARD':
+        return
+    if props.countertop_corner_style != 'RADIUS':
         return
     edge = ops_countertop.laminate_edge(props)
     radius = ops_countertop.MIN_CORNER_RADIUS.get(edge)
     if radius is not None:
         props.countertop_corner_radius = radius
+
+
+def update_countertop_corner_style(self, context):
+    main = hb_project.get_main_scene().hb_frameless
+    if main != self:
+        if main.countertop_corner_style != self.countertop_corner_style:
+            main.countertop_corner_style = self.countertop_corner_style
+        return
+    _set_standard_corner_radius(main)
+
+
+def corner_is_radius(props):
+    """Whether the Corner Radius row shows: Corners is Radius, or an
+    older scene that had a radius typed in before Corners existed."""
+    from .operators import ops_countertop
+    return ops_countertop.corner_radius(props) > 0.0 or         props.countertop_corner_style == 'RADIUS'
 
 
 def update_countertop_laminate_edge(self, context):
@@ -3231,13 +3250,24 @@ class Frameless_Scene_Props(PropertyGroup):
                     "Joints on the countertop's right-click menu",
         default=units.inch(144.0), min=units.inch(12.0), unit='LENGTH',
         precision=4)  # type: ignore
+    countertop_corner_style: EnumProperty(
+        name="Corners",
+        description="The front corners of a laminate countertop's "
+                    "finished ends",
+        items=[
+            ('SQUARE', "Square", "Square front corners"),
+            ('RADIUS', "Radius", "Rounded front corners, at the radius "
+             "below"),
+        ],
+        default='SQUARE',
+        update=update_countertop_corner_style)  # type: ignore
     countertop_corner_radius: FloatProperty(
         name="Corner Radius",
         description="Radius on the front corners of a laminate "
-                    "countertop's finished ends. Picking the type or edge "
-                    "sets what that edge is normally made with (3\" "
-                    "banded, 2\" self edge); type another value to "
-                    "override it, 0 for square corners",
+                    "countertop's finished ends when Corners is Radius. "
+                    "Choosing Radius, the type or the edge sets what that "
+                    "edge is normally made with (3\" banded, 2\" self "
+                    "edge); type another value to override it",
         default=0.0, min=0.0, unit='LENGTH', precision=4)  # type: ignore
     countertop_fridge_overhang: FloatProperty(
         name="Refrigerator Overhang",
@@ -3922,7 +3952,10 @@ class Frameless_Scene_Props(PropertyGroup):
             row.label(text="3mm Banding")
         if props.countertop_construction != 'STANDARD':
             col.prop(props, 'countertop_max_length', text="Max Length")
-            col.prop(props, 'countertop_corner_radius', text="Corner Radius")
+            col.prop(props, 'countertop_corner_style', text="Corners")
+            if corner_is_radius(props):
+                col.prop(props, 'countertop_corner_radius',
+                         text="Corner Radius")
             col.prop(props, 'countertop_fridge_overhang',
                      text="Refrigerator Overhang")
         col.separator()

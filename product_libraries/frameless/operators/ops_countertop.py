@@ -741,6 +741,17 @@ def laminate_edge(props):
     return props.countertop_laminate_edge
 
 
+def corner_radius(props):
+    """The radius a laminate top's finished front corners take: 0 (square)
+    unless the Options' Corners are set to Radius. A scene saved before
+    the Corners choice existed keeps any radius it had typed in."""
+    style = props.countertop_corner_style
+    if (not props.is_property_set('countertop_corner_style')
+            and props.countertop_corner_radius > 0.0):
+        style = 'RADIUS'
+    return props.countertop_corner_radius if style == 'RADIUS' else 0.0
+
+
 def laminate_ends(obj):
     """The (kind, scribe) of a laminate top's left and right ends."""
     lam = countertop_common._dict(obj.get(countertop_common.LAMINATE_KEY))
@@ -781,9 +792,9 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
     finished_back = back == 'FINISHED'
     gap = 0.0 if finished_back else props.countertop_buildup_back_gap
     edge = laminate_edge(props)
-    # The Options set the edge's standard radius when the type or edge
-    # is picked; a value typed in after that is an override and holds.
-    radius = props.countertop_corner_radius
+    # Square unless Corners is set to Radius; the radius is seeded with
+    # the edge's standard and a value typed in after that holds.
+    radius = corner_radius(props)
     inset, walls, radii = [], [], []
     for kind, scribe in ends:
         inset.append({'WALL': scribe + gap, 'CORNER': gap, 'BUTT': gap,

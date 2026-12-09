@@ -531,8 +531,11 @@ OPTION_PAGES = {
                                  else None), "Edge"),
             ('distance', 'countertop_max_length', "Max Length",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
-            ('distance', 'countertop_corner_radius', "Corner Radius",
+            ('enum', 'countertop_corner_style', "Corners",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
+            ('distance', 'countertop_corner_radius', "Corner Radius",
+             {'when': lambda p: (p.countertop_construction != 'STANDARD'
+                                 and _corner_is_radius(p))}),
             ('distance', 'countertop_fridge_overhang', "Refrigerator Overhang",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('enum', 'countertop_material', "Material"),
@@ -559,6 +562,11 @@ OPTION_PAGES = {
         ),
     },
 }
+
+
+def _corner_is_radius(props):
+    from .props_hb_frameless import corner_is_radius
+    return corner_is_radius(props)
 
 
 def _tab_notes():
