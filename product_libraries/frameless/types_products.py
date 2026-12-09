@@ -2125,6 +2125,11 @@ L_CROWN_HEIGHT = inch(6.0)
 # Front to back, the face board's own thickness included.
 L_CROWN_RETURN_DEPTH = inch(4.0)
 RETURN_CLEAT_KEY = 'Return Cleat Depth'
+# On, the return cleat is as deep as the closure is tall, no less than
+# the stock return and no deeper than the cabinets under it (out to the
+# door plane when the face stands there). Closures built before this
+# keep the depth they were given.
+RETURN_CLEAT_AUTO_KEY = 'Return Cleat Matches Height'
 # What the return cleat was last painted for (1 = in the door plane).
 L_CROWN_FINISH_KEY = 'hb_crown_finish'
 # Extra face board length for scribing: at an end against a wall, and
@@ -2147,6 +2152,14 @@ def _solve_l_crown(root, parts, dim_x, dim_y, dim_z):
     ret = float(_prompt(root, RETURN_CLEAT_KEY, L_CROWN_RETURN_DEPTH))
     on_doors = bool(root.get('Flush With Doors', False))
     face_y = -dim_y + (0.0 if on_doors else FRONT_THICKNESS)
+    if bool(root.get(RETURN_CLEAT_AUTO_KEY, False)):
+        # Face front back to the wall: the cabinets' depth, plus the
+        # door plane when the face stands out in it.
+        reach = -face_y
+        ret = min(max(dim_z, L_CROWN_RETURN_DEPTH), reach)
+        # Kept on the prompt so the field shows the depth in use.
+        if abs(float(root.get(RETURN_CLEAT_KEY, 0.0)) - ret) > 1e-6:
+            root[RETURN_CLEAT_KEY] = ret
 
     # The face board runs long by its trim scribe at an end set to Wall,
     # and up by the ceiling scribe, so it can be scribed in place.
@@ -2223,6 +2236,7 @@ class LCrown(Product):
 
         self.add_properties_common()
         self.add_property(RETURN_CLEAT_KEY, 'DISTANCE', self.return_depth)
+        self.add_property(RETURN_CLEAT_AUTO_KEY, 'CHECKBOX', True)
         self.add_property('Flush With Doors', 'CHECKBOX', self.flush_with_doors)
         add_end_conditions(self.obj, self.left_end, self.right_end)
         self.add_property(LEFT_TRIM_SCRIBE_KEY, 'DISTANCE',

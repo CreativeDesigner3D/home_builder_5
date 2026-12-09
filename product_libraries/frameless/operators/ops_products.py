@@ -382,11 +382,17 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         box = layout.box()
         box.label(text="Ceiling Closure")
         col = box.column(align=True)
+        tp = types_products
+        auto = bool(obj.get(tp.RETURN_CLEAT_AUTO_KEY, False))
         row = col.row(align=True)
         row.label(text="Return Cleat Depth:")
-        row.prop(obj, '["%s"]' % types_products.RETURN_CLEAT_KEY, text="")
+        sub = row.row(align=True)
+        sub.enabled = not auto
+        sub.prop(obj, '["%s"]' % tp.RETURN_CLEAT_KEY, text="")
+        if tp.RETURN_CLEAT_AUTO_KEY in obj:
+            col.prop(obj, '["%s"]' % tp.RETURN_CLEAT_AUTO_KEY,
+                     text="Return Cleat Matches Height")
         col.prop(obj, '["Flush With Doors"]', text="Flush With Doors")
-        tp = types_products
         for side, cond_key, scribe_key in (
                 ("Left", tp.LEFT_END_CONDITION_KEY, tp.LEFT_TRIM_SCRIBE_KEY),
                 ("Right", tp.RIGHT_END_CONDITION_KEY,
