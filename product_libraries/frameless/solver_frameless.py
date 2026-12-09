@@ -3717,6 +3717,14 @@ def solve_roots(objects):
             recalculate_cabinet(root)
         except Exception:
             traceback.print_exc()
+    # An angled corner filler follows its corner cabinets.
+    if cabinets:
+        from .operators import ops_cabinet
+        for root in cabinets.values():
+            try:
+                ops_cabinet.refresh_angled_fillers_near(root)
+            except Exception:
+                traceback.print_exc()
     for root in products.values():
         try:
             types_products.recalculate_product(root)

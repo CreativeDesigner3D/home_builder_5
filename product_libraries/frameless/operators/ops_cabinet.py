@@ -2063,6 +2063,30 @@ def _wall_runs(wall_obj, cabinet_type):
     return out
 
 
+def _corner_between(left_wall, right_wall, kind):
+    """The angled inside corner where ``left_wall`` ends at ``right_wall``
+    (looking into the corner), with the corner cabinet of ``kind`` on
+    each, or None when the corner is square or a run is empty."""
+    ua, ub = _flat_dir(left_wall), _flat_dir(right_wall)
+    if ua is None or ub is None:
+        return None
+    # Turning toward the room (the cabinets' -Y side) is clockwise.
+    turn = math.atan2(-(ua.x * ub.y - ua.y * ub.x), ua.dot(ub))
+    if not math.radians(5.0) < turn < math.radians(85.0):
+        return None
+    left_len = hb_types.GeoNodeWall(left_wall).get_input('Length')
+    lefts = _wall_runs(left_wall, kind)
+    rights = _wall_runs(right_wall, kind)
+    if not lefts or not rights:
+        return None
+    a = max(lefts, key=lambda t: t[1])
+    b = min(rights, key=lambda t: t[0])
+    return {'left_wall': left_wall, 'right_wall': right_wall,
+            'left_cab': a[2], 'right_cab': b[2],
+            'left_gap': left_len - a[1], 'right_gap': b[0],
+            'left_x': a[1], 'turn': turn, 'kind': kind}
+
+
 def angled_corner_for(cab_obj):
     """The angled inside corner beside ``cab_obj``, or None: a dict with
     the left and right walls (looking into the corner), the corner
@@ -2079,27 +2103,13 @@ def angled_corner_for(cab_obj):
             continue
         left_wall, right_wall = ((adj.obj, wall_obj) if side == 'left'
                                  else (wall_obj, adj.obj))
-        ua, ub = _flat_dir(left_wall), _flat_dir(right_wall)
-        if ua is None or ub is None:
+        found = _corner_between(left_wall, right_wall, kind)
+        if found is None:
             continue
-        # Turning toward the room (the cabinets' -Y side) is clockwise.
-        turn = math.atan2(-(ua.x * ub.y - ua.y * ub.x), ua.dot(ub))
-        if not math.radians(5.0) < turn < math.radians(85.0):
+        a, b = found['left_cab'], found['right_cab']
+        if cab_obj not in (a, b):
             continue
-        left_len = hb_types.GeoNodeWall(left_wall).get_input('Length')
-        lefts = _wall_runs(left_wall, kind)
-        rights = _wall_runs(right_wall, kind)
-        if not lefts or not rights:
-            continue
-        a = max(lefts, key=lambda t: t[1])
-        b = min(rights, key=lambda t: t[0])
-        found = {'left_wall': left_wall, 'right_wall': right_wall,
-                 'left_cab': a[2], 'right_cab': b[2],
-                 'left_gap': left_len - a[1], 'right_gap': b[0],
-                 'left_x': a[1], 'turn': turn, 'kind': kind}
-        if cab_obj not in (a[2], b[2]):
-            continue
-        gap = found['left_gap'] if cab_obj is a[2] else found['right_gap']
+        gap = found['left_gap'] if cab_obj is a else found['right_gap']
         if best is None or gap < best[0]:
             best = (gap, found)
     return best[1] if best else None
@@ -2111,6 +2121,133 @@ def _existing_angled_filler(corner):
                 and child.get('CABINET_TYPE') == corner['kind']):
             return child
     return None
+
+
+def corner_of_angled_filler(filler):
+    """The corner an angled corner filler closes, read from the walls and
+    cabinets as they stand now, or None."""
+    left_wall = filler.parent
+    if left_wall is None or 'IS_WALL_BP' not in left_wall:
+        return None
+    adj = hb_types.GeoNodeWall(left_wall).get_connected_wall(
+        direction='right', include_loop_seam=True)
+    if not adj:
+        return None
+    return _corner_between(left_wall, adj.obj, filler.get('CABINET_TYPE'))
+
+
+def _corner_meet(corner):
+    """(meet_a, meet_b, left_depth, right_depth): where the two door
+    planes cross, measured from the corner back along the left wall and
+    out along the right wall, and the corner cabinets' depths."""
+    from .. import types_products
+    ld = hb_types.GeoNodeCage(corner['left_cab']).get_input('Dim Y')
+    rd = hb_types.GeoNodeCage(corner['right_cab']).get_input('Dim Y')
+    frame = types_products.angled_corner_frame(
+        corner['turn'], corner['left_gap'],
+        ld + types_products.FRONT_THICKNESS,
+        rd + types_products.FRONT_THICKNESS)
+    if frame is None:
+        return None
+    cnr, u_b, _n_b, meet, _m = frame
+    meet_a = cnr[0] - meet[0]
+    meet_b = ((meet[0] - cnr[0]) * u_b[0] + (meet[1] - cnr[1]) * u_b[1])
+    return meet_a, meet_b, ld, rd
+
+
+def angled_filler_widths(filler):
+    """(left, right) face widths of an angled corner filler: from its
+    corner cabinet to where the two faces meet."""
+    left_gap = float(filler.get('Left Gap', 0.0))
+    right_gap = float(filler.get('Right Gap', 0.0))
+    corner = corner_of_angled_filler(filler)
+    meet = _corner_meet(corner) if corner is not None else None
+    if meet is None:
+        return 0.0, 0.0
+    return max(left_gap - meet[0], 0.0), max(right_gap - meet[1], 0.0)
+
+
+def fit_angled_corner(context, corner, left_width=None, right_width=None):
+    """Resize the two corner cabinets so the filler faces are these widths
+    (None keeps a side as it is). Each cabinet's far end stays put.
+    Returns an error message, or None when it fitted."""
+    meet = _corner_meet(corner)
+    if meet is None:
+        return "The corner could not be measured"
+    meet_a, meet_b = meet[0], meet[1]
+    a, b = corner['left_cab'], corner['right_cab']
+    ga, gb = hb_types.GeoNodeCage(a), hb_types.GeoNodeCage(b)
+    min_w = units.inch(3.0)
+    if left_width is not None:
+        left_len = hb_types.GeoNodeWall(corner['left_wall']).get_input('Length')
+        new_w = (left_len - (meet_a + left_width)) - a.location.x
+        if new_w < min_w:
+            return "The left corner cabinet is too narrow for that width"
+    if right_width is not None:
+        right_gap = meet_b + right_width
+        far = b.location.x + gb.get_input('Dim X')
+        if far - right_gap < min_w:
+            return "The right corner cabinet is too narrow for that width"
+    if left_width is not None:
+        ga.set_input('Dim X', new_w)
+        hb_utils.run_calc_fix(context, a)
+    if right_width is not None:
+        b.location.x = right_gap
+        gb.set_input('Dim X', far - right_gap)
+        hb_utils.run_calc_fix(context, b)
+    return None
+
+
+def refresh_angled_filler(filler):
+    """Re-seat an angled corner filler on its corner cabinets as they
+    stand now, so it follows a corner cabinet that was resized or moved.
+    Returns True when it changed."""
+    from .. import types_products
+    corner = corner_of_angled_filler(filler)
+    if corner is None:
+        return False
+    meet = _corner_meet(corner)
+    if meet is None:
+        return False
+    ld, rd = meet[2], meet[3]
+    left_gap = max(corner['left_gap'], meet[0])
+    right_gap = max(corner['right_gap'], meet[1])
+    left_len = hb_types.GeoNodeWall(corner['left_wall']).get_input('Length')
+    a = corner['left_cab']
+    want = {'Left Gap': left_gap, 'Right Gap': right_gap,
+            'Left Depth': ld, 'Right Depth': rd}
+    loc = (left_len - left_gap, 0.0, a.location.z)
+    height = hb_types.GeoNodeCage(a).get_input('Dim Z')
+    cage = hb_types.GeoNodeCage(filler)
+    changed = any(abs(float(filler.get(k, 0.0)) - v) > 1e-6
+                  for k, v in want.items())
+    changed = changed or (filler.location - Vector(loc)).length > 1e-6
+    changed = changed or abs(cage.get_input('Dim Z') - height) > 1e-6
+    if not changed:
+        return False
+    for k, v in want.items():
+        filler[k] = v
+    filler.location = loc
+    cage.set_input('Dim Z', height)
+    types_products.recalculate_product(filler)
+    return True
+
+
+def refresh_angled_fillers_near(cab_obj):
+    """Re-seat the angled corner fillers at either end of the wall
+    ``cab_obj`` stands on. Cheap when there are none."""
+    wall_obj = cab_obj.parent if cab_obj is not None else None
+    if wall_obj is None or 'IS_WALL_BP' not in wall_obj:
+        return
+    walls = [wall_obj]
+    adj = hb_types.GeoNodeWall(wall_obj).get_connected_wall(
+        direction='left', include_loop_seam=True)
+    if adj:
+        walls.append(adj.obj)
+    for wall in walls:
+        for child in list(wall.children):
+            if child.get('IS_ANGLED_CORNER_FILLER'):
+                refresh_angled_filler(child)
 
 
 class hb_frameless_OT_add_angled_corner_filler(bpy.types.Operator):
@@ -2172,21 +2309,13 @@ class hb_frameless_OT_add_angled_corner_filler(bpy.types.Operator):
         meet_b = ((meet[0] - cnr[0]) * u_b[0] + (meet[1] - cnr[1]) * u_b[1])
         left_gap, right_gap = corner['left_gap'], corner['right_gap']
         if self.fit_cabinets:
-            min_w = units.inch(3.0)
+            error = fit_angled_corner(context, corner, self.filler_width,
+                                      self.filler_width)
+            if error:
+                self.report({'WARNING'}, error)
+                return {'CANCELLED'}
             left_gap = meet_a + self.filler_width
             right_gap = meet_b + self.filler_width
-            left_len = hb_types.GeoNodeWall(corner['left_wall']).get_input('Length')
-            new_w = (left_len - left_gap) - a.location.x
-            far = b.location.x + gb.get_input('Dim X')
-            if new_w < min_w or far - right_gap < min_w:
-                self.report({'WARNING'}, "The corner cabinets are too narrow "
-                            "for that filler width")
-                return {'CANCELLED'}
-            ga.set_input('Dim X', new_w)
-            b.location.x = right_gap
-            gb.set_input('Dim X', far - right_gap)
-            hb_utils.run_calc_fix(context, a)
-            hb_utils.run_calc_fix(context, b)
         if left_gap - meet_a < -1e-4 or right_gap - meet_b < -1e-4:
             self.report({'WARNING'}, "The cabinets already reach past where "
                         "their fronts meet; there is nothing to fill")

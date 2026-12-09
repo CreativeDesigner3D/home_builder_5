@@ -276,6 +276,43 @@ def _filler_trim_scribe():
     return prop_proxy.computed(get, set, unit='LENGTH', precision=4)
 
 
+def _angled_filler(owner):
+    return bool(owner.id_data.get('IS_ANGLED_CORNER_FILLER'))
+
+
+def _not_angled_filler(owner):
+    return not _angled_filler(owner)
+
+
+def _angled_filler_width(side):
+    """One face of an angled corner filler, from its corner cabinet to
+    where the faces meet. Typing a width resizes that corner cabinet
+    (its far end stays put) and the filler follows."""
+    from ...operators import prop_proxy
+
+    def get(obj):
+        from .operators import ops_cabinet
+        widths = ops_cabinet.angled_filler_widths(obj)
+        return widths[0 if side == 'LEFT' else 1]
+
+    def set(obj, value):
+        from .operators import ops_cabinet
+        corner = ops_cabinet.corner_of_angled_filler(obj)
+        if corner is None:
+            return
+        value = max(0.0, float(value))
+        error = ops_cabinet.fit_angled_corner(
+            bpy.context, corner,
+            left_width=value if side == 'LEFT' else None,
+            right_width=value if side == 'RIGHT' else None)
+        if error:
+            print("Angled corner filler:", error)
+            return
+        ops_cabinet.refresh_angled_filler(obj)
+    return prop_proxy.computed(get, set, unit='LENGTH', precision=4,
+                               hard_min=0.0)
+
+
 def _houses_appliance(owner):
     from . import types_frameless
     return types_frameless.appliance_opening(owner.id_data) is not None
@@ -1026,6 +1063,8 @@ def _register_schemas():
         'top_off_floor': _top_off_floor(),
         'top_return': _filler_top_return(),
         'trim_scribe': _filler_trim_scribe(),
+        'left_width': _angled_filler_width('LEFT'),
+        'right_width': _angled_filler_width('RIGHT'),
     }, after=_solve_product)
     # A misc part is a cut part: its size is length, width and thickness.
     P.register(MISC_PART_SCHEMA, {
@@ -1213,9 +1252,13 @@ OPENING_FOLDS = (
 
 PRODUCT_FIELDS = (
     ('text', 'name', "Name"),
-    ('distance', 'width', "Width"),
+    # An angled corner filler is sized by its two faces; its cage width
+    # and depth follow the corner cabinets.
+    ('distance', 'width', "Width", {'when': _not_angled_filler}),
+    ('distance', 'left_width', "Left Width", {'when': _angled_filler}),
+    ('distance', 'right_width', "Right Width", {'when': _angled_filler}),
     ('distance', 'height', "Height"),
-    ('distance', 'depth', "Depth"),
+    ('distance', 'depth', "Depth", {'when': _not_angled_filler}),
     ('distance', 'height_off_floor', "Above Floor"),
     ('distance', 'top_off_floor', "Top Above Floor",
      {'when': _upper_scribe_filler}),
