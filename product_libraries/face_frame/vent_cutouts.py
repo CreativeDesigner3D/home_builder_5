@@ -10,7 +10,8 @@ PRESETS are ready-made patterns; every setting can be changed after.
 The cutout can also be a pattern the user drew: closed outlines on a
 drawing (new_drawing lays the front's outline down to draw over), kept by
 name on the main scene and copied into the settings of each front cut
-with it, so a front keeps its pattern in another file.
+with it, so a front keeps its pattern in another file. An image or a PDF
+page can be laid under the drawing to trace.
 
 The cut is a geometry node modifier ('Vent Cutouts', node group
 CPM_VENTCUTOUT) at the end of the front's stack. Its cutter is a mesh
@@ -49,6 +50,8 @@ PATTERNS_KEY = 'HB_VENT_PATTERNS'
 # that are there to draw over and are not part of the pattern.
 DRAWING_KEY = 'HB_VENT_DRAWING'
 GUIDE_TAG = 'IS_VENT_GUIDE'
+# On an image laid under a drawing to trace.
+TRACE_TAG = 'IS_VENT_TRACE'
 # Called with (scene, room, front) after a drawing scene is made.
 DRAWING_HOOKS = []
 
@@ -511,6 +514,40 @@ def new_drawing(front_obj, room):
         except Exception as ex:
             print('Home Builder: vent drawing hook failed: %s' % ex)
     return scene
+
+
+def trace_images(scene):
+    """The images laid under a drawing to trace, newest first."""
+    return sorted((o for o in scene.objects if o.get(TRACE_TAG)),
+                  key=lambda o: o.get(TRACE_TAG), reverse=True)
+
+
+def add_trace_image(scene, image):
+    """Lay an image behind a drawing, centred on the front's outline and
+    fitted inside it until it is scaled."""
+    wide = high = 0.0
+    for guide in scene.objects:
+        if guide.name.startswith('Vent Guide') and guide.get(GUIDE_TAG):
+            for p in guide.data.splines[0].points:
+                wide = max(wide, abs(p.co.x) * 2.0)
+                high = max(high, abs(p.co.y) * 2.0)
+    wide, high = wide or inch(24.0), high or inch(24.0)
+    px, py = (max(v, 1) for v in image.size)
+    obj = bpy.data.objects.new(image.name, None)
+    obj.empty_display_type = 'IMAGE'
+    obj.data = image
+    # The longer side's length
+    obj.empty_display_size = max(px, py) * min(wide / px, high / py)
+    obj.empty_image_offset = (-0.5, -0.5)
+    obj.empty_image_depth = 'BACK'
+    obj.empty_image_side = 'DOUBLE_SIDED'
+    obj.use_empty_image_alpha = True
+    obj.color = (1.0, 1.0, 1.0, 0.6)
+    obj.hide_render = True
+    last = trace_images(scene)
+    obj[TRACE_TAG] = int(last[0][TRACE_TAG]) + 1 if last else 1
+    scene.collection.objects.link(obj)
+    return obj
 
 
 def drawing_front(scene):

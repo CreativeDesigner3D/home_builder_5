@@ -633,7 +633,9 @@ def _front_page(context, part_obj, root):
             out.append(('pick', ("Vent Pattern", _vent_presets)))
             out.append(('actions', (
                 ("Draw Vent Pattern", 'hb_face_frame.draw_vent_pattern',
-                 {}, None),)))
+                 {}, None),
+                ("Trace Vent Image", 'hb_face_frame.trace_vent_image',
+                 {}, None))))
     return out
 
 

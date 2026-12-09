@@ -549,6 +549,8 @@ class HOME_BUILDER_MT_face_frame_part_commands(bpy.types.Menu):
                             text="Vent Cutouts...", icon='MESH_GRID')
             layout.operator("hb_face_frame.draw_vent_pattern",
                             icon='GREASEPENCIL')
+            layout.operator("hb_face_frame.trace_vent_image",
+                            text="Trace Vent Image...", icon='IMAGE_DATA')
             if vent_cutouts.settings(obj) is not None:
                 layout.operator("hb_face_frame.remove_vent_cutouts",
                                 text="Remove Vent Cutouts", icon='X')
@@ -1277,6 +1279,8 @@ class HOME_BUILDER_MT_face_frame_door_part_commands(bpy.types.Menu):
                             text="Vent Cutouts...", icon='MESH_GRID')
             layout.operator("hb_face_frame.draw_vent_pattern",
                             icon='GREASEPENCIL')
+            layout.operator("hb_face_frame.trace_vent_image",
+                            text="Trace Vent Image...", icon='IMAGE_DATA')
             if vent_cutouts.settings(obj) is not None:
                 layout.operator("hb_face_frame.remove_vent_cutouts",
                                 text="Remove Vent Cutouts", icon='X')

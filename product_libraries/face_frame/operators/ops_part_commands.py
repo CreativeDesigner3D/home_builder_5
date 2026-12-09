@@ -31,6 +31,7 @@ from .. import vent_cutouts
 from .. import ui_face_frame
 from ....hb_types import GeoNodeCutpart, CabinetPartModifier
 from .... import units
+from .... import hb_backdrop
 from .... import hb_utils
 from ...common import arch_cutout
 
@@ -3092,6 +3093,79 @@ class hb_face_frame_OT_draw_vent_pattern(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_face_frame_OT_trace_vent_image(bpy.types.Operator):
+    """Lay an image or PDF page under a vent drawing to trace"""
+    bl_idname = "hb_face_frame.trace_vent_image"
+    bl_label = "Trace Vent Image"
+    bl_description = ("Pick an image or a PDF page of the vent cutouts and "
+                      "draw over it. From a front, this opens a drawing of "
+                      "that front first")
+    bl_options = {'UNDO'}
+
+    filepath: StringProperty(
+        subtype='FILE_PATH', options={'SKIP_SAVE'})  # type: ignore
+    filter_glob: StringProperty(
+        default="*.pdf;" + ";".join("*" + e for e in
+                                    hb_backdrop.IMAGE_EXTENSIONS),
+        options={'HIDDEN'})  # type: ignore
+    page: IntProperty(
+        name="PDF Page", description="Page to trace, when the file is a PDF",
+        default=1, min=1, options={'SKIP_SAVE'})  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        scene = context.scene
+        return bool(scene and scene.get(vent_cutouts.DRAWING_KEY)
+                    or _selected_vent_fronts(context))
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def draw(self, context):
+        self.layout.prop(self, "page")
+
+    def _image(self, path):
+        if not path.lower().endswith('.pdf'):
+            return bpy.data.images.load(path, check_existing=True)
+        page = min(self.page, hb_backdrop._page_count(path))
+        png = hb_backdrop._png_path(path, page)
+        hb_backdrop.render_pdf_page(path, page - 1, 200, png)
+        image = bpy.data.images.load(png, check_existing=True)
+        image.reload()
+        return image
+
+    def execute(self, context):
+        path = bpy.path.abspath(self.filepath)
+        if not os.path.isfile(path):
+            self.report({'WARNING'}, "Pick an image or a PDF")
+            return {'CANCELLED'}
+        # Read it before a drawing is made, so a bad file leaves nothing
+        try:
+            image = self._image(path)
+            if not image.size[0]:
+                raise RuntimeError("not an image")
+        except Exception as ex:
+            self.report({'ERROR'}, "Could not read the file: %s" % ex)
+            return {'CANCELLED'}
+        try:
+            image.pack()
+        except RuntimeError:
+            pass
+        if not context.scene.get(vent_cutouts.DRAWING_KEY):
+            bpy.ops.hb_face_frame.draw_vent_pattern()
+        scene = context.window.scene
+        obj = vent_cutouts.add_trace_image(scene, image)
+        view_layer = scene.view_layers[0]
+        for other in view_layer.objects.selected:
+            other.select_set(False, view_layer=view_layer)
+        obj.select_set(True, view_layer=view_layer)
+        view_layer.objects.active = obj
+        self.report({'INFO'}, "Set the image's scale from a dimension on it, "
+                              "move it into place, then draw over it")
+        return {'FINISHED'}
+
+
 class hb_face_frame_OT_save_vent_pattern(bpy.types.Operator):
     """Cut the drawn outlines through the front"""
     bl_idname = "hb_face_frame.save_vent_pattern"
@@ -5921,6 +5995,7 @@ classes = (
     hb_face_frame_OT_remove_vent_cutouts,
     hb_face_frame_OT_apply_vent_preset,
     hb_face_frame_OT_draw_vent_pattern,
+    hb_face_frame_OT_trace_vent_image,
     hb_face_frame_OT_save_vent_pattern,
     hb_face_frame_OT_make_glass_door,
     hb_face_frame_OT_remove_glass_door,
