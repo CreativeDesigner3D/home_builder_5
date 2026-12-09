@@ -1770,6 +1770,19 @@ def draw_opening_properties(layout, opening_obj):
                     frow = fcol.row(align=True)
                     frow.prop(op, 'left_filler_amount', text="Left Filler")
                     frow.prop(op, 'right_filler_amount', text="Right Filler")
+            # Cleats behind the face frame around the opening.
+            fcol.prop(op, 'add_cleats', text="Add Cleats")
+            if op.add_cleats:
+                for side, label in (('left', "Left"), ('right', "Right"),
+                                    ('top', "Top"), ('bottom', "Bottom")):
+                    crow = fcol.row(align=True)
+                    crow.prop(op, 'cleat_' + side, text=label + " Cleat")
+                    sub = crow.row(align=True)
+                    sub.active = getattr(op, 'cleat_' + side)
+                    sub.prop(op, 'cleat_' + side + '_thickness',
+                             text="Thickness")
+                fcol.prop(op, 'cleat_setback', text="Cleat Setback")
+                fcol.prop(op, 'cleat_depth', text="Cleat Depth")
         else:
             # Fit Opening: size the clear opening to a finished width --
             # stile cuts when wider, filler stiles when narrower (an

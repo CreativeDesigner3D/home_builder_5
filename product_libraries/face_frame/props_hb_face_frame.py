@@ -13090,6 +13090,68 @@ class Face_Frame_Opening_Props(PropertyGroup):
         default=0.0, unit='LENGTH', precision=4, min=0.0,
         update=_update_cabinet_dim,
     )  # type: ignore
+    # Cleats behind the face frame (APPLIANCE openings): blocks set back
+    # from the face of the frame on any of the four edges of the clear
+    # opening, each standing into the opening by its own thickness, so a
+    # built-in appliance's trim kit has something to fasten to. Side
+    # cleats run the clear height; top / bottom cleats fit between them.
+    add_cleats: BoolProperty(
+        name="Add Cleats",
+        description="Add cleats behind the face frame around this appliance opening",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_left: BoolProperty(
+        name="Left Cleat", description="Add a cleat on the left edge of the opening",
+        default=True, update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_right: BoolProperty(
+        name="Right Cleat", description="Add a cleat on the right edge of the opening",
+        default=True, update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_top: BoolProperty(
+        name="Top Cleat", description="Add a cleat on the top edge of the opening",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_bottom: BoolProperty(
+        name="Bottom Cleat", description="Add a cleat on the bottom edge of the opening",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_left_thickness: FloatProperty(
+        name="Left Cleat Thickness",
+        description="How far the left cleat stands into the opening",
+        default=units.inch(0.75), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_right_thickness: FloatProperty(
+        name="Right Cleat Thickness",
+        description="How far the right cleat stands into the opening",
+        default=units.inch(0.75), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_top_thickness: FloatProperty(
+        name="Top Cleat Thickness",
+        description="How far the top cleat stands down into the opening",
+        default=units.inch(0.75), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_bottom_thickness: FloatProperty(
+        name="Bottom Cleat Thickness",
+        description="How far the bottom cleat stands up into the opening",
+        default=units.inch(0.75), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_setback: FloatProperty(
+        name="Cleat Setback",
+        description="Distance from the face of the face frame to the front of the cleats",
+        default=units.inch(0.875), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    cleat_depth: FloatProperty(
+        name="Cleat Depth",
+        description="Size of the cleats front to back",
+        default=units.inch(3.0), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
     # Fit Opening (any non-appliance opening): size the clear opening to
     # a finished width. Wider than the frame opening cuts the stiles
     # either side back over the opening's height (the same stile cuts as

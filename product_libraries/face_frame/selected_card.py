@@ -454,6 +454,10 @@ def _fillers_typed(op):
             and op.appliance_fit != 'NOTCH')
 
 
+def _cleats(op):
+    return _appliance(op) and op.add_cleats
+
+
 def _fit_width(op):
     return op.front_type != 'APPLIANCE' and op.fit_opening_width
 
@@ -1237,6 +1241,21 @@ def front_detail_fields():
         ('distance', 'right_filler_amount', "Right Filler", {'when': _fillers_typed}),
         ('distance', 'left_filler_amount', "Left Notch", {'when': _notches_typed}),
         ('distance', 'right_filler_amount', "Right Notch", {'when': _notches_typed}),
+        ('bool', 'add_cleats', "Add Cleats", {'when': _appliance}),
+        ('bool', 'cleat_left', "Left Cleat", {'when': _cleats}),
+        ('distance', 'cleat_left_thickness', "Left Thickness",
+         {'when': lambda op: _cleats(op) and op.cleat_left}),
+        ('bool', 'cleat_right', "Right Cleat", {'when': _cleats}),
+        ('distance', 'cleat_right_thickness', "Right Thickness",
+         {'when': lambda op: _cleats(op) and op.cleat_right}),
+        ('bool', 'cleat_top', "Top Cleat", {'when': _cleats}),
+        ('distance', 'cleat_top_thickness', "Top Thickness",
+         {'when': lambda op: _cleats(op) and op.cleat_top}),
+        ('bool', 'cleat_bottom', "Bottom Cleat", {'when': _cleats}),
+        ('distance', 'cleat_bottom_thickness', "Bottom Thickness",
+         {'when': lambda op: _cleats(op) and op.cleat_bottom}),
+        ('distance', 'cleat_setback', "Cleat Setback", {'when': _cleats}),
+        ('distance', 'cleat_depth', "Cleat Depth", {'when': _cleats}),
         ('bool', 'fit_opening_width', "Fit Opening Width",
          {'when': lambda op: op.front_type != 'APPLIANCE'}),
         ('distance', 'fit_width', "Finished Width", {'when': _fit_width}),

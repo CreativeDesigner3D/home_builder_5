@@ -1120,6 +1120,9 @@ class DrawerInsertMesh:
 # cabinet-level FACE_FRAME_PART_ROLES (it has no per-part unlock width; its
 # width comes from the opening's appliance/filler props).
 PART_ROLE_APPLIANCE_FILLER = 'APPLIANCE_FILLER'
+# Cleats behind the face frame around an APPLIANCE opening (the opening's
+# Add Cleats settings); rebuilt with the fronts like the fillers.
+PART_ROLE_APPLIANCE_CLEAT = 'APPLIANCE_CLEAT'
 
 FRONT_PART_ROLES = frozenset({
     PART_ROLE_DOOR,
@@ -1130,6 +1133,7 @@ FRONT_PART_ROLES = frozenset({
     PART_ROLE_INSET_PANEL,
     PART_ROLE_APRON,
     PART_ROLE_APPLIANCE_FILLER,
+    PART_ROLE_APPLIANCE_CLEAT,
 })
 
 FRONT_TYPE_TO_ROLE = {
@@ -15574,6 +15578,9 @@ class FaceFrameCabinet(GeoNodeCage):
                 filler.set_input('Length', clear_h)
                 filler.set_input('Width', fw)
                 filler.set_input('Thickness', fft)
+            if op_props.add_cleats:
+                self._build_appliance_cleats(opening_obj, rect, op_props,
+                                             left_w, right_w)
 
         # Fit Opening fillers: a finished width / height under the frame
         # opening is made up with filler stiles (sides) and filler rails
@@ -15586,6 +15593,72 @@ class FaceFrameCabinet(GeoNodeCage):
         if fit:
             self._build_fit_fillers(opening_obj, rect, fit,
                                     cab_props.face_frame_thickness)
+
+    def _build_appliance_cleats(self, opening_obj, rect, op_props,
+                                left_w, right_w):
+        """Cleats behind the face frame around an APPLIANCE opening.
+
+        The clear opening is the frame opening less any appliance fillers
+        (or widened by Notch Stiles). Each enabled cleat stands into it by
+        its own thickness, its front ``cleat_setback`` behind the face of
+        the frame and ``cleat_depth`` deep. Side cleats run the clear
+        height; top / bottom cleats fit between the side cleats.
+        """
+        notch_l, notch_r = solver.opening_stile_cut_depths(rect, op_props)
+        x_lo = rect['reveal_left'] + left_w - notch_l
+        x_hi = rect['cage_dim_x'] - rect['reveal_right'] - right_w + notch_r
+        z_lo = rect['reveal_bottom']
+        z_hi = rect['cage_dim_z'] - rect['reveal_top']
+        depth = op_props.cleat_depth
+        if x_hi <= x_lo or z_hi <= z_lo or depth <= 0.0:
+            return
+        # Opening-local Y runs into the cabinet from the back of the face
+        # frame at Y=0; the face of the frame is one frame thickness in
+        # front of it, and the setback is measured from the face.
+        fft = self.obj.face_frame_cabinet.face_frame_thickness
+        y_front = op_props.cleat_setback - fft
+        t_l = op_props.cleat_left_thickness if op_props.cleat_left else 0.0
+        t_r = op_props.cleat_right_thickness if op_props.cleat_right else 0.0
+        t_b = (op_props.cleat_bottom_thickness if op_props.cleat_bottom
+               else 0.0)
+        t_t = op_props.cleat_top_thickness if op_props.cleat_top else 0.0
+        specs = []
+        if t_l > 0.0:
+            specs.append(('Left Appliance Cleat', 'V', x_lo, z_lo,
+                          z_hi - z_lo, t_l))
+        if t_r > 0.0:
+            specs.append(('Right Appliance Cleat', 'V', x_hi - t_r, z_lo,
+                          z_hi - z_lo, t_r))
+        inner_w = (x_hi - t_r) - (x_lo + t_l)
+        if t_b > 0.0:
+            specs.append(('Bottom Appliance Cleat', 'H', x_lo + t_l, z_lo,
+                          inner_w, t_b))
+        if t_t > 0.0:
+            specs.append(('Top Appliance Cleat', 'H', x_lo + t_l, z_hi - t_t,
+                          inner_w, t_t))
+        for cname, orient, x0, z0, length, width in specs:
+            if length <= 0.0 or width <= 0.0:
+                continue
+            cleat = CabinetPart()
+            cleat.create(cname)
+            cleat.obj.parent = opening_obj
+            cleat.obj['hb_part_role'] = PART_ROLE_APPLIANCE_CLEAT
+            cleat.obj['CABINET_PART'] = True
+            cleat.obj['MENU_ID'] = 'HOME_BUILDER_MT_face_frame_part_commands'
+            if orient == 'V':
+                # Like the appliance filler: Length up, Width across.
+                cleat.obj.rotation_euler.y = math.radians(-90)
+                cleat.obj.rotation_euler.z = math.radians(90)
+                cleat.set_input('Mirror Y', True)
+                cleat.set_input('Mirror Z', True)
+            else:
+                # Like a rail: Length across, Width up.
+                cleat.obj.rotation_euler.x = math.radians(90)
+                cleat.set_input('Mirror Z', True)
+            cleat.obj.location = (x0, y_front, z0)
+            cleat.set_input('Length', length)
+            cleat.set_input('Width', width)
+            cleat.set_input('Thickness', depth)
 
     def _build_fit_fillers(self, opening_obj, rect, fit, fft):
         """Filler stiles / rails for an opening's Fit Opening finished size
