@@ -39,6 +39,8 @@ def menu_id(obj):
             from ..ui import menus
             if menus.is_annotation_text(obj):
                 menu = "HOME_BUILDER_MT_text_commands"
+            elif menus.is_annotation_dimension(obj):
+                menu = "HOME_BUILDER_MT_dimension_commands"
     return menu if menu and hasattr(bpy.types, menu) else ""
 
 

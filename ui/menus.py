@@ -1004,6 +1004,21 @@ def text_background(obj):
     return value if value in ('ON', 'OFF') else 'AUTO'
 
 
+# fn(scenes) called after White Background changes, so whatever builds
+# the text masks can rebuild them on those scenes straight away.
+_text_background_handlers = []
+
+
+def register_text_background_handler(fn):
+    if fn not in _text_background_handlers:
+        _text_background_handlers.append(fn)
+
+
+def unregister_text_background_handler(fn):
+    if fn in _text_background_handlers:
+        _text_background_handlers.remove(fn)
+
+
 class HOME_BUILDER_OT_set_text_background(bpy.types.Operator):
     bl_idname = "home_builder.set_text_background"
     bl_label = "White Background"
@@ -1024,12 +1039,21 @@ class HOME_BUILDER_OT_set_text_background(bpy.types.Operator):
         return len(get_text_background_objects(context)) > 0
 
     def execute(self, context):
+        scenes = []
         for obj in get_text_background_objects(context):
             if self.mode == 'AUTO':
                 if TEXT_BACKGROUND_KEY in obj:
                     del obj[TEXT_BACKGROUND_KEY]
             else:
                 obj[TEXT_BACKGROUND_KEY] = self.mode
+            for scene in obj.users_scene:
+                if scene not in scenes:
+                    scenes.append(scene)
+        for fn in list(_text_background_handlers):
+            try:
+                fn(scenes)
+            except Exception as exc:
+                print(f"White Background refresh failed: {exc}")
         return {'FINISHED'}
 
 

@@ -77,8 +77,19 @@ def _source_item(context):
     return (found[0][2], found[1]) if found is not None else None
 
 
+def _annotation_pick(context):
+    """True when the pick is a placed text or dimension: those often hang
+    off a product, but have their own page, not the product's."""
+    obj = context.active_object
+    if obj is None or not obj.select_get() or not obj.get('IS_2D_ANNOTATION'):
+        return False
+    return obj.type == 'FONT' or bool(obj.get('IS_DIMENSION'))
+
+
 def _claim(context):
     """(source, item) for the first source claiming the selection."""
+    if _annotation_pick(context):
+        return None
     for src in list(_sources):
         try:
             item = src[1](context)
