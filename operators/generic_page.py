@@ -33,6 +33,12 @@ def menu_id(obj):
             menu = cutters.MENU_ID
         elif obj.get('IS_FLOOR_BP') or obj.get('IS_CEILING_BP'):
             menu = "HOME_BUILDER_MT_floor_ceiling_commands"
+        else:
+            # Annotation text has no MENU_ID either; its right-click
+            # falls back to the text commands (ui/menu_apend).
+            from ..ui import menus
+            if menus.is_annotation_text(obj):
+                menu = "HOME_BUILDER_MT_text_commands"
     return menu if menu and hasattr(bpy.types, menu) else ""
 
 

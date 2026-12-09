@@ -836,6 +836,8 @@ class HOME_BUILDER_MT_dimension_commands(bpy.types.Menu):
         layout.operator("home_builder.adjust_dimension_leader_length", text="Adjust Leader Length", icon='DRIVER_DISTANCE')
         layout.operator("home_builder.move_dimension_text", text="Move Text", icon='FONT_DATA')
         layout.operator("home_builder.update_dimensions", text="Update Dimensions", icon='FILE_REFRESH')
+        layout.operator_menu_enum("home_builder.set_text_background", "mode",
+                                  text="White Background", icon='IMAGE_BACKGROUND')
         layout.separator()
         # hb_general.delete, not object.delete: the stock operator only
         # unlinks from the active scene and leaves the datablock alive
@@ -972,6 +974,63 @@ def _toggle_text_style(op, context, attr, is_set):
             setattr(char, attr, turn_on)
         text_data.update_tag()
     return {'FINISHED'}
+
+
+# White background behind a printed text or dimension figure: AUTO lets
+# the drawing decide, ON / OFF override it for that one object. Read by
+# whatever builds the print-time text masks.
+TEXT_BACKGROUND_KEY = "TEXT_BACKGROUND"
+
+
+def is_annotation_dimension(obj):
+    """True for a placed 2D dimension."""
+    return bool(obj and obj.type == 'CURVE' and obj.get('IS_DIMENSION')
+                and obj.get('IS_2D_ANNOTATION'))
+
+
+def get_text_background_objects(context):
+    """Selected annotation text and dimensions (else the active one)."""
+    def ok(o):
+        return is_annotation_text(o) or is_annotation_dimension(o)
+    objs = [o for o in context.selected_objects if ok(o)]
+    if not objs and ok(context.object):
+        objs = [context.object]
+    return objs
+
+
+def text_background(obj):
+    """'AUTO', 'ON' or 'OFF' for one text or dimension."""
+    value = str(obj.get(TEXT_BACKGROUND_KEY, 'AUTO')) if obj else 'AUTO'
+    return value if value in ('ON', 'OFF') else 'AUTO'
+
+
+class HOME_BUILDER_OT_set_text_background(bpy.types.Operator):
+    bl_idname = "home_builder.set_text_background"
+    bl_label = "White Background"
+    bl_description = ("Choose whether the selected text or dimension prints "
+                      "with a white background that masks the lines behind it")
+    bl_options = {'UNDO'}
+
+    mode: bpy.props.EnumProperty(
+        name="White Background",
+        items=[('AUTO', "Automatic",
+                "Let the drawing decide, as it does for new text"),
+               ('ON', "On", "Always print a white background behind it"),
+               ('OFF', "Off", "Never print a white background behind it")],
+        default='AUTO')
+
+    @classmethod
+    def poll(cls, context):
+        return len(get_text_background_objects(context)) > 0
+
+    def execute(self, context):
+        for obj in get_text_background_objects(context):
+            if self.mode == 'AUTO':
+                if TEXT_BACKGROUND_KEY in obj:
+                    del obj[TEXT_BACKGROUND_KEY]
+            else:
+                obj[TEXT_BACKGROUND_KEY] = self.mode
+        return {'FINISHED'}
 
 
 class HOME_BUILDER_OT_toggle_text_bold(bpy.types.Operator):
@@ -1220,6 +1279,8 @@ class HOME_BUILDER_MT_text_commands(bpy.types.Menu):
                         icon='SMALL_CAPS')
         layout.operator("home_builder.set_text_line_spacing",
                         text="Line Spacing...", icon='LINENUMBERS_ON')
+        layout.operator_menu_enum("home_builder.set_text_background", "mode",
+                                  text="White Background", icon='IMAGE_BACKGROUND')
         layout.separator()
         # See Delete Dimension above: the stock delete can leave the
         # note alive in a layout view's content collection.
@@ -1301,6 +1362,7 @@ classes = (
     HOME_BUILDER_OT_toggle_text_italic,
     HOME_BUILDER_OT_style_text_part,
     HOME_BUILDER_OT_set_text_line_spacing,
+    HOME_BUILDER_OT_set_text_background,
     HOME_BUILDER_MT_text_commands,
     HOME_BUILDER_OT_show_reference_image_properties,
     HOME_BUILDER_MT_reference_image_commands,
