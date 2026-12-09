@@ -367,6 +367,17 @@ def _anchor_set(key, ids):
     return set
 
 
+def _name_get(self):
+    return self.id_data.name
+
+
+def _name_set(self, value):
+    # The drawings label the obstacle with its name
+    value = value.strip()
+    if value and value != self.id_data.name:
+        self.id_data.name = value
+
+
 def _blocks_get(self):
     return bool(self.id_data.get(_ops().OBSTACLE_BLOCKS_TAG))
 
@@ -378,6 +389,8 @@ def _blocks_set(self, value):
 
 
 class HB_Obstacle(PropertyGroup):
+    obstacle_name: StringProperty(name="Name", description="What the obstacle is. Drawings label it with this name",
+                                  get=_name_get, set=_name_set)  # type: ignore
     width: FloatProperty(name="Width", unit='LENGTH', precision=4, min=units.inch(0.25),
                          get=_state_get('width'), set=_state_set('width'))  # type: ignore
     height: FloatProperty(name="Height", unit='LENGTH', precision=4, min=units.inch(0.25),
