@@ -4,7 +4,9 @@ Switched on (the Cutaway button on the tool strip), each wall whose
 outside faces the view is hidden with what hangs on it, the way Hide
 Wall hides it, and comes back when the view swings round. So is a wall
 standing between the view and a good part of a room's floor - the
-inside corner of an L, seen from its inside. A ceiling
+inside corner of an L, seen from its inside. So is a wall joined at
+both ends to walls that are cut, unless it is seen nearly face on (the
+far wall of a room whose side walls are cut stays). A ceiling
 seen from above hides too, and in a house a level's siding goes while
 any of its walls is cut. Only what this hid is ever shown again:
 anything already hidden stays as it was.
@@ -34,6 +36,7 @@ INTERVAL = 0.1
 
 _gen = 0                # bumped when the scene's objects move or change
 _walls = {}             # scene name -> (gen, the walls: see _wall_info)
+_bridges = {}           # scene name -> (gen, the walls: see _bridge_info)
 _last = {}              # scene name -> the view and gen last applied
 
 
@@ -256,6 +259,43 @@ def _walls_of(scene):
     return cached[1]
 
 
+def _bridge_info(scene):
+    """[(wall, middle, its +Y, left wall, right wall)] for each wall
+    joined to another wall at both ends."""
+    from . import hb_types
+    out = []
+    for obj in scene.objects:
+        if not obj.get('IS_WALL_BP') or obj.type not in ('MESH', 'EMPTY'):
+            continue
+        try:
+            w = hb_types.GeoNodeWall(obj)
+            left = w.get_connected_wall(direction='left', include_loop_seam=True)
+            right = w.get_connected_wall(direction='right', include_loop_seam=True)
+        except Exception:
+            continue
+        if not left or not right or left.obj is right.obj:
+            continue
+        f = _wall_frame(obj)
+        if f is None:
+            continue
+        out.append((obj, f[0], f[1], left.obj, right.obj))
+    return out
+
+
+def _bridges_of(scene):
+    cached = _bridges.get(scene.name)
+    if cached is None or cached[0] != _gen:
+        cached = (_gen, _bridge_info(scene))
+        _bridges[scene.name] = cached
+    return cached[1]
+
+
+# A wall whose two neighbours are both cut goes with them, unless the
+# view looks this squarely at one of its faces: the far wall of a room
+# whose side walls are cut is the wall being worked on.
+BRIDGE_FACING = 0.5
+
+
 # ---- What the view hides -----------------------------------------------------------
 
 def _facing(view, point, normal):
@@ -309,10 +349,12 @@ def _from_above(view, z):
 def wanted(scene, view):
     """The objects the view hides: the cut walls (facing the view, or
     standing between it and a good part of a room) and what hangs on them,
-    ceilings seen from above, and a house level's siding while any of its
-    walls is cut."""
+    a wall joined at both ends to cut walls (seen more edge-on than
+    BRIDGE_FACING), ceilings seen from above, and a house level's siding
+    while any of its walls is cut."""
     hide = set()
     cut_levels = set()
+    cut = set()
     for obj, mid, outward, uid, a, b, top, points in _walls_of(scene):
         try:
             if obj.name not in scene.objects:
@@ -320,9 +362,21 @@ def wanted(scene, view):
         except ReferenceError:
             continue
         if _facing(view, mid, outward) > FACING or _blocks(view, points, a, b, top):
-            hide.add(obj)
-            hide.update(obj.children_recursive)
-            cut_levels.add(uid)
+            cut.add(obj)
+            cut_levels.add(obj.get(hb_house.LEVEL_KEY, uid))
+    for obj, mid, y, left, right in _bridges_of(scene):
+        try:
+            if obj in cut or obj.name not in scene.objects:
+                continue
+        except ReferenceError:
+            continue
+        if (left in cut and right in cut
+                and abs(_facing(view, mid, y)) < BRIDGE_FACING):
+            cut.add(obj)
+            cut_levels.add(obj.get(hb_house.LEVEL_KEY, ''))
+    for obj in cut:
+        hide.add(obj)
+        hide.update(obj.children_recursive)
     for obj in scene.objects:
         if obj.get('IS_CEILING_BP'):
             top = max((obj.matrix_world @ Vector(c)).z for c in obj.bound_box)
@@ -520,6 +574,7 @@ def _depsgraph_post(_scene, depsgraph):
 @persistent
 def _load_post(_dummy):
     _walls.clear()
+    _bridges.clear()
     _last.clear()
     # A file saved while it rendered
     for scene in bpy.data.scenes:
