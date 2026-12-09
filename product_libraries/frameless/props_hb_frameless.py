@@ -769,6 +769,26 @@ def update_countertop_construction(self, context):
         return
     if abs(main.countertop_thickness - thickness) > 1e-7:
         main.countertop_thickness = thickness
+    _set_standard_corner_radius(main)
+
+
+def _set_standard_corner_radius(props):
+    """Give a laminate top the corner radius its edge can normally be
+    made with (3" banded, 2" self edge). Only set when the type or edge
+    is picked, so a value typed in afterwards holds as an override."""
+    from .operators import ops_countertop
+    if props.countertop_construction == 'STANDARD':
+        return
+    edge = ops_countertop.laminate_edge(props)
+    radius = ops_countertop.MIN_CORNER_RADIUS.get(edge)
+    if radius is not None:
+        props.countertop_corner_radius = radius
+
+
+def update_countertop_laminate_edge(self, context):
+    main = hb_project.get_main_scene().hb_frameless
+    if main == self:
+        _set_standard_corner_radius(main)
 
 
 def set_counter_height(self, new_value, curr_value, is_set):
@@ -3201,7 +3221,8 @@ class Frameless_Scene_Props(PropertyGroup):
              "trimmed flush"),
             ('PVC_3MM', "3mm Banding", "3mm edgebanding matching the top"),
         ],
-        default='SELF')  # type: ignore
+        default='SELF',
+        update=update_countertop_laminate_edge)  # type: ignore
     countertop_max_length: FloatProperty(
         name="Max Length",
         description="Longest piece a laminate countertop is made in. "
@@ -3213,9 +3234,10 @@ class Frameless_Scene_Props(PropertyGroup):
     countertop_corner_radius: FloatProperty(
         name="Corner Radius",
         description="Radius on the front corners of a laminate "
-                    "countertop's finished ends. 0 leaves them square; "
-                    "a radius is at least 3\" on a banded edge and 2\" on "
-                    "a self edge",
+                    "countertop's finished ends. Picking the type or edge "
+                    "sets what that edge is normally made with (3\" "
+                    "banded, 2\" self edge); type another value to "
+                    "override it, 0 for square corners",
         default=0.0, min=0.0, unit='LENGTH', precision=4)  # type: ignore
     countertop_fridge_overhang: FloatProperty(
         name="Refrigerator Overhang",
@@ -3893,7 +3915,11 @@ class Frameless_Scene_Props(PropertyGroup):
             col.prop(props, 'countertop_buildup_back', text="Back Build-Up")
             col.prop(props, 'countertop_buildup_back_gap',
                      text="Build-Up Clearance")
-            col.prop(props, 'countertop_laminate_edge', text="Laminate Edge")
+            col.prop(props, 'countertop_laminate_edge', text="Edge")
+        elif props.countertop_construction == 'SLAB':
+            row = col.row(align=True)
+            row.label(text="Edge")
+            row.label(text="3mm Banding")
         if props.countertop_construction != 'STANDARD':
             col.prop(props, 'countertop_max_length', text="Max Length")
             col.prop(props, 'countertop_corner_radius', text="Corner Radius")
@@ -3901,7 +3927,8 @@ class Frameless_Scene_Props(PropertyGroup):
                      text="Refrigerator Overhang")
         col.separator()
         col.prop(props, 'countertop_material', text="Material")
-        col.prop(props, 'countertop_edge', text="Edge")
+        if props.countertop_construction == 'STANDARD':
+            col.prop(props, 'countertop_edge', text="Edge")
         col.prop(props, 'countertop_splash', text="Splash")
         if props.countertop_splash == 'STANDARD':
             col.prop(props, 'countertop_splash_height', text="Splash Height")

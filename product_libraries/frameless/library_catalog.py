@@ -523,8 +523,12 @@ OPTION_PAGES = {
              {'when': lambda p: p.countertop_construction == 'BUILT_UP'}),
             ('distance', 'countertop_buildup_back_gap', "Build-Up Clearance",
              {'when': lambda p: p.countertop_construction == 'BUILT_UP'}),
-            ('enum', 'countertop_laminate_edge', "Laminate Edge",
+            ('enum', 'countertop_laminate_edge', "Edge",
              {'when': lambda p: p.countertop_construction == 'BUILT_UP'}),
+            # A slab comes laminated: banded 3mm, nothing to pick.
+            ('value', lambda p: ("3mm Banding"
+                                 if p.countertop_construction == 'SLAB'
+                                 else None), "Edge"),
             ('distance', 'countertop_max_length', "Max Length",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('distance', 'countertop_corner_radius', "Corner Radius",
@@ -532,7 +536,10 @@ OPTION_PAGES = {
             ('distance', 'countertop_fridge_overhang', "Refrigerator Overhang",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('enum', 'countertop_material', "Material"),
-            ('enum', 'countertop_edge', "Edge"),
+            # The edge profile is a stone order option; laminate tops
+            # take theirs from the edge above.
+            ('enum', 'countertop_edge', "Edge",
+             {'when': lambda p: p.countertop_construction == 'STANDARD'}),
             ('enum', 'countertop_splash', "Splash"),
             ('distance', 'countertop_splash_height', "Splash Height",
              {'when': lambda p: p.countertop_splash == 'STANDARD'}),

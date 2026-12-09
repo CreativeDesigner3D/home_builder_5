@@ -781,9 +781,9 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
     finished_back = back == 'FINISHED'
     gap = 0.0 if finished_back else props.countertop_buildup_back_gap
     edge = laminate_edge(props)
+    # The Options set the edge's standard radius when the type or edge
+    # is picked; a value typed in after that is an override and holds.
     radius = props.countertop_corner_radius
-    if radius > 0.0:
-        radius = max(radius, MIN_CORNER_RADIUS.get(edge, 0.0))
     inset, walls, radii = [], [], []
     for kind, scribe in ends:
         inset.append({'WALL': scribe + gap, 'CORNER': gap, 'BUTT': gap,
