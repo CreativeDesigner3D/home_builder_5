@@ -838,6 +838,9 @@ class HOME_BUILDER_MT_dimension_commands(bpy.types.Menu):
         layout.operator("home_builder.update_dimensions", text="Update Dimensions", icon='FILE_REFRESH')
         layout.operator_menu_enum("home_builder.set_text_background", "mode",
                                   text="White Background", icon='IMAGE_BACKGROUND')
+        layout.operator("home_builder.toggle_text_background_preview",
+                        text="Show All White Backgrounds", icon='OVERLAY',
+                        depress=show_all_text_backgrounds(context))
         layout.separator()
         # hb_general.delete, not object.delete: the stock operator only
         # unlinks from the active scene and leaves the datablock alive
@@ -1054,6 +1057,26 @@ class HOME_BUILDER_OT_set_text_background(bpy.types.Operator):
                 fn(scenes)
             except Exception as exc:
                 print(f"White Background refresh failed: {exc}")
+        return {'FINISHED'}
+
+
+def show_all_text_backgrounds(context):
+    wm = context.window_manager
+    return bool(getattr(wm, 'hb_show_text_backgrounds', False))
+
+
+class HOME_BUILDER_OT_toggle_text_background_preview(bpy.types.Operator):
+    bl_idname = "home_builder.toggle_text_background_preview"
+    bl_label = "Show All White Backgrounds"
+    bl_description = ("Outline in the viewport every white background this "
+                      "page will print behind its text and dimensions")
+
+    def execute(self, context):
+        wm = context.window_manager
+        wm.hb_show_text_backgrounds = not wm.hb_show_text_backgrounds
+        for area in context.screen.areas if context.screen else ():
+            if area.type == 'VIEW_3D':
+                area.tag_redraw()
         return {'FINISHED'}
 
 
@@ -1305,6 +1328,9 @@ class HOME_BUILDER_MT_text_commands(bpy.types.Menu):
                         text="Line Spacing...", icon='LINENUMBERS_ON')
         layout.operator_menu_enum("home_builder.set_text_background", "mode",
                                   text="White Background", icon='IMAGE_BACKGROUND')
+        layout.operator("home_builder.toggle_text_background_preview",
+                        text="Show All White Backgrounds", icon='OVERLAY',
+                        depress=show_all_text_backgrounds(context))
         layout.separator()
         # See Delete Dimension above: the stock delete can leave the
         # note alive in a layout view's content collection.
@@ -1387,6 +1413,7 @@ classes = (
     HOME_BUILDER_OT_style_text_part,
     HOME_BUILDER_OT_set_text_line_spacing,
     HOME_BUILDER_OT_set_text_background,
+    HOME_BUILDER_OT_toggle_text_background_preview,
     HOME_BUILDER_MT_text_commands,
     HOME_BUILDER_OT_show_reference_image_properties,
     HOME_BUILDER_MT_reference_image_commands,
@@ -1405,6 +1432,8 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.TOPBAR_MT_editor_menus.append(draw_home_builder_menu)
+    bpy.types.WindowManager.hb_show_text_backgrounds = bpy.props.BoolProperty(
+        name="Show All White Backgrounds", default=False)
     if _fill_text_style_slots not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_fill_text_style_slots)
 
@@ -1412,6 +1441,8 @@ def register():
 def unregister():
     if _fill_text_style_slots in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_fill_text_style_slots)
+    if hasattr(bpy.types.WindowManager, 'hb_show_text_backgrounds'):
+        del bpy.types.WindowManager.hb_show_text_backgrounds
     bpy.types.TOPBAR_MT_editor_menus.remove(draw_home_builder_menu)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
