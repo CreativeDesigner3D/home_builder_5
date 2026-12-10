@@ -2361,6 +2361,11 @@ def recalculate_cabinet(obj):
         pipe_chase.apply(root)
     except Exception:
         traceback.print_exc()
+    try:
+        from . import part_names
+        part_names.stamp_product_name(root)
+    except Exception:
+        traceback.print_exc()
 
 
 COOKTOP_ANNOTATION_ROLE = 'APPLIANCE_ANNOTATION'

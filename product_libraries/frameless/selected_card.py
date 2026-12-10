@@ -976,12 +976,21 @@ def _name_prop():
     misc part is its own product, so its part takes the same name."""
     from ...operators import prop_proxy as P
 
+    from . import part_names
+
+    def get_name(obj):
+        if obj.get('IS_FRAMELESS_CABINET_CAGE'):
+            return part_names.product_name(obj)
+        return obj.name
+
     def set_name(obj, value):
+        if obj.get('IS_FRAMELESS_CABINET_CAGE'):
+            part_names.set_product_name(obj, value)
+            return
         value = str(value).strip()
         if value:
             obj.name = value
-    return P.computed(lambda obj: obj.name, set_name, type='STRING',
-                      solve=False)
+    return P.computed(get_name, set_name, type='STRING', solve=False)
 
 
 def _register_schemas():

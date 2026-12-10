@@ -151,3 +151,118 @@ def part_name(obj):
         if cab.get('Finished Interior'):
             name.append("Open")
     return " ".join(name)
+
+
+# ---- Product names by configuration --------------------------------------
+# A plain base, upper or tall cabinet is named for what it holds, the way
+# the shop says it: "Sink Base 2 Door", "Base 1 Drawer 2 Door", "Upper 2
+# Door", "Base 3 Drawer". The name is kept in PRODUCT_NAME, which the
+# cut list and production exports read before the object name, and it
+# follows the cabinet as its openings change. A name the user typed wins
+# and stays (PRODUCT_NAME_CUSTOM). Specialty products (a refrigerator
+# cabinet, a blind base, an oven tower) keep the name they were made with.
+
+PRODUCT_NAME_KEY = 'PRODUCT_NAME'
+CUSTOM_NAME_KEY = 'PRODUCT_NAME_CUSTOM'
+_DEFAULT_NAMES = {"cabinet", "base cabinet", "upper cabinet", "tall cabinet",
+                  "base", "upper", "tall", "sink base", "sink cabinet"}
+_SUFFIX = re.compile(r"\.\d{3,}$")
+
+
+def _plain_name(name):
+    return _SUFFIX.sub("", str(name or "")).strip()
+
+
+def _count_fronts(root):
+    """(drawers, doors, false fronts, pullouts) on the cabinet's own
+    fronts; a drawer look front is part of its door."""
+    drawers = doors = falses = pullouts = 0
+    for obj in root.children_recursive:
+        if not obj.get('IS_CABINET_FRONT') or obj.get('IS_DRAWER_LOOK_FRONT'):
+            continue
+        if _top_cage(obj, 'IS_FRAMELESS_CABINET_CAGE') != root:
+            continue
+        if obj.get('IS_PULLOUT_FRONT'):
+            pullouts += 1
+        elif obj.get('IS_DRAWER_FRONT'):
+            if obj.get('False Front', False):
+                falses += 1
+            else:
+                drawers += 1
+        elif obj.get('IS_DOOR_FRONT') or obj.get('hb_part_role') in (
+                'LEFT_DOOR', 'RIGHT_DOOR', 'DOOR'):
+            doors += 1
+    return drawers, doors, falses, pullouts
+
+
+def config_name(root):
+    """The configuration name for a plain cabinet, else None."""
+    kind = PRODUCT_TYPES.get(str(root.get('CABINET_TYPE') or "").upper())
+    if kind is None:
+        return None
+    drawers, doors, falses, pullouts = _count_fronts(root)
+    sink = bool(root.get('IS_SINK_CABINET'))
+    words = ["Sink " + kind] if sink else [kind]
+    if any(o.get('APPLIANCE_KIND') and o.get('IS_FRAMELESS_OPENING_CAGE')
+           and _top_cage(o, 'IS_FRAMELESS_CABINET_CAGE') == root
+           for o in root.children_recursive):
+        words.append("Appliance")
+    if pullouts:
+        words.append("Pullout")
+    if drawers:
+        words.append("%d Drawer" % drawers)
+    if doors:
+        words.append("%d Door" % doors)
+    if falses and not sink:
+        words.append("%d False Front" % falses if falses > 1 else "False Front")
+    if len(words) == 1:
+        words.append("Open")
+    return " ".join(words)
+
+
+def is_custom_name(root):
+    """A name the user gave the cabinet: typed on its card, or (in a
+    file from before configuration names) an object name of their own."""
+    if root.get(CUSTOM_NAME_KEY):
+        return True
+    if PRODUCT_NAME_KEY in root:
+        return False
+    return _plain_name(root.name).lower() not in _DEFAULT_NAMES
+
+
+def stamp_product_name(root):
+    """Keep PRODUCT_NAME on a plain cabinet in step with its openings."""
+    if root is None or not root.get('IS_FRAMELESS_CABINET_CAGE'):
+        return
+    if is_custom_name(root):
+        if not root.get(CUSTOM_NAME_KEY) and PRODUCT_NAME_KEY not in root:
+            root[CUSTOM_NAME_KEY] = True
+            root[PRODUCT_NAME_KEY] = _plain_name(root.name)
+        return
+    name = config_name(root)
+    if name and root.get(PRODUCT_NAME_KEY) != name:
+        root[PRODUCT_NAME_KEY] = name
+
+
+def product_name(root):
+    """The name a cabinet is shown and exported by."""
+    return root.get(PRODUCT_NAME_KEY) or _plain_name(root.name)
+
+
+def set_product_name(root, value):
+    """Name the cabinet by hand; an empty name (or its configuration
+    name) hands it back to the configuration name."""
+    value = str(value or "").strip()
+    auto = config_name(root)
+    if not value or (auto and value == auto):
+        root.pop(CUSTOM_NAME_KEY, None)
+        root.pop(PRODUCT_NAME_KEY, None)
+        if auto:
+            root[PRODUCT_NAME_KEY] = auto
+        else:
+            root[CUSTOM_NAME_KEY] = True
+            root[PRODUCT_NAME_KEY] = _plain_name(root.name)
+        return
+    root.name = value
+    root[CUSTOM_NAME_KEY] = True
+    root[PRODUCT_NAME_KEY] = value
