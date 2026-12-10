@@ -491,11 +491,14 @@ L_BACK_STRIP_WIDTH = inch(6.0)      # back partition width at the corner
 # holding the unit square - and a panel that finishes an end, so a run
 # says where its finished ends are without a prompt being opened to
 # ask.
-# Fixed shelves and finished ends take two different colours, both
-# pastel: enough to pick out against melamine, soft enough that a room
-# full of them still reads as one room rather than a box of crayons.
+# Fixed shelves, finished ends and drill-through panels take three
+# different colours: enough to pick out against melamine, soft enough
+# that a room full of them still reads as one room rather than a box of
+# crayons. Finished ends are green rather than blue, because walls
+# shade blue in the solid view and a blue end disappears against them.
 LOCK_SHELF_COLOR = (1.0, 0.66, 0.40, 1.0)      # fixed shelves: peach
-FINISHED_PART_COLOR = (0.62, 0.80, 1.0, 1.0)   # finished ends: pale blue
+FINISHED_PART_COLOR = (0.45, 0.85, 0.45, 1.0)  # finished ends: green
+DRILL_THROUGH_COLOR = (0.95, 0.50, 0.85, 1.0)  # drill-through: pink
 # The colour everything else takes.
 PLAIN_PART_COLOR = (1.0, 1.0, 1.0, 1.0)
 

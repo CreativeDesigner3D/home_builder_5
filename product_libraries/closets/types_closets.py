@@ -9836,6 +9836,8 @@ def part_marker_color(obj):
         return lock_shelf_color(obj)
     if role == PART_ROLE_PANEL and obj.get('hb_finished_end'):
         return finished_part_color(obj)
+    if role == PART_ROLE_PANEL and obj.get('hb_drill_through'):
+        return drill_through_color(obj)
     return None
 
 
@@ -9849,6 +9851,12 @@ def finished_part_color(obj=None):
     """The room's marking colour for finished ends."""
     return _room_color(obj, 'finished_part_color',
                        const.FINISHED_PART_COLOR)
+
+
+def drill_through_color(obj=None):
+    """The room's marking colour for panels drilled through."""
+    return _room_color(obj, 'drill_through_color',
+                       const.DRILL_THROUGH_COLOR)
 
 
 def _room_color(obj, attr, default):
@@ -9878,6 +9886,7 @@ def mark_parts(root):
     # than per part.
     fixed = lock_shelf_color(root)
     finished = finished_part_color(root)
+    drilled = drill_through_color(root)
     for obj in root.children_recursive:
         role = obj.get('hb_part_role')
         if role not in _MARKABLE_ROLES:
@@ -9886,6 +9895,8 @@ def mark_parts(root):
             obj.color = fixed
         elif role == PART_ROLE_PANEL and obj.get('hb_finished_end'):
             obj.color = finished
+        elif role == PART_ROLE_PANEL and obj.get('hb_drill_through'):
+            obj.color = drilled
         else:
             obj.color = const.PLAIN_PART_COLOR
 

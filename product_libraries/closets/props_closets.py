@@ -2552,6 +2552,13 @@ class Closets_Scene_Props(PropertyGroup):
         subtype='COLOR_GAMMA', size=4, min=0.0, max=1.0,
         default=const.FINISHED_PART_COLOR,
         update=_update_lock_shelf_color)  # type: ignore
+    drill_through_color: FloatVectorProperty(
+        name="Drill Through Color",
+        description="Viewport colour marking panels whose system holes "
+                    "are drilled through",
+        subtype='COLOR_GAMMA', size=4, min=0.0, max=1.0,
+        default=const.DRILL_THROUGH_COLOR,
+        update=_update_lock_shelf_color)  # type: ignore
 
     # ---- Options tab section toggles ----
     show_material_options: BoolProperty(
@@ -2654,6 +2661,8 @@ class Closets_Scene_Props(PropertyGroup):
             box.prop(self, 'lock_shelf_color', text="Fixed Shelf Color")
             box.prop(self, 'finished_part_color',
                      text="Finished Part Color")
+            box.prop(self, 'drill_through_color',
+                     text="Drill Through Color")
 
         box = layout.box()
         row = box.row()

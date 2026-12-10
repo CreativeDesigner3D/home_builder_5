@@ -40,7 +40,7 @@ CUE_ROLES = ('FINISHED_BOTTOM', 'LIGHT_VALANCE')
 # Carcass boards that are fixed in place: the top stretchers.
 FIXED_ROLES = ('FRONT_STRETCHER', 'BACK_STRETCHER')
 
-_DEFAULT_FINISHED = (0.62, 0.80, 1.0, 1.0)
+_DEFAULT_FINISHED = (0.45, 0.85, 0.45, 1.0)
 _DEFAULT_FIXED = (1.0, 0.66, 0.40, 1.0)
 _PLAIN = (1.0, 1.0, 1.0, 1.0)
 
