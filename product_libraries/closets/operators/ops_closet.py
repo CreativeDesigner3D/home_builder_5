@@ -7438,6 +7438,7 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
         obj = self._slab
         target = types_closets.slab_target(self.hit_object)
         if target is not None:
+            types_closets.seed_slab_from_options(obj, self.hit_object)
             types_closets.set_slab_on(obj, target)
             sp = obj.hb_closet_slab
             self._note = "Slab Countertop on %s  -  %s x %s" % (

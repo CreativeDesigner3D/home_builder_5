@@ -709,10 +709,11 @@ def _slab_end_update(side):
     overhang and no side splash, a covered one neither overhang nor
     exposure. A typed overhang stands until the flag changes again."""
     def _update(self, context):
+        from . import types_closets
         key = side.lower()
-        self['overhang_' + key] = (const.COUNTERTOP_OVERHANG_END
-                                   if getattr(self, key + '_finished_end')
-                                   else 0.0)
+        self['overhang_' + key] = (
+            types_closets.slab_side_overhang(self.id_data)
+            if getattr(self, key + '_finished_end') else 0.0)
         _update_slab(self, context)
     return _update
 

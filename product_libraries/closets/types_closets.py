@@ -1706,6 +1706,10 @@ SLAB_KIND = 'COUNTERTOP'
 # overhang, so a changed overhang moves it by the difference only.
 PROP_SLAB_LEFT_SHIFT = 'hb_slab_left_shift'
 PROP_SLAB_SLOT = 'hb_slab_slot'
+# A slab set on base cabinets takes the countertop Options' thickness
+# when placed; one with none follows the room's countertop thickness.
+PROP_SLAB_THICKNESS = 'hb_slab_thickness'
+SLAB_SPLASH_THICKNESS = inch(0.75)
 
 
 def is_slab_countertop(obj):
@@ -1745,7 +1749,14 @@ def layout_slab_countertop(obj):
     # Laminate comes 1 1/8"; a top cut from the closet material is a
     # shelf, as thick as one - the run's own tops' rule (the reference sized its
     # Countertop insert so too).
-    thk = room_countertop_thickness(bpy.context.scene.hb_closets)
+    scene_props = bpy.context.scene.hb_closets
+    thk = float(obj.get(PROP_SLAB_THICKNESS, 0.0) or 0.0)
+    if thk <= 0.0:
+        thk = room_countertop_thickness(scene_props)
+    # A laminate splash is a 3/4" upstand whatever the top's thickness;
+    # one cut from the closet material is a shelf, like the top.
+    s_thk = (thk if scene_props.use_closet_material_for_countertops
+             else SLAB_SPLASH_THICKNESS)
     oh_l, oh_r, oh_f = sp.overhang_left, sp.overhang_right, sp.overhang_front
     shift = float(obj.get(PROP_SLAB_LEFT_SHIFT, 0.0))
     if abs(shift - oh_l) > 1e-9:
@@ -1768,16 +1779,16 @@ def layout_slab_countertop(obj):
     obj['hb_ctop_right_finished'] = 1 if sp.right_finished_end else 0
     obj['hb_ctop_corner_radius'] = 0.0
     splash = sp.include_backsplash
-    reach = max(deep - thk, 0.001)
+    reach = max(deep - s_thk, 0.001)
     specs = (
         # slot, show, label, location, rotation, length, width, mirror z
         ('REAR', splash, "Backsplash", (0.0, 0.0, thk),
          (math.radians(-90), 0.0, 0.0), run, sp.backsplash_height, True),
         ('LEFT', splash and not sp.left_finished_end, "Left Backsplash",
-         (0.0, -thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
+         (0.0, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, False),
         ('RIGHT', splash and not sp.right_finished_end, "Right Backsplash",
-         (run, -thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
+         (run, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, True),
     )
     have = {c.get(PROP_SLAB_SLOT): c for c in obj.children
@@ -1802,7 +1813,7 @@ def layout_slab_countertop(obj):
         cut.set_input('Mirror Z', mirror_z)
         cut.set_input('Length', length)
         cut.set_input('Width', max(width, 0.001))
-        cut.set_input('Thickness', thk)
+        cut.set_input('Thickness', s_thk)
         _set_part_hidden(child, not show or width <= 0.0)
     from . import materials_closets
     materials_closets.apply_to_part(obj)
@@ -1830,34 +1841,76 @@ def _frameless_cabinet(obj):
     return None
 
 
-def _cabinet_run(cab):
-    """The cabinets standing in a line with this one under a slab: same
+# What a run of base cabinets carries its top over besides cabinets: a
+# wall scribe filler or a panel at base height closes it, and an
+# appliance that slides in under the counter stands in a gap in it.
+_SLAB_RUN_FILLERS = ('PANEL', 'CORNER_FILLER')
+_SLAB_RUN_APPLIANCES = ('DISHWASHER', 'UNDER_COUNTER')
+
+
+def _slab_run_piece(other, dims, top, floor):
+    """(is_cabinet, dims) when other belongs in a run under a slab with
+    a cabinet of these dims, top and floor height (world z), or None.
+    A cabinet has the same depth and top; a filler, panel or
+    under-counter appliance stands on the same floor and no higher."""
+    if other.get('IS_FRAMELESS_CABINET_CAGE'):
+        od = _cage_dims(other)
+        if od is None or abs(od[1] - dims[1]) > _SLAB_RUN_TOL:
+            return None
+        o_top = (other.matrix_world @ Vector((0.0, 0.0, od[2]))).z
+        if abs(o_top - top) > _SLAB_RUN_TOL:
+            return None
+        return True, od
+    if other.get('IS_FRAMELESS_PRODUCT_CAGE'):
+        if other.get('PART_TYPE') not in _SLAB_RUN_FILLERS:
+            return None
+    elif other.get('IS_APPLIANCE'):
+        if other.get('APPLIANCE_TYPE') not in _SLAB_RUN_APPLIANCES:
+            return None
+    else:
+        return None
+    od = _cage_dims(other)
+    if od is None:
+        return None
+    o_floor = other.matrix_world.translation.z
+    o_top = (other.matrix_world @ Vector((0.0, 0.0, od[2]))).z
+    if abs(o_floor - floor) > _SLAB_RUN_TOL or o_top > top + _SLAB_RUN_TOL:
+        return None
+    return False, od
+
+
+def _cabinet_spans(cab):
+    """The cabinets standing in a line with this one under a slab - same
     wall, same facing, same depth and the same top, each butted to the
-    next. Returned left to right."""
+    next - with the wall scribe fillers, base-height panels and
+    under-counter appliances between and beside them. Returned left to
+    right as (x0, x1, obj) in cab's space, trimmed to end on cabinets
+    or fillers rather than an appliance at the end."""
     dims = _cage_dims(cab)
     if dims is None:
-        return [cab]
+        return [(0.0, 0.0, cab)]
     rot = cab.matrix_world.to_3x3().normalized()
     inv = cab.matrix_world.inverted()
     top = (cab.matrix_world @ Vector((0.0, 0.0, dims[2]))).z
+    floor = cab.matrix_world.translation.z
     spans = []
     pool = (cab.parent.children if cab.parent is not None
             else [o for o in bpy.context.scene.objects if o.parent is None])
     for other in pool:
-        if not other.get('IS_FRAMELESS_CABINET_CAGE'):
+        piece = _slab_run_piece(other, dims, top, floor)
+        if piece is None:
             continue
-        od = _cage_dims(other)
-        if od is None or abs(od[1] - dims[1]) > _SLAB_RUN_TOL:
-            continue
+        is_cab, od = piece
         o_rot = other.matrix_world.to_3x3().normalized()
         if any(abs(a - b) > 1e-3 for ra, rb in zip(rot, o_rot)
                for a, b in zip(ra, rb)):
             continue
         local = inv @ other.matrix_world.translation
-        if abs(local.y) > _SLAB_RUN_TOL:
+        # A cabinet lines up at the back; a filler or appliance only
+        # has to stand within the cabinets' depth.
+        if is_cab and abs(local.y) > _SLAB_RUN_TOL:
             continue
-        o_top = (other.matrix_world @ Vector((0.0, 0.0, od[2]))).z
-        if abs(o_top - top) > _SLAB_RUN_TOL:
+        if not is_cab and abs(local.y) > dims[1] + _SLAB_RUN_TOL:
             continue
         spans.append((local.x, local.x + od[0], other))
     spans.sort(key=lambda t: t[0])
@@ -1869,7 +1922,19 @@ def _cabinet_run(cab):
     while (hi < len(spans) - 1
            and abs(spans[hi + 1][0] - spans[hi][1]) <= _SLAB_RUN_TOL):
         hi += 1
-    return [t[2] for t in spans[lo:hi + 1]]
+    run = spans[lo:hi + 1]
+    # An appliance at an end of the run is beside it, not under it.
+    while run and run[0][2].get('IS_APPLIANCE'):
+        run.pop(0)
+    while run and run[-1][2].get('IS_APPLIANCE'):
+        run.pop()
+    return run
+
+
+def _cabinet_run(cab):
+    """The cabinets (and fillers and under-counter appliances) a slab
+    dropped on this one covers, left to right."""
+    return [t[2] for t in _cabinet_spans(cab)]
 
 
 def slab_target(hit_obj):
@@ -1880,15 +1945,15 @@ def slab_target(hit_obj):
     its own top if it has one. None when the hit is neither."""
     cab = _frameless_cabinet(hit_obj)
     if cab is not None:
-        run = _cabinet_run(cab)
-        first, last = run[0], run[-1]
-        d0, dl = _cage_dims(first), _cage_dims(last)
-        x1 = (first.matrix_world.inverted()
-              @ last.matrix_world.translation).x + dl[0]
-        frame = first.matrix_world @ Matrix.Translation(
-            (0.0, 0.0, d0[2]))
-        label = ("%d cabinets" % len(run)) if len(run) > 1 else cab.name
-        return frame, x1, d0[1], label
+        spans = _cabinet_spans(cab)
+        dims = _cage_dims(cab)
+        if not spans or dims is None:
+            return None
+        x0, x1 = spans[0][0], spans[-1][1]
+        frame = cab.matrix_world @ Matrix.Translation((x0, 0.0, dims[2]))
+        cabs = sum(1 for t in spans if t[2].get('IS_FRAMELESS_CABINET_CAGE'))
+        label = ("%d cabinets" % cabs) if len(spans) > 1 else cab.name
+        return frame, x1 - x0, dims[1], label
     root = find_starter_root(hit_obj) if hit_obj is not None else None
     if root is not None:
         dims = _cage_dims(root)
@@ -1987,6 +2052,53 @@ def slab_wall(hit_obj):
             return node
         node = node.parent
     return None
+
+
+PROP_SLAB_SEEDED = 'hb_slab_from_options'
+PROP_SLAB_SIDE_OVERHANG = 'hb_slab_side_overhang'
+
+
+def seed_slab_from_options(obj, hit_obj):
+    """While a slab is carried over base cabinets it takes the countertop
+    Options - thickness, front and side overhangs (a laminate top's
+    front off the door faces, as Add Countertops measures it) and the
+    splash - so it comes out as Add Countertops would build it. Over a
+    closet it goes back to the closet's own defaults. Written past the
+    update callbacks: set_slab_on lays it out next."""
+    sp = obj.hb_closet_slab
+    cab = _frameless_cabinet(hit_obj)
+    if cab is None:
+        if obj.get(PROP_SLAB_SEEDED):
+            sp['overhang_front'] = const.COUNTERTOP_OVERHANG_FRONT
+            sp['include_backsplash'] = True
+            sp['backsplash_height'] = const.BACKSPLASH_HEIGHT
+            for key in (PROP_SLAB_THICKNESS, PROP_SLAB_SIDE_OVERHANG,
+                        PROP_SLAB_SEEDED):
+                if key in obj:
+                    del obj[key]
+        return
+    try:
+        from ... import hb_project
+        from ..frameless.operators import ops_countertop as ff_ct
+        props = hb_project.get_main_scene().hb_frameless
+        run = [o for o in _cabinet_run(cab)
+               if o.get('IS_FRAMELESS_CABINET_CAGE')]
+        front = ff_ct.front_overhang(props, run or [cab])
+    except Exception:
+        return
+    sp['overhang_front'] = front
+    sp['include_backsplash'] = props.countertop_splash != 'NONE'
+    sp['backsplash_height'] = props.countertop_splash_height
+    obj[PROP_SLAB_THICKNESS] = props.countertop_thickness
+    obj[PROP_SLAB_SIDE_OVERHANG] = props.countertop_overhang_sides
+    obj[PROP_SLAB_SEEDED] = 1
+
+
+def slab_side_overhang(obj):
+    """How far a slab's finished end overhangs: the Options' side
+    overhang it was placed with, or the closet standard."""
+    return float(obj.get(PROP_SLAB_SIDE_OVERHANG,
+                         const.COUNTERTOP_OVERHANG_END))
 
 
 def set_slab_on(obj, target):

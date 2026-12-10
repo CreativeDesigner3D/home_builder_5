@@ -411,7 +411,21 @@ def defaults_for(cage_obj):
                                       _COMMON_DEFAULTS))
     if cage_obj is not None and cage_obj.get(OVER_RANGE_FLAG):
         opts.update(_OVER_RANGE_DEFAULTS)
+    if appliance_type(cage_obj) == 'SINK' and _laminate_counters():
+        # A laminate top can't take an undermount rim.
+        opts['mount'] = 'DROP_IN'
     return opts
+
+
+def _laminate_counters():
+    """True when the room's countertops are a laminate construction."""
+    try:
+        from ... import hb_project
+        props = getattr(hb_project.get_main_scene(), 'hb_frameless', None)
+    except Exception:
+        return False
+    return getattr(props, 'countertop_construction',
+                   'STANDARD') in ('SLAB', 'BUILT_UP')
 
 
 def stored_opts(cage_obj):
