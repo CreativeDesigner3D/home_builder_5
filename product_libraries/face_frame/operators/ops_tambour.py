@@ -9,6 +9,7 @@ side the slat faces show on. The slats stand on the floor at the base
 cabinet height; Tambour Properties changes that and the slats.
 """
 
+import json
 import math
 
 import bpy
@@ -324,40 +325,94 @@ class hb_face_frame_OT_draw_tambour(bpy.types.Operator,
         self._teardown(context)
 
 
+def _tambour_for_dialog(op):
+    """The tambour a live Tambour Properties dialog is editing (by name, so a
+    stale pointer is never kept); None while invoke is still seeding."""
+    if not op.source_obj_name:
+        return None
+    return bpy.data.objects.get(op.source_obj_name)
+
+
+def _tambour_settings_from_dialog(op, obj):
+    """The run's settings with the dialog's fields applied. Flip is relative to
+    the side the tambour faced when the dialog opened, so applying it again on
+    every field change (and on OK) never flips twice."""
+    s = None
+    if op.restore_state:
+        try:
+            s = json.loads(op.restore_state)['settings']
+        except (ValueError, KeyError, TypeError):
+            s = None
+    if s is None:
+        s = tambour.read(obj)
+    s = dict(s)
+    s.update(height=op.height, profile=op.profile, width=op.width,
+             thickness=op.thickness, gap=op.gap, sagitta=op.bow)
+    if op.flip:
+        s['face'] = -s['face']
+    return s
+
+
+def _apply_tambour_live(op):
+    obj = _tambour_for_dialog(op)
+    if obj is None:
+        return
+    tambour.write(obj, _tambour_settings_from_dialog(op, obj))
+    obj.location.z = op.bottom
+    tambour.rebuild(obj)
+
+
+def _on_tambour_field_update(self, context):
+    _apply_tambour_live(self)
+
+
 class hb_face_frame_OT_tambour_prompts(bpy.types.Operator):
-    """Change the tambour's height, slats and shape"""
+    """Change the tambour's height, slats and shape. The tambour updates
+    live as the fields change; Cancel puts it back the way it was"""
     bl_idname = "hb_face_frame.tambour_prompts"
     bl_label = "Tambour Properties"
     bl_options = {'REGISTER', 'UNDO'}
 
+    source_obj_name: bpy.props.StringProperty(
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    restore_state: bpy.props.StringProperty(
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
     height: bpy.props.FloatProperty(
-        name="Height", subtype='DISTANCE', min=inch(1.0))  # type: ignore
+        name="Height", subtype='DISTANCE', min=inch(1.0),
+        update=_on_tambour_field_update)  # type: ignore
     bottom: bpy.props.FloatProperty(
         name="Bottom", subtype='DISTANCE',
-        description="Height of the bottom of the slats off the floor"
-    )  # type: ignore
+        description="Height of the bottom of the slats off the floor",
+        update=_on_tambour_field_update)  # type: ignore
+
     def _profile_changed(self, context):
         # A new slat shape starts at that shape's stock size.
         self.width, self.thickness = tambour.PROFILE_DEFAULTS[self.profile]
+        _apply_tambour_live(self)
 
     profile: bpy.props.EnumProperty(
         name="Slat", items=tambour.PROFILE_ITEMS,
         update=_profile_changed)  # type: ignore
     width: bpy.props.FloatProperty(
-        name="Slat Width", subtype='DISTANCE', min=inch(1.0 / 16.0))  # type: ignore
+        name="Slat Width", subtype='DISTANCE', min=inch(1.0 / 16.0),
+        update=_on_tambour_field_update)  # type: ignore
     thickness: bpy.props.FloatProperty(
-        name="Slat Thickness", subtype='DISTANCE', min=inch(1.0 / 32.0))  # type: ignore
+        name="Slat Thickness", subtype='DISTANCE', min=inch(1.0 / 32.0),
+        update=_on_tambour_field_update)  # type: ignore
     gap: bpy.props.FloatProperty(
         name="Gap", subtype='DISTANCE', min=0.0,
-        description="Space between slats")  # type: ignore
+        description="Space between slats",
+        update=_on_tambour_field_update)  # type: ignore
     bow: bpy.props.FloatProperty(
         name="Bow", subtype='DISTANCE',
         description="How far the middle of the run sits off a straight "
-                    "line between its ends (0 = straight)")  # type: ignore
+                    "line between its ends (0 = straight)",
+        update=_on_tambour_field_update)  # type: ignore
     flip: bpy.props.BoolProperty(
         name="Flip Face Side",
-        description="Show the slat faces on the other side of the run"
-    )  # type: ignore
+        description="Show the slat faces on the other side of the run",
+        update=_on_tambour_field_update)  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -366,6 +421,10 @@ class hb_face_frame_OT_tambour_prompts(bpy.types.Operator):
     def invoke(self, context, event):
         obj = tambour.tambour_root(context.active_object)
         s = tambour.read(obj)
+        # Seed the fields unbound so the updates do not rebuild yet.
+        self.source_obj_name = ''
+        self.restore_state = json.dumps(
+            {'settings': s, 'bottom': obj.location.z})
         self.height = s['height']
         self.bottom = obj.location.z
         self.profile = s['profile']
@@ -374,6 +433,7 @@ class hb_face_frame_OT_tambour_prompts(bpy.types.Operator):
         self.gap = s['gap']
         self.bow = s['sagitta']
         self.flip = False
+        self.source_obj_name = obj.name
         return context.window_manager.invoke_props_dialog(self, width=320)
 
     def draw(self, context):
@@ -395,18 +455,27 @@ class hb_face_frame_OT_tambour_prompts(bpy.types.Operator):
             col.label(text="%d slats" % tambour.slat_count(s), icon='INFO')
 
     def execute(self, context):
-        obj = tambour.tambour_root(context.active_object)
+        obj = _tambour_for_dialog(self) or tambour.tambour_root(
+            context.active_object)
         if obj is None:
             return {'CANCELLED'}
-        s = tambour.read(obj)
-        s.update(height=self.height, profile=self.profile, width=self.width,
-                 thickness=self.thickness, gap=self.gap, sagitta=self.bow)
-        if self.flip:
-            s['face'] = -s['face']
-        tambour.write(obj, s)
+        tambour.write(obj, _tambour_settings_from_dialog(self, obj))
         obj.location.z = self.bottom
         tambour.rebuild(obj)
         return {'FINISHED'}
+
+    def cancel(self, context):
+        """Cancel puts the tambour back the way the dialog found it."""
+        obj = _tambour_for_dialog(self)
+        if obj is None or not self.restore_state:
+            return
+        try:
+            state = json.loads(self.restore_state)
+        except ValueError:
+            return
+        tambour.write(obj, state['settings'])
+        obj.location.z = state['bottom']
+        tambour.rebuild(obj)
 
 
 class hb_face_frame_OT_delete_tambour(bpy.types.Operator):
