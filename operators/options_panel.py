@@ -69,6 +69,7 @@ import bpy
 
 from .. import units
 from .. import hb_placement
+from . import field_suggest
 from ..hb_icons import draw_icon, has_icon
 from ..hb_gpu_draw import (
     draw_rect,
@@ -231,6 +232,7 @@ _last_list_click = None
 # Inline value typing for a distance field, keyed by (ID, path, prop).
 _value_edit = InlineEdit()
 _edit_kind = None       # the field kind being typed into
+_edit_options = {}      # that field's own dict (see field_suggest)
 
 
 # ---- Typed-distance parsing (borrowed from PlacementMixin) --------------
@@ -1156,20 +1158,21 @@ def _typed_fields(context):
             if (row[1] in TYPED_KINDS
                     and not row[8].get('readonly')):
                 out.append((_owner_key(row[4], row[2]), row[1], row[4],
-                            row[2], y, h))
+                            row[2], y, h, row[8]))
         y += h
     return out
 
 
-def _begin_typing(kind, owner, prop, page=None):
+def _begin_typing(kind, owner, prop, page=None, options=None):
     """A distance is typed fresh; text is edited from what is there,
     all of it selected so that typing replaces it. `page` is the page
     being typed on, when it is not the one built last."""
-    global _edit_kind, _typing_page
+    global _edit_kind, _edit_options, _typing_page
     key = _owner_key(owner, prop)
     if key is None:
         return False
     _edit_kind = kind
+    _edit_options = options or {}
     _typing_page = page or (_current_page(), _last_list_h)
     if kind == 'text':
         _value_edit.begin(key, str(getattr(owner, prop, "") or ""),
@@ -1189,9 +1192,9 @@ def _begin_neighbour(context, key, step):
     i = keys.index(key) + step
     if not 0 <= i < len(fields):
         return False
-    _key, kind, owner, prop, offset, height = fields[i]
+    _key, kind, owner, prop, offset, height, options = fields[i]
     page = _typing_page or (_current_page(), _last_list_h)
-    if not _begin_typing(kind, owner, prop, page):
+    if not _begin_typing(kind, owner, prop, page, options):
         return False
     list_h = page[1]
     if list_h > 0:
@@ -1885,6 +1888,9 @@ def paint(entries, mx, my):
                     draw_rects(shader, [box], (0.0, 0.0, 0.0, 0.55))
                     paint_inline_edit(shader, font_id, box, FONT * s,
                                       _edit, pad=3 * s)
+                    if field_suggest.active():
+                        field_suggest.note_anchor(
+                            rect, clip[1] if clipped else None)
                     shown = ""
                 else:
                     shown = fit_text(font_id, FONT * s, name,
@@ -1946,6 +1952,9 @@ def paint(entries, mx, my):
                                           Theme.ACCENT_BG)
                         paint_inline_edit(shader, font_id, value_rect,
                                           FONT * s, _value_edit, pad=6 * s)
+                        if field_suggest.active():
+                            field_suggest.note_anchor(
+                                rect, clip[1] if clipped else None)
                 elif fkind == 'enum' and options.get('swatch'):
                     # The pick's picture in the button, before its name.
                     try:
@@ -2933,7 +2942,7 @@ def hit(context, mx, my, entries):
                 return True
             if (fkind in TYPED_KINDS
                     and point_in_rect(mx, my, value_rect)):
-                if not _begin_typing(fkind, owner, prop):
+                if not _begin_typing(fkind, owner, prop, options=options):
                     return True
                 bpy.ops.home_builder.options_edit_value('INVOKE_DEFAULT')
                 _tag()
@@ -3636,6 +3645,28 @@ class home_builder_OT_options_drag_value(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
 
+def _start_suggesting(context):
+    """The suggestion list for the field now being typed into, when it
+    has one."""
+    field_suggest.stop()
+    suggest = _edit_options.get('suggest')
+    pick = _edit_options.get('suggest_pick')
+    if _value_edit.key is None or suggest is None or pick is None:
+        return
+    id_data, path, _prop = _value_edit.key
+    field_suggest.start(context.region, lambda: _resolve(id_data, path),
+                        suggest, pick)
+
+
+def _take_suggestion(row):
+    """Put a picked suggestion in the field, and end the typing."""
+    (id_data, path, _prop), _text = _value_edit.take()
+    try:
+        field_suggest.take(_resolve(id_data, path), row)
+    except Exception as ex:
+        print('Home Builder: suggestion failed: %s' % ex)
+
+
 class home_builder_OT_options_edit_value(bpy.types.Operator):
     """Type a new value into the field.
 
@@ -3643,7 +3674,8 @@ class home_builder_OT_options_edit_value(bpy.types.Operator):
     Tab commits and moves to the next typed field (Shift+Tab the one
     before), a click anywhere commits what was typed and ends it. It must never
     outlive the interaction, because Blender skips autosave while a
-    modal is live.
+    modal is live. A field with suggestions lists them as it is typed
+    into (see field_suggest).
     """
     bl_idname = "home_builder.options_edit_value"
     bl_label = "Edit Value"
@@ -3654,33 +3686,67 @@ class home_builder_OT_options_edit_value(bpy.types.Operator):
         return _value_edit.active
 
     def invoke(self, context, event):
+        _start_suggesting(context)
         context.window_manager.modal_handler_add(self)
         _tag()
         return {'RUNNING_MODAL'}
 
+    def cancel(self, context):
+        field_suggest.stop()
+        _value_edit.cancel()
+
     def modal(self, context, event):
+        result = self._type(context, event)
+        if not result & {'RUNNING_MODAL', 'PASS_THROUGH'}:
+            field_suggest.stop()
+        return result
+
+    def _type(self, context, event):
         # Inside the field the mouse edits: a press places the cursor,
         # a drag selects, a double click takes the word.
         if _value_edit.mouse(event, event.mouse_region_x,
                              event.mouse_region_y):
             _tag()
             return {'RUNNING_MODAL'}
+        # Over the suggestions it is theirs.
+        used = field_suggest.mouse(event)
+        if used is not None:
+            if used != 'USED':
+                _take_suggestion(used)
+            _tag()
+            return {'RUNNING_MODAL'} if used == 'USED' else {'FINISHED'}
+        if field_suggest.key(event):
+            _tag()
+            return {'RUNNING_MODAL'}
         # Navigation stays live so the user can look while typing.
         if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE',
                           'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER'}:
             return {'PASS_THROUGH'}
+        before = _value_edit.text
         result = _value_edit.feed(event)
+        if _value_edit.text != before:
+            field_suggest.search(_value_edit.text.strip())
         if result in ('NEXT', 'PREV'):
             # Tab commits and carries on in the next typed field, so a
             # run of sizes is filled without reaching for the mouse.
             key = _value_edit.key
-            commit_value(context)
+            row = field_suggest.picked_row()
+            if row is not None:
+                _take_suggestion(row)
+            else:
+                commit_value(context)
             moved = _begin_neighbour(context, key,
                                      1 if result == 'NEXT' else -1)
+            if moved:
+                _start_suggesting(context)
             _tag()
             return {'RUNNING_MODAL'} if moved else {'FINISHED'}
         if result == 'COMMIT':
-            commit_value(context)
+            row = field_suggest.picked_row()
+            if row is not None:
+                _take_suggestion(row)
+            else:
+                commit_value(context)
             _tag()
             return {'FINISHED'}
         if result == 'CANCEL':
@@ -3754,6 +3820,34 @@ def commit_rename(context):
     return style
 
 
+def _rename_item(context):
+    """The list item being renamed in place, or None."""
+    pool = _edit_pool
+    if pool is None or isinstance(pool, _ListRename) or not _edit.active:
+        return None
+    items = pool.items(context)
+    index = _edit.key
+    return items[index] if 0 <= index < len(items) else None
+
+
+def _start_rename_suggesting(context):
+    """The name typed in the list gets the suggestions its own field
+    has."""
+    field_suggest.stop()
+    item, pool = _rename_item(context), _edit_pool
+    if item is None or not pool.rename_prop:
+        return
+    for field in pool.fields:
+        if field[0] != 'text' or field[1] != pool.rename_prop:
+            continue
+        options = _field_parts(field)[3]
+        if options.get('suggest') and options.get('suggest_pick'):
+            field_suggest.start(context.region,
+                                lambda: _rename_item(bpy.context),
+                                options['suggest'], options['suggest_pick'])
+        return
+
+
 class home_builder_OT_style_rename(bpy.types.Operator):
     """Rename the item in place in the list.
 
@@ -3771,17 +3865,58 @@ class home_builder_OT_style_rename(bpy.types.Operator):
         return _edit.active
 
     def invoke(self, context, event):
+        _start_rename_suggesting(context)
         context.window_manager.modal_handler_add(self)
         _tag()
         return {'RUNNING_MODAL'}
 
+    def cancel(self, context):
+        global _edit_pool
+        field_suggest.stop()
+        _edit.cancel()
+        _edit_pool = None
+
     def modal(self, context, event):
+        result = self._type(context, event)
+        if 'RUNNING_MODAL' not in result:
+            field_suggest.stop()
+        return result
+
+    def _take_row(self, context, row):
+        global _edit_pool
+        item = _rename_item(context)
+        _edit.cancel()
+        _edit_pool = None
+        try:
+            if item is not None:
+                field_suggest.take(item, row)
+        except Exception as ex:
+            print('Home Builder: suggestion failed: %s' % ex)
+        _tag()
+        return {'FINISHED'}
+
+    def _type(self, context, event):
         global _edit_pool
         if _edit.mouse(event, event.mouse_region_x, event.mouse_region_y):
             _tag()
             return {'RUNNING_MODAL'}
+        used = field_suggest.mouse(event)
+        if used is not None:
+            if used != 'USED':
+                return self._take_row(context, used)
+            _tag()
+            return {'RUNNING_MODAL'}
+        if field_suggest.key(event):
+            _tag()
+            return {'RUNNING_MODAL'}
+        before = _edit.text
         result = _edit.feed(event)
+        if _edit.text != before:
+            field_suggest.search(_edit.text.strip())
         if result == 'COMMIT':
+            row = field_suggest.picked_row()
+            if row is not None:
+                return self._take_row(context, row)
             commit_rename(context)
             _tag()
             return {'FINISHED'}
@@ -3872,6 +4007,7 @@ def register():
 
 
 def unregister():
+    field_suggest.stop()
     for cls in reversed(classes):
         try:
             bpy.utils.unregister_class(cls)
