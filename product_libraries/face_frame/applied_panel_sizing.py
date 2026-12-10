@@ -348,9 +348,49 @@ _NOTCH_FLIPS_FACING_STILE = {
     'RIGHT': (False, True, False),
 }
 
-# Face frame thickness for the panel parts (3/4" standard). Used as the
-# notch's Route Depth so the cut goes all the way through.
+# Face frame thickness for the panel parts (3/4" standard).
 _PANEL_PART_THICKNESS = 0.75 * 0.0254  # meters
+# The notch's Route Depth. A cut exactly as deep as the part is thick
+# leaves a zero-thickness skin on the drawn members of a profiled
+# paneled end, so the notch reads as not cut; overcut to go clean through.
+_PANEL_NOTCH_ROUTE_DEPTH = 2.0 * _PANEL_PART_THICKNESS
+
+# Set on paneled-end members drawn as trimmed boxes (see
+# props_hb_face_frame.trim_inset_frame_members).
+_INSET_FRAME_MEMBER_TAG = 'HB_INSET_FRAME_MEMBER'
+
+
+def _drawn_end_overhang(part_obj, at_max):
+    """How far a member's drawn mesh runs past its cutpart length at one
+    end (the local X max end when at_max, else the X = 0 end). A rail of
+    a profiled paneled end reaches into the stile beside it by the
+    profile width, and that stile is drawn that much narrower than its
+    width setting. 0 for a member drawn from its cutpart."""
+    if (not part_obj.get(_INSET_FRAME_MEMBER_TAG) or part_obj.type != 'MESH'
+            or not part_obj.data.vertices):
+        return 0.0
+    try:
+        length = float(hb_types.GeoNodeCutpart(part_obj).get_input('Length'))
+    except Exception:
+        return 0.0
+    xs = [v.co.x for v in part_obj.data.vertices]
+    return max(0.0, (max(xs) - length) if at_max else -min(xs))
+
+
+def _rail_notch_x(rail_obj, rail_cut, flips):
+    """Notch (active, X) for a bottom rail whose cut, measured off its
+    cutpart end, is rail_cut. On a profiled paneled end the rail is drawn
+    past that end, under a stile drawn narrower by the same amount, so
+    the real cut is that much longer. With Flip X on the corner notch
+    measures X from the drawn far end, so the cut is exact. With it off
+    the notch spans the origin +/- X, so it has to reach back over the
+    overhang: the smallest clean cut, which runs past the kick face when
+    the overhang is longer than the cut."""
+    over = _drawn_end_overhang(rail_obj, at_max=bool(flips[0]))
+    cut = rail_cut + over
+    if flips[0]:
+        return cut > _NOTCH_EPS, cut
+    return cut > _NOTCH_EPS, max(rail_cut, over)
 
 # Mid stile threshold. Panel regions wider than this get an
 # auto-generated vertical splitter at their center.
@@ -646,7 +686,6 @@ def apply_panel_toe_kick_notch(cab_obj, panel_obj, side):
     # behind it.
     fft = cab.face_frame_thickness
     stile_depth = max(0.0, setback - fft)
-    rail_depth = max(0.0, stile_depth - facing_width)
 
     # Axis mapping differs by part because their local rotations
     # differ. Bottom rail: X = depth-into-the-rail, Y = kick height.
@@ -661,12 +700,15 @@ def apply_panel_toe_kick_notch(cab_obj, panel_obj, side):
 
     parts = []
     if bottom_rail is not None:
+        rail_on, rail_x = _rail_notch_x(
+            bottom_rail, stile_depth - facing_width,
+            _NOTCH_FLIPS_BOTTOM_RAIL[side])
         parts.append((
             bottom_rail,
             _NOTCH_FLIPS_BOTTOM_RAIL[side],
-            rail_depth,   # X = depth
+            rail_x,       # X = depth
             kick,         # Y = height
-            active and rail_depth > _NOTCH_EPS,
+            active and rail_on,
         ))
     if facing_stile is not None:
         parts.append((
@@ -769,14 +811,16 @@ def _apply_panel_far_kick_notch(cab_obj, panel_obj, side, bottom_rail,
         # A stile wider than the cut clears the whole recess by itself
         # and the rail is left whole, which is the common case: a panel
         # stile is usually wider than the setback less a frame.
-        rail_run = max(0.0, stile_depth - far_width)
+        rail_on, rail_run = _rail_notch_x(
+            bottom_rail, stile_depth - far_width,
+            _FAR_NOTCH_FLIPS_BOTTOM_RAIL[side])
         _ensure_and_drive_notch(
-            bottom_rail, active and rail_run > _NOTCH_EPS,
+            bottom_rail, active and rail_on,
             rail_run,      # X = run along the rail
             kick,          # Y = height
             _FAR_NOTCH_FLIPS_BOTTOM_RAIL[side],
             name=_FAR_NOTCH_MOD_NAME,
-            create_if_missing=active and rail_run > _NOTCH_EPS)
+            create_if_missing=active and rail_on)
 
 
 # Back-panel end notches ride their own modifiers so each end can be
@@ -872,14 +916,16 @@ def _apply_back_panel_kick_notches(cab_obj, panel_obj):
         if bottom_rail is not None:
             # The rail starts behind the end stile, so it only clears
             # what is left of the inset once the stile took its width.
-            rail_run = max(0.0, inset - stile_width)
+            rail_on, rail_run = _rail_notch_x(
+                bottom_rail, inset - stile_width,
+                _BACK_NOTCH_FLIPS_BOTTOM_RAIL[end])
             _ensure_and_drive_notch(
-                bottom_rail, active and rail_run > _NOTCH_EPS,
+                bottom_rail, active and rail_on,
                 rail_run,                # X = run along the rail
                 kick,                    # Y = height
                 _BACK_NOTCH_FLIPS_BOTTOM_RAIL[end],
                 name=name,
-                create_if_missing=active and rail_run > _NOTCH_EPS)
+                create_if_missing=active and rail_on)
 
 
 def _ensure_and_drive_notch(part_obj, active, x_val, y_val, flips,
@@ -907,7 +953,7 @@ def _ensure_and_drive_notch(part_obj, active, x_val, y_val, flips,
         x_val = y_val = 0.0
         route = 0.0
     else:
-        route = _PANEL_PART_THICKNESS
+        route = _PANEL_NOTCH_ROUTE_DEPTH
     ng = mod.node_group
     for input_name, value in (
         ('X', x_val),
