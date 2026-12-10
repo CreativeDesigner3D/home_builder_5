@@ -48,6 +48,14 @@ class hb_frameless_OT_door_front_prompts(bpy.types.Operator):
         items=[('DEFAULT', "Room Default", "Follow the room's door or drawer handle")]
               + edge_pulls.HANDLE_TYPES,
         default='DEFAULT') # type: ignore
+    restrictor_clips: bpy.props.BoolProperty(
+        name="Restrictor Clips",
+        description="Clips on the hinges that stop the door short of full swing",
+        default=False) # type: ignore
+    touch_latch: bpy.props.BoolProperty(
+        name="Touch Latch",
+        description="The front opens with a push latch; it has no handle",
+        default=False) # type: ignore
 
     front = None
     door_style_mod = None
@@ -82,6 +90,9 @@ class hb_frameless_OT_door_front_prompts(bpy.types.Operator):
         if insert is not None and 'Door Swing' in insert:
             self.door_swing = str(int(insert['Door Swing']))
         self.handle_type = self.front.get(edge_pulls.HANDLE_KEY, '') or 'DEFAULT'
+        hw = edge_pulls.front_door_hw(self.front)
+        self.restrictor_clips = hw['RC']
+        self.touch_latch = hw['TL']
         wm = context.window_manager
         return wm.invoke_props_dialog(self, width=300)
 
@@ -102,6 +113,12 @@ class hb_frameless_OT_door_front_prompts(bpy.types.Operator):
             front.pop(edge_pulls.HANDLE_KEY, None)
         else:
             front[edge_pulls.HANDLE_KEY] = self.handle_type
+        hw = edge_pulls.front_door_hw(front)
+        if insert is not None and 'Door Swing' in insert \
+                and hw['RC'] != self.restrictor_clips:
+            edge_pulls.set_front_door_hw(front, 'RC', self.restrictor_clips)
+        if hw['TL'] != self.touch_latch:
+            edge_pulls.set_front_door_hw(front, 'TL', self.touch_latch)
 
     def tag_front(self):
         """5.2 modifier-input writes don't tag; rebuild the front. The
@@ -136,12 +153,16 @@ class hb_frameless_OT_door_front_prompts(bpy.types.Operator):
             row = col.row(align=True)
             row.label(text="Hinge:")
             row.prop(self, 'door_swing', text="")
-        row = col.row(align=True)
-        row.label(text="Handle:")
-        row.prop(self, 'handle_type', text="")
+        if not self.touch_latch:
+            row = col.row(align=True)
+            row.label(text="Handle:")
+            row.prop(self, 'handle_type', text="")
+        if insert is not None and 'Door Swing' in insert:
+            col.prop(self, 'restrictor_clips')
+        col.prop(self, 'touch_latch')
 
-        # Pull Location (doors and pullout fronts)
-        if 'Pull Location' in front:
+        # Pull Location (doors and pullout fronts); a touch latch front has none
+        if 'Pull Location' in front and not self.touch_latch:
             box = layout.box()
             box.label(text="Pull Location")
             col = box.column(align=True)

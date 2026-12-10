@@ -750,6 +750,10 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
                ('3', "Vertical Lift", "Front slides straight up")],
         default='0') # type: ignore
     inset_front: bpy.props.BoolProperty(name="Inset Front", default=False) # type: ignore
+    tilt_out: bpy.props.BoolProperty(
+        name="Tilt-Out",
+        description="The false front tips forward on its bottom edge, with a tray behind it",
+        default=False) # type: ignore
     half_overlay_top: bpy.props.BoolProperty(name="Half Overlay Top", default=False) # type: ignore
     half_overlay_bottom: bpy.props.BoolProperty(name="Half Overlay Bottom", default=False) # type: ignore
     half_overlay_left: bpy.props.BoolProperty(name="Half Overlay Left", default=False) # type: ignore
@@ -759,6 +763,10 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
 
     def _is_flip_up(self):
         return any(c.get('IS_FLIP_UP_DOOR') for c in self.opening.obj.children)
+
+    def _is_false_front(self):
+        return any(c.get('IS_DRAWER_FRONT') and c.get('False Front', False)
+                   for c in self.opening.obj.children)
 
     @classmethod
     def poll(cls, context):
@@ -785,6 +793,7 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
         self.lift_mechanism = str(int(opening_bp.get('Lift Mechanism', 0)))
         if 'Inset Front' in opening_bp:
             self.inset_front = opening_bp['Inset Front']
+        self.tilt_out = bool(opening_bp.get(solver_frameless.TILT_OUT_KEY, False))
         if 'Half Overlay Top' in opening_bp:
             self.half_overlay_top = opening_bp['Half Overlay Top']
         if 'Half Overlay Bottom' in opening_bp:
@@ -819,6 +828,9 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
             self.opening.obj['Lift Mechanism'] = int(self.lift_mechanism)
         if 'Inset Front' in self.opening.obj:
             self.opening.obj['Inset Front'] = self.inset_front
+        if self._is_false_front() and (
+                solver_frameless.TILT_OUT_KEY in self.opening.obj or self.tilt_out):
+            self.opening.obj[solver_frameless.TILT_OUT_KEY] = self.tilt_out
         if 'Half Overlay Top' in self.opening.obj:
             self.opening.obj['Half Overlay Top'] = self.half_overlay_top
         if 'Half Overlay Bottom' in self.opening.obj:
@@ -866,6 +878,10 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
         if 'Inset Front' in self.opening.obj:
             row = box.row()
             row.prop(self, 'inset_front')
+
+        if self._is_false_front():
+            row = box.row()
+            row.prop(self, 'tilt_out')
         
         # Half Overlay Properties
         has_half_overlay = any(prop in self.opening.obj for prop in ['Half Overlay Top', 'Half Overlay Bottom', 'Half Overlay Left', 'Half Overlay Right'])
