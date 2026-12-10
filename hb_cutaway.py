@@ -22,6 +22,7 @@ hidden from renders: drawing pages show the same walls.
 """
 
 import contextlib
+import zlib
 
 import bpy
 from bpy.app.handlers import persistent
@@ -29,7 +30,7 @@ from mathutils import Vector
 
 from . import hb_house
 
-CUT_KEY = 'HB_CUTAWAY_HIDDEN'
+CUT_KEY = 'HB_CUTAWAY_HIDDEN'                 # files from before marks were per view layer
 RENDER_KEY = 'HB_CUTAWAY_RENDER_HIDDEN'    # hidden from the render under way
 FACING = 0.15           # how square a wall must face the view to hide
 INTERVAL = 0.1
@@ -391,32 +392,53 @@ def wanted(scene, view):
     return hide
 
 
+def cut_key(scene, view_layer):
+    """The mark Cutaway leaves on what it hid in one scene's view layer.
+    Room scenes show the same wall objects as the house scene, each in
+    its own view layer, so each keeps its own mark: one scene turning
+    Cutaway off must not forget what another still has hidden."""
+    tag = zlib.crc32(f"{scene.name}\x00{view_layer.name}".encode()) & 0xffffffff
+    return f"{CUT_KEY}_{tag:08x}"
+
+
+def hid(obj, scene, view_layer):
+    """Whether Cutaway hid obj in this scene's view layer."""
+    return bool(obj.get(cut_key(scene, view_layer)) or obj.get(CUT_KEY))
+
+
 def apply(scene, view_layer, view):
     """Hide what the view hides, and show again what it no longer does
     (only what this hid)."""
     want = wanted(scene, view) if view is not None else set()
     objects = view_layer.objects
+    key = cut_key(scene, view_layer)
     for obj in scene.objects:
         if objects.get(obj.name) is not obj:
             continue
-        mine = bool(obj.get(CUT_KEY))
+        mine = bool(obj.get(key) or obj.get(CUT_KEY))
         if obj in want:
             if not mine and not obj.hide_get(view_layer=view_layer):
                 obj.hide_set(True, view_layer=view_layer)
-                obj[CUT_KEY] = True
+                obj[key] = True
         elif mine:
             obj.hide_set(False, view_layer=view_layer)
-            del obj[CUT_KEY]
+            obj.pop(key, None)
+            obj.pop(CUT_KEY, None)
 
 
 def restore(scene, view_layer=None):
-    """Show everything Cutaway hid."""
+    """Show everything Cutaway hid in the scene (or one of its view
+    layers). Marks other scenes left are theirs and stay."""
     view_layers = [view_layer] if view_layer is not None else list(scene.view_layers)
+    keys = [(vl, cut_key(scene, vl)) for vl in view_layers]
     for obj in scene.objects:
-        if obj.get(CUT_KEY):
-            for vl in view_layers:
+        old = bool(obj.get(CUT_KEY))
+        for vl, key in keys:
+            if obj.get(key) or old:
                 if vl.objects.get(obj.name) is obj:
                     obj.hide_set(False, view_layer=vl)
+                obj.pop(key, None)
+        if old:
             del obj[CUT_KEY]
     _last.pop(scene.name, None)
 

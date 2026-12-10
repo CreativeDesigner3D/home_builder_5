@@ -6991,7 +6991,7 @@ class home_builder_walls_OT_show_all_walls(bpy.types.Operator):
         for obj in context.scene.objects:
             if not _in_view_layer(context, obj):
                 continue
-            if obj.get(hb_cutaway.CUT_KEY):
+            if hb_cutaway.hid(obj, context.scene, context.view_layer):
                 continue
             if obj.get('IS_WALL_BP') and (obj.hide_get() or obj.hide_viewport):
                 obj.hide_set(False)
