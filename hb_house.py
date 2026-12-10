@@ -316,6 +316,59 @@ def active_level_of_scene(scene):
     return None
 
 
+# A cabinet carries its own drawing marks (its depth dimension, a
+# finished-end callout, the sink outline over a basin bay). The drawings
+# reach them through the cabinet, so on a level they would only draw
+# again, floating in the 3D view of every room on it.
+_CABINET_ROOT_TAGS = (
+    'IS_FACE_FRAME_CABINET_CAGE',
+    'IS_FRAMELESS_CABINET_CAGE',
+    'IS_CLOSET_STARTER_CAGE',
+)
+
+
+def is_cabinet_drawing_mark(obj):
+    """True for an annotation, or a piece of one, hanging off a cabinet.
+    Marks on other products (appliance text) and on doors (swings) are
+    meant to show in the room and are left alone."""
+    from . import hb_utils
+    in_mark = False
+    cur = obj
+    while cur is not None:
+        if cur.get('IS_2D_ANNOTATION'):
+            in_mark = True
+        elif hb_utils.is_product_root(cur):
+            return in_mark and any(cur.get(t) for t in _CABINET_ROOT_TAGS)
+        cur = cur.parent
+    return False
+
+
+def set_aside_drawing_mark(obj):
+    """Take a cabinet's drawing mark out of every collection. A fake user
+    keeps it in the file with nothing holding it; rebuilding the cabinet
+    still removes it outright."""
+    obj.use_fake_user = True
+    for col in list(obj.users_collection):
+        col.objects.unlink(obj)
+
+
+def set_aside_level_drawing_marks(scene):
+    """Cabinet drawing marks an earlier version sorted onto the house's
+    levels: take them back out. Returns how many."""
+    if scene is None or not scene.get(HOUSE_SCENE_KEY):
+        return 0
+    count = 0
+    for level in scene.hb_house.levels:
+        col = level.collection
+        if col is None:
+            continue
+        for obj in list(col.all_objects):
+            if is_cabinet_drawing_mark(obj):
+                set_aside_drawing_mark(obj)
+                count += 1
+    return count
+
+
 def adopt_loose_objects(scene):
     """Move objects sitting in the scene's master collection onto their
     level, so they belong to the house: hiding a level hides them, and a
@@ -335,6 +388,10 @@ def adopt_loose_objects(scene):
     moved = 0
     for obj in list(scene.collection.objects):
         if not _adoptable(obj):
+            continue
+        if is_cabinet_drawing_mark(obj):
+            set_aside_drawing_mark(obj)
+            moved += 1
             continue
         level = get_level(level_of(obj)) or default
         if level is None:
@@ -401,6 +458,7 @@ def _remember_ceilings(_dummy=None):
             for level in scene.hb_house.levels:
                 if level.get('applied_ceiling_height') is None:
                     level['applied_ceiling_height'] = level.ceiling_height
+            set_aside_level_drawing_marks(scene)
 
 
 @persistent
