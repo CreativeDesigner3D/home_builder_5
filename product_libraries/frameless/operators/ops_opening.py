@@ -758,8 +758,64 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
     half_overlay_bottom: bpy.props.BoolProperty(name="Half Overlay Bottom", default=False) # type: ignore
     half_overlay_left: bpy.props.BoolProperty(name="Half Overlay Left", default=False) # type: ignore
     half_overlay_right: bpy.props.BoolProperty(name="Half Overlay Right", default=False) # type: ignore
+    overlay_top: bpy.props.FloatProperty(
+        name="Top", description="How far the front laps the opening at the top; typing a value overrides that side",
+        default=0.0, unit='LENGTH', precision=4) # type: ignore
+    overlay_bottom: bpy.props.FloatProperty(
+        name="Bottom", description="How far the front laps the opening at the bottom; typing a value overrides that side",
+        default=0.0, unit='LENGTH', precision=4) # type: ignore
+    overlay_left: bpy.props.FloatProperty(
+        name="Left", description="How far the front laps the opening on the left; typing a value overrides that side",
+        default=0.0, unit='LENGTH', precision=4) # type: ignore
+    overlay_right: bpy.props.FloatProperty(
+        name="Right", description="How far the front laps the opening on the right; typing a value overrides that side",
+        default=0.0, unit='LENGTH', precision=4) # type: ignore
 
     opening = None
+    _overlay_seen = None
+
+    _OVERLAY_SIDES = ('Top', 'Bottom', 'Left', 'Right')
+
+    def _shows_overlays(self):
+        """Overlay amounts apply to an overlaid front (the inspector's
+        rule): an opening with overlay prompts that is not inset."""
+        obj = self.opening.obj
+        return 'Half Overlay Top' in obj and not obj.get('Inset Front')
+
+    def _read_overlays(self):
+        """Load the built overlay amounts and remember them, so check()
+        can tell a typed value from an untouched one."""
+        values = solver_frameless.front_overlays(self.opening.obj)
+        seen = {}
+        for side, value in zip(self._OVERLAY_SIDES, values):
+            setattr(self, 'overlay_' + side.lower(), float(value))
+            seen[side] = (float(value),
+                          bool(self.opening.obj.get('Half Overlay ' + side, False)))
+        self._overlay_seen = seen
+
+    def _write_overlays(self):
+        """A side whose half overlay switch changed goes back to the
+        switch (its typed amount is dropped); a side whose amount was
+        edited keeps the typed value. Returns True when anything moved."""
+        obj = self.opening.obj
+        seen = self._overlay_seen or {}
+        changed = False
+        for side in self._OVERLAY_SIDES:
+            if side not in seen:
+                continue
+            old_amount, old_half = seen[side]
+            half = bool(obj.get('Half Overlay ' + side, False))
+            typed_key = 'Typed Overlay ' + side
+            if half != old_half:
+                if typed_key in obj:
+                    del obj[typed_key]
+                changed = True
+                continue
+            amount = float(getattr(self, 'overlay_' + side.lower()))
+            if abs(amount - old_amount) > 1e-7:
+                obj[typed_key] = amount
+                changed = True
+        return changed
 
     def _is_flip_up(self):
         return any(c.get('IS_FLIP_UP_DOOR') for c in self.opening.obj.children)
@@ -802,6 +858,7 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
             self.half_overlay_left = opening_bp['Half Overlay Left']
         if 'Half Overlay Right' in opening_bp:
             self.half_overlay_right = opening_bp['Half Overlay Right']
+        self._read_overlays()
         
         wm = context.window_manager
         return wm.invoke_props_dialog(self, width=250)
@@ -839,7 +896,11 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
             self.opening.obj['Half Overlay Left'] = self.half_overlay_left
         if 'Half Overlay Right' in self.opening.obj:
             self.opening.obj['Half Overlay Right'] = self.half_overlay_right
+        self._write_overlays()
         hb_utils.run_calc_fix(context, self.opening.obj)
+        # Show what the opening builds now (a half overlay switch or an
+        # inset change moves the amounts).
+        self._read_overlays()
         return True
 
     def execute(self, context):
@@ -898,6 +959,16 @@ class hb_frameless_OT_opening_prompts(bpy.types.Operator):
                 col.prop(self, 'half_overlay_left')
             if 'Half Overlay Right' in self.opening.obj:
                 col.prop(self, 'half_overlay_right')
+
+        if self._shows_overlays():
+            box = layout.box()
+            box.label(text="Overlay")
+            col = box.column(align=True)
+            for side in self._OVERLAY_SIDES:
+                label = side + (" (typed)" if 'Typed Overlay ' + side in self.opening.obj else "")
+                row = col.row(align=True)
+                row.label(text=label + ":")
+                row.prop(self, 'overlay_' + side.lower(), text="")
 
 
 class hb_frameless_OT_change_opening_type(bpy.types.Operator):
