@@ -2840,9 +2840,7 @@ class Closets_Scene_Props(PropertyGroup):
                     if message and message not in seen:
                         seen.add(message)
                         found.append((obj.name, message))
-            if (no_shield and obj.get(molding_closets.TAG_MOLDING)
-                    and obj.get(molding_closets.PROP_MOLDING_KIND,
-                                'CROWN') == 'CROWN'):
+            if no_shield and molding_closets.crown_has_light_shield(obj):
                 found.append((obj.name, "Light Shield not available "
                                         "for this material"))
         if not found:

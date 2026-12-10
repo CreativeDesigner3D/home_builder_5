@@ -19,6 +19,7 @@ it is idempotent).
 """
 import os
 import bpy
+from mathutils import Vector
 
 from ...units import inch
 
@@ -59,6 +60,20 @@ def resolve_crown_profile(name, scene=None):
             and PLAIN_L_CROWN_PROFILE in get_profile_files('CROWN')):
         return PLAIN_L_CROWN_PROFILE
     return name
+
+
+def crown_has_light_shield(obj):
+    """True for a crown curve that was put on with the light shield
+    profile (a plain L crown has nothing a colour can lack)."""
+    if (not obj.get(TAG_MOLDING)
+            or obj.get(PROP_MOLDING_KIND, 'CROWN') != 'CROWN'):
+        return False
+    name = str(obj.get('PROFILE_NAME', '') or '')
+    if not name:
+        bevel = getattr(obj.data, 'bevel_object', None)
+        name = bevel.name if bevel is not None else ''
+    return name.startswith(os.path.splitext(LIGHT_SHIELD_PROFILE)[0])
+
 
 # kind -> (directory, default profile, label used for object names)
 KINDS = {
@@ -152,6 +167,41 @@ def load_profile(filename, kind='CROWN'):
     return profile
 
 
+# How far above a unit's top another unit's bottom may sit and still
+# stand on it (a top shelf or countertop comes between).
+STACK_GAP = inch(3.0)
+
+
+def _units_above(root):
+    """(starter, inverse world matrix, bottom z) of the room's other
+    closet units, to tell which tops have a unit standing on them."""
+    from . import types_closets
+    units = []
+    for scene in root.users_scene:
+        for obj in scene.objects:
+            if obj == root or not obj.get(types_closets.TAG_STARTER_CAGE):
+                continue
+            bays = [c for c in obj.children
+                    if c.get(types_closets.TAG_BAY_CAGE)]
+            low = min((c.location.z for c in bays), default=0.0)
+            mw = obj.matrix_world
+            units.append((obj, mw.inverted(), mw.translation.z + low))
+    return units
+
+
+def _stands_under(point, units):
+    """True when a unit stands on the top at ``point`` (world space):
+    the crown belongs on the upper unit, not between the two."""
+    for obj, inverse, bottom in units:
+        if not (-inch(1.0) <= bottom - point.z <= STACK_GAP):
+            continue
+        p = inverse @ point
+        sp = obj.hb_closet_starter
+        if 0.0 <= p.x <= sp.width and -sp.depth <= p.y <= 0.0:
+            return True
+    return False
+
+
 def _bay_specs(root):
     """Per-bay geometry in starter-local space, panels covered (x0/x1 =
     the outer faces of the bay's panels). `top`/`bottom` are the edges
@@ -166,10 +216,14 @@ def _bay_specs(root):
     # sit high with its bays at the bottom of the unit, so add the
     # unit's own elevation before comparing.
     root_z = root.matrix_world.translation.z
+    above = _units_above(root)
     specs = []
     for bay in bays:
         bp = bay.hb_closet_bay
         top = bay.location.z + bp.height
+        mid = root.matrix_world @ Vector(
+            (bay.location.x + bp.width / 2.0, -min(bp.depth, inch(6.0)) / 2.0,
+             top))
         specs.append({
             'x0': bay.location.x - pt,
             'x1': bay.location.x + bp.width + pt,
@@ -177,6 +231,7 @@ def _bay_specs(root):
             'bottom': bay.location.z,
             'depth': bp.depth,
             'floor': bp.floor_mounted,
+            'covered': _stands_under(mid, above),
             'ok': root_z + top >= MIN_CROWN_HEIGHT - inch(0.05),
         })
     return specs
@@ -241,8 +296,8 @@ def _add_molding(root, profile, kind):
     step to a shallower neighbor's depth, and put nothing on the shared
     edge with an equal-or-deeper neighbor that carries the run through.
     What differs is which bays qualify and what counts as a break in the
-    run - crown skips bays under the minimum height and treats a shorter
-    neighbor as a break, base skips hanging bays and treats a hanging
+    run - crown skips bays under the minimum height or with another unit
+    standing on them and treats a shorter neighbor as a break, base skips hanging bays and treats a hanging
     neighbor as one.
 
     End returns are gated on the starter's Left/Right Finished End: a
@@ -257,10 +312,13 @@ def _add_molding(root, profile, kind):
     crown = kind == 'CROWN'
 
     def qualifies(s):
-        return s['ok'] if crown else s['floor']
+        return (s['ok'] and not s['covered']) if crown else s['floor']
 
     def breaks(other, s):
         """Neighbor has no run of its own here, so it reads as a wall."""
+        if crown and other['covered']:
+            # The unit standing on it closes the end of this run.
+            return False
         if not qualifies(other):
             return True
         return crown and other['top'] < s['top'] - tol
@@ -280,7 +338,9 @@ def _add_molding(root, profile, kind):
         # neighbor -> step out from its depth; an equal-or-deeper
         # continuing neighbor owns the shared edge.
         if prev is not None:
-            if prev['depth'] >= s['depth'] - tol and not prev_breaks:
+            if ((crown and prev['covered'])
+                    or (prev['depth'] >= s['depth'] - tol
+                        and not prev_breaks)):
                 no_back_left = True
             elif prev_breaks:
                 pts.append((s['x0'], 0.0))
@@ -297,7 +357,9 @@ def _add_molding(root, profile, kind):
 
         # Back right (mirror of back-left).
         if nxt is not None:
-            if nxt['depth'] >= s['depth'] - tol and not next_breaks:
+            if crown and nxt['covered']:
+                pts[-1] = (s['x1'] - pt, -s['depth'])
+            elif nxt['depth'] >= s['depth'] - tol and not next_breaks:
                 if (crown and nxt['depth'] > s['depth'] + tol
                         and nxt['top'] > s['top'] + tol):
                     pts[-1] = (s['x1'] - pt, -s['depth'])
@@ -340,6 +402,9 @@ def _add_corner_crown(root, profile):
     ld = min(sp.l_left_depth, W - r_pt)
     rd = min(sp.l_right_depth, D - l_pt)
     if root.matrix_world.translation.z + H < MIN_CROWN_HEIGHT - inch(0.05):
+        return 0
+    if _stands_under(root.matrix_world @ Vector((ld / 2.0, -rd / 2.0, H)),
+                     _units_above(root)):
         return 0
     pts = []
     if sp.left_finished_end:
