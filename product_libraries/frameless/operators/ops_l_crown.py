@@ -217,7 +217,8 @@ def create_l_crowns(context, frame, members):
     for start, end in spans:
         crown = types_products.LCrown()
         crown.width = end - start
-        crown.depth = first.depth + types_products.FRONT_THICKNESS
+        crown.door_projection = types_products.L_CROWN_DOOR_PROJECTION
+        crown.depth = first.depth + crown.door_projection
         crown.height = height
         wall = types_products.END_WALL
         flush = types_products.END_FLUSH

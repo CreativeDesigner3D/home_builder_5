@@ -2130,6 +2130,11 @@ RETURN_CLEAT_KEY = 'Return Cleat Depth'
 # door plane when the face stands there). Closures built before this
 # keep the depth they were given.
 RETURN_CLEAT_AUTO_KEY = 'Return Cleat Matches Height'
+# How far the door plane stands in front of the carcass: a 3/4in door
+# on a 1/8in gap. Dim Y reaches to it; a closure built before this was
+# kept measured it at the door thickness alone.
+L_CROWN_DOOR_PROJECTION = inch(0.875)
+DOOR_PROJECTION_KEY = 'hb_door_projection'
 # What the return cleat was last painted for (1 = in the door plane).
 L_CROWN_FINISH_KEY = 'hb_crown_finish'
 # Extra face board length for scribing: at an end against a wall, and
@@ -2151,7 +2156,8 @@ def _solve_l_crown(root, parts, dim_x, dim_y, dim_z):
     mt = float(_prompt(root, 'Material Thickness', inch(0.75)))
     ret = float(_prompt(root, RETURN_CLEAT_KEY, L_CROWN_RETURN_DEPTH))
     on_doors = bool(root.get('Flush With Doors', False))
-    face_y = -dim_y + (0.0 if on_doors else FRONT_THICKNESS)
+    projection = float(root.get(DOOR_PROJECTION_KEY, FRONT_THICKNESS))
+    face_y = -dim_y + (0.0 if on_doors else projection)
     if bool(root.get(RETURN_CLEAT_AUTO_KEY, False)):
         # Face front back to the wall: the cabinets' depth, plus the
         # door plane when the face stands out in it.
@@ -2223,7 +2229,8 @@ class LCrown(Product):
         props = bpy.context.scene.hb_frameless
         self.width = inch(36)
         self.height = L_CROWN_HEIGHT
-        self.depth = props.upper_cabinet_depth + FRONT_THICKNESS
+        self.door_projection = L_CROWN_DOOR_PROJECTION
+        self.depth = props.upper_cabinet_depth + self.door_projection
         self.return_depth = L_CROWN_RETURN_DEPTH
         self.flush_with_doors = scribe_filler_flush_with_doors()
         self.left_end = END_FLUSH
@@ -2233,6 +2240,7 @@ class LCrown(Product):
         self.create_product(name)
         self.obj['PART_TYPE'] = 'L_CROWN'
         self.obj['IS_L_CROWN'] = True
+        self.obj[DOOR_PROJECTION_KEY] = self.door_projection
 
         self.add_properties_common()
         self.add_property(RETURN_CLEAT_KEY, 'DISTANCE', self.return_depth)
