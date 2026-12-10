@@ -19,6 +19,12 @@ where it looks from.
 Hiding in the view does not hide from a render, so a render hides what
 its camera cuts for as long as it runs (render_hidden). It is never left
 hidden from renders: drawing pages show the same walls.
+
+A room shown through a collection instance (a linked room, a reference
+of the next room) cannot have its walls hidden one by one: hiding them
+would hide them everywhere. While some of its walls are cut, the
+instance shows a collection of what is left of it instead, and goes
+back to its own when nothing is (see _cut_instances).
 """
 
 import contextlib
@@ -32,6 +38,8 @@ from . import hb_house
 
 CUT_KEY = 'HB_CUTAWAY_HIDDEN'                 # files from before marks were per view layer
 RENDER_KEY = 'HB_CUTAWAY_RENDER_HIDDEN'    # hidden from the render under way
+SOURCE_KEY = 'HB_CUTAWAY_SOURCE'           # on an instance: the collection it shows uncut
+PART_KEY = 'HB_CUTAWAY_PART'               # on the collection it shows while cut
 FACING = 0.15           # how square a wall must face the view to hide
 INTERVAL = 0.1
 
@@ -39,6 +47,7 @@ _gen = 0                # bumped when the scene's objects move or change
 _walls = {}             # scene name -> (gen, the walls: see _wall_info)
 _bridges = {}           # scene name -> (gen, the walls: see _bridge_info)
 _last = {}              # scene name -> the view and gen last applied
+_rendering = False      # a render has its own cut: the view's waits
 
 
 def is_on(scene):
@@ -424,6 +433,7 @@ def apply(scene, view_layer, view):
             obj.hide_set(False, view_layer=view_layer)
             obj.pop(key, None)
             obj.pop(CUT_KEY, None)
+    _cut_instances(scene, view_layer, view)
 
 
 def restore(scene, view_layer=None):
@@ -440,7 +450,162 @@ def restore(scene, view_layer=None):
                 obj.pop(key, None)
         if old:
             del obj[CUT_KEY]
+    for obj in list(scene.objects):
+        show_source(obj)
     _last.pop(scene.name, None)
+
+
+# ---- Rooms shown through instances -------------------------------------------------
+
+class _Held:
+    """The objects an instance shows, in the place of a scene."""
+
+    def __init__(self, name, objects):
+        self.name = name
+        self._by_name = {o.name: o for o in objects}
+
+    @property
+    def objects(self):
+        return self
+
+    def __iter__(self):
+        return iter(list(self._by_name.values()))
+
+    def __contains__(self, name):
+        return name in self._by_name
+
+    def get(self, key, default=None):
+        return default          # none of the scene's own marks
+
+
+def source_of(obj):
+    """The collection an instance shows when nothing of it is cut."""
+    return obj.get(SOURCE_KEY) or obj.instance_collection
+
+
+def show_source(obj):
+    """Put an instance back on its own collection, if Cutaway has it on
+    part of it."""
+    if SOURCE_KEY not in obj:
+        return
+    src = obj.get(SOURCE_KEY)
+    part = obj.instance_collection
+    del obj[SOURCE_KEY]
+    if part is not None and part.get(PART_KEY):
+        obj.instance_collection = src       # None when it has been deleted
+        if part.users == 0:
+            bpy.data.collections.remove(part)
+
+
+def _shown_in(collection):
+    """The objects an instance of collection shows."""
+    out, seen, stack = {}, set(), [collection]
+    while stack:
+        col = stack.pop()
+        if col in seen or col.hide_viewport:
+            continue
+        seen.add(col)
+        for obj in col.objects:
+            out[obj.name] = obj
+        stack.extend(col.children)
+    return list(out.values())
+
+
+def _instances(scene):
+    """The scene's instances that show walls: [(instance, its objects)]."""
+    if scene.get('IS_LAYOUT_VIEW') or scene.get('IS_DETAIL_VIEW'):
+        return []               # a drawing page shows its room this way
+    out = []
+    for obj in scene.objects:
+        if obj.type != 'EMPTY' or obj.instance_type != 'COLLECTION':
+            continue
+        src = source_of(obj)
+        if src is None:
+            continue
+        shown = _shown_in(src)
+        if any(o.get('IS_WALL_BP') for o in shown):
+            out.append((obj, shown))
+    return out
+
+
+def _own_points(scene, view_layer):
+    """The points on the floor the scene's own walls are cut for: not
+    those of walls it has in it but keeps hidden, as a room of a house
+    has every other room's."""
+    out = {}
+    for obj, _mid, _outward, _uid, _a, _b, _top, points in _walls_of(scene):
+        try:
+            if view_layer.objects.get(obj.name) is not obj:
+                continue
+            if obj.hide_get(view_layer=view_layer) and not hid(obj, scene, view_layer):
+                continue
+        except ReferenceError:
+            continue
+        for p in points:
+            out[tuple(p)] = p
+    return list(out.values())
+
+
+def _instance_cut(inst, held, view, points):
+    """What the view hides of an instance: what it would hide were the
+    instance's room the scene, and the walls standing between the view
+    and the floor the scene itself is looked at across."""
+    from mathutils import Matrix
+    placed = inst.matrix_world @ Matrix.Translation(-source_of(inst).instance_offset)
+    try:
+        back = placed.inverted()
+    except ValueError:
+        return set()
+    eye, toward = view
+    local = (back @ eye if eye is not None else None,
+             (back.to_3x3() @ toward).normalized())
+    hide = wanted(held, local)
+    here = [back @ p for p in points]
+    for obj in held:
+        if not obj.get('IS_WALL_BP') or obj in hide:
+            continue
+        f = _wall_frame(obj)
+        if f is not None and _blocks(local, here, f[2], f[3], f[4]):
+            hide.add(obj)
+            hide.update(obj.children_recursive)
+    return hide
+
+
+def _cut_instances(scene, view_layer, view):
+    """Cut the rooms the scene shows through instances; with no view,
+    show them whole."""
+    found = _instances(scene)
+    if not found:
+        return
+    points = _own_points(scene, view_layer) if view is not None else []
+    for inst, shown in found:
+        hide = set()
+        if view is not None and not inst.hide_get(view_layer=view_layer):
+            held = _Held('instance ' + inst.name, shown)
+            hide = _instance_cut(inst, held, view, points)
+        left = [o for o in shown if o not in hide]
+        if len(left) == len(shown):
+            show_source(inst)
+            continue
+        src = source_of(inst)
+        part = inst.instance_collection
+        if part is None or not part.get(PART_KEY):
+            part = bpy.data.collections.new(src.name + ' Cutaway')
+            part[PART_KEY] = True
+            inst[SOURCE_KEY] = src
+        if part.instance_offset != src.instance_offset:
+            part.instance_offset = src.instance_offset
+        # Only what differs is touched: a change here is seen as the
+        # scene changing, and the view is worked out again
+        have = {o.name for o in part.objects}
+        keep = {o.name for o in left}
+        for name in have - keep:
+            part.objects.unlink(part.objects[name])
+        for obj in left:
+            if obj.name not in have:
+                part.objects.link(obj)
+        if inst.instance_collection != part:
+            inst.instance_collection = part
 
 
 # ---- Rendering ---------------------------------------------------------------------
@@ -456,10 +621,14 @@ def _camera_view(camera):
 
 def hide_for_render(scene, camera=None):
     """With Cutaway on, hide from renders what the camera cuts."""
+    global _rendering
     camera = camera or scene.camera
     if not is_on(scene) or camera is None or camera.type != 'CAMERA':
         return
-    for obj in wanted(scene, _camera_view(camera)):
+    _rendering = True
+    view = _camera_view(camera)
+    _cut_instances(scene, scene.view_layers[0], view)
+    for obj in wanted(scene, view):
         if not obj.hide_render and scene.objects.get(obj.name) is obj:
             obj.hide_render = True
             obj[RENDER_KEY] = True
@@ -467,6 +636,10 @@ def hide_for_render(scene, camera=None):
 
 def show_after_render(scene):
     """Undo hide_for_render."""
+    global _rendering
+    if _rendering:
+        _rendering = False
+        _last.clear()           # the instances go back to the view's cut
     for obj in scene.objects:
         if obj.get(RENDER_KEY):
             obj.hide_render = False
@@ -551,6 +724,8 @@ def _key(view):
 def _tick():
     if not any(is_on(s) for s in bpy.data.scenes):
         return None
+    if _rendering:
+        return INTERVAL
     try:
         wm = bpy.context.window_manager
         for window in wm.windows:

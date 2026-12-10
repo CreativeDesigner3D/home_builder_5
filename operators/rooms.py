@@ -608,6 +608,8 @@ def refresh_linked_room(linked_obj):
 
     sub_collections = organize_room_collections(source_scene)
 
+    from .. import hb_cutaway
+    hb_cutaway.show_source(linked_obj)
     link_col = linked_obj.instance_collection
     if link_col is None:
         link_col_name = f"{room_name} - Link"
@@ -770,6 +772,8 @@ class home_builder_OT_toggle_linked_room_category(bpy.types.Operator):
             return {'CANCELLED'}
         
         room_name = obj.get('LINKED_ROOM_SOURCE')
+        from .. import hb_cutaway
+        hb_cutaway.show_source(obj)
         link_col = obj.instance_collection
         if not link_col:
             self.report({'WARNING'}, "Link collection not found")
@@ -822,6 +826,8 @@ class home_builder_OT_unlink_room(bpy.types.Operator):
         room_name = obj.get('LINKED_ROOM_SOURCE', 'Unknown')
         
         # Clean up the link collection
+        from .. import hb_cutaway
+        hb_cutaway.show_source(obj)
         link_col = obj.instance_collection
         if link_col:
             # Unlink children (don't delete the sub-collections)
