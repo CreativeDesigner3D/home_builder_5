@@ -5176,6 +5176,9 @@ SERIES_FRAME = {'Beckony': {'stile': 3.5, 'rail': 3.5, 'drw_rail': 3.0},
            'drw_rail': 0.5,
            'panel_inset': 0.0,
            'panel_thickness': 0.75},
+ # Skyline: a 2 1/4" mitered hardwood moulding around the panel (the
+ # glass and speaker cloth fronts take a 2 1/2" one, see SERIES_PROFILES).
+ 'Skyline': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
  'Slab': {'is_slab': True},
  'Slab Drawers': {'is_slab': True}}
 
@@ -5375,6 +5378,13 @@ SERIES_PROFILES = {
     'Melville':    {'member': 'MiteredMelville'},
     'Nantucket':   {'member': 'MiteredNantucket'},
     'Providence':  {'member': 'MiteredProvidence'},
+    # Skyline: a flat-faced moulding standing 1/4" proud of its panel.
+    # Glass and speaker cloth fronts are built on a wider moulding with
+    # a rabbet and a bead slot for the pane ('member_by_panel').
+    'Skyline':     {'member': 'MiteredSkyline',
+                    'member_by_panel': {
+                        'Prep for Glass': 'MiteredSkylineGlass',
+                        'Speaker Cloth': 'MiteredSkylineGlass'}},
     # Montana carves rails and stiles differently: the shared cove on
     # the rails, a plain chamfer on the stiles (stile cutter pick is
     # provisional -- confirm which DIP_Chamfer).
@@ -5447,7 +5457,15 @@ def edge_profile_for_series(series, edge_name, panel=None):
 RECESSED_PANEL = {'thickness': 0.25, 'back_inset': 0.125}
 # Konza: 5/8" veneered-MDF core panel flush with the door back (1/8"
 # face reveal on the 3/4" mitered frame -- catalog p104 section).
-SERIES_RECESSED = {'Konza': {'thickness': 0.625, 'back_inset': 0.0}}
+SERIES_RECESSED = {'Konza': {'thickness': 0.625, 'back_inset': 0.0},
+                   # Skyline: 1/2" panel flush with the back, 1/4"
+                   # behind the moulding face; a glass pane (and the
+                   # speaker cloth, on the same moulding) sits 1/4"
+                   # back, against the rabbet's lip.
+                   'Skyline': {'thickness': 0.5, 'back_inset': 0.0,
+                               'glass': {'thickness': 0.125,
+                                         'back_inset': 0.375},
+                               'glass_panels': ('Speaker Cloth',)}}
 
 
 def recessed_panel_spec(series):

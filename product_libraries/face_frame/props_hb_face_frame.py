@@ -6364,10 +6364,14 @@ class Face_Frame_Door_Style(PropertyGroup):
         if getattr(self, 'unlock_profiles', False):
             return None
         from ..common import door_profiles
-        _mname = style_options.profiles_for_series(
-            self.front_series).get('member')
+        _sprof = style_options.profiles_for_series(self.front_series)
+        _mname = _sprof.get('member')
         if not _mname:
             return None
+        # Some series build certain panels on a different member (a
+        # wider one rabbeted for glass).
+        _mname = _sprof.get('member_by_panel', {}).get(
+            (getattr(self, 'front_panel', '') or '').strip(), _mname)
         try:
             sec = door_profiles.member_section(
                 door_profiles.load_profile('MITERED', _mname),
@@ -6399,6 +6403,13 @@ class Face_Frame_Door_Style(PropertyGroup):
         if pkind['kind'] != 'RAISED':
             rp = style_options.recessed_panel_spec(self.front_series)
             _p_th_in = pkind.get('thickness', rp['thickness'])
+            if 'glass' in rp and (
+                    pkind['kind'] == 'GLASS'
+                    or (self.front_panel or '').strip()
+                    in rp.get('glass_panels', ())):
+                # A series that seats its glass its own way.
+                rp = dict(rp, **rp['glass'])
+                _p_th_in = rp['thickness']
             eff_panel_th = units.inch(_p_th_in)
             eff_panel_inset = max(
                 front_thickness - units.inch(_p_th_in + rp['back_inset']),
