@@ -16087,14 +16087,16 @@ class FaceFrameCabinet(GeoNodeCage):
         instance['IS_CABINET_PULL'] = True
 
     def _hang_doors(self, opening_obj, op_props, rect, built_leaves):
-        """Concealed hinges on the opening's swinging doors, while the
-        project shows them. Pocket and bi-fold doors hang on other
+        """Hinges on the opening's swinging doors, while the project shows
+        them: concealed ones, or barrel hinges on inset doors. Pocket and bi-fold doors hang on other
         hardware."""
         if (not door_hinges.shown() or op_props.front_type != 'DOOR'
                 or getattr(op_props, 'door_mechanism', 'NONE') != 'NONE'):
             return
         code = self._style_hinge()
-        if not door_hinges.is_concealed(style_options.HINGES.get(code, code)):
+        hinge_name = style_options.HINGES.get(code, code)
+        barrel = door_hinges.is_barrel(hinge_name)
+        if not barrel and not door_hinges.is_concealed(hinge_name):
             return
         cab_props = self.obj.face_frame_cabinet
         arms, hung = [], None
@@ -16108,15 +16110,25 @@ class FaceFrameCabinet(GeoNodeCage):
             side = op_props.hinge_side
             if side == 'DOUBLE':
                 side = 'RIGHT' if door.location.x < 0.0 else 'LEFT'
+            edge = {'LEFT': 'ORIGIN', 'RIGHT': 'FAR'}.get(side, side)
+            overlay = solver.front_overlay(rect, cab_props, op_props,
+                                           side.lower())
+            if barrel:
+                # On the face of an inset door; a door lapping the frame
+                # covers where the barrel would stand.
+                if overlay < 0.0:
+                    length, width, thick = leaf['part_dims']
+                    if door.get('HB_DRAWER_LOOK_CARRIER'):
+                        thick *= 2.0
+                    door_hinges.fit_barrels(door, edge, True, length, width,
+                                            thick, -overlay, hinge_name)
+                continue
             closed = (Matrix.Translation(Vector(leaf['pivot_position']))
                       @ Matrix.Translation(door.location)
                       @ door.rotation_euler.to_matrix().to_4x4())
             length, width, _t = leaf['part_dims']
             arms += door_hinges.fit(
-                door, {'LEFT': 'ORIGIN', 'RIGHT': 'FAR'}.get(side, side),
-                True, length, width,
-                solver.front_overlay(rect, cab_props, op_props, side.lower()),
-                closed)
+                door, edge, True, length, width, overlay, closed)
             hung = door
         door_hinges.place_arms(opening_obj, arms, hung,
                                door_hinges.FRAME_ARM_MESH)

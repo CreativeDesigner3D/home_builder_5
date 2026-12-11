@@ -1,8 +1,10 @@
-"""Concealed hinges on hinged doors.
+"""Hinges on hinged doors: concealed ones, and exposed barrel hinges on
+inset doors.
 
-Each hinge is two objects sharing two meshes with every other hinge in
+A concealed hinge is two objects sharing two meshes with every other hinge in
 the file: a cup that rides the door, and an arm and mounting plate that
-stay with the cabinet when the door swings. They are models to look at
+stay with the cabinet when the door swings. A barrel hinge is one, on the
+door's hinge edge. They are models to look at
 and draw from -- they carry no size, price or machining of their own.
 
 Off until the project's Show Hinges is turned on, so a file that never
@@ -24,7 +26,20 @@ ROLE = 'HINGE'
 CUP_MESH = 'Concealed Hinge Cup'
 ARM_MESH = 'Concealed Hinge Arm'
 FRAME_ARM_MESH = 'Concealed Hinge Frame Arm'
+BARREL_MESHES = {'BALL': 'Barrel Hinge Ball Tip',
+                 'MINARET': 'Barrel Hinge Minaret Tip'}
 MATERIAL = 'Hinge Nickel'
+NICKEL = (0.6, 0.6, 0.58)
+# Barrel hinge finishes by a word of the hinge's catalog name, first
+# match wins.
+BARREL_FINISHES = (
+    ('dark antique english', 'Hinge Dark Antique English', (0.11, 0.08, 0.05)),
+    ('antique english', 'Hinge Antique English', (0.30, 0.21, 0.10)),
+    ('polished brass', 'Hinge Polished Brass', (0.83, 0.62, 0.24)),
+    ('rustic bronze', 'Hinge Rustic Bronze', (0.16, 0.09, 0.05)),
+    ('wrought iron', 'Hinge Wrought Iron', (0.03, 0.03, 0.03)),
+    ('oil rubbed bronze', 'Hinge Oil Rubbed Bronze', (0.06, 0.04, 0.03)),
+)
 
 # Hinge centers from the top and bottom of a door, and how many it
 # takes by its height.
@@ -36,6 +51,10 @@ COUNT_STEPS = ((inch(96.17), 7), (inch(81.17), 6), (inch(66.17), 5),
 CUP_FROM_EDGE = 0.0223
 CUP_PAST_SIDE = 0.005
 CUP_RADIUS = 0.0175
+# A 2 1/2" barrel, standing proud of the face of the door.
+BARREL_RADIUS = 0.0045
+BARREL_HALF = inch(1.25)
+BARREL_PROUD = BARREL_RADIUS * 0.6
 
 
 # ---- Switch ----------------------------------------------------------------
@@ -70,9 +89,9 @@ def _set_shown(_self, value):
 def switch_property():
     return bpy.props.BoolProperty(
         name="Show Hinges",
-        description="Show the concealed hinges on every hinged door in the "
-                    "project. Doors whose style is set to another kind of "
-                    "hinge show none",
+        description="Show the hinges on every hinged door in the project: "
+                    "concealed ones, or barrel hinges on inset doors whose "
+                    "style picks them. Doors set to another kind show none",
         get=_get_shown, set=_set_shown)
 
 
@@ -136,25 +155,59 @@ def _build_arm(bm, reach):
                                   @ Matrix.Rotation(math.pi / 2.0, 4, 'X')))
 
 
+def _build_barrel(bm, tip):
+    """Origin on the pin, halfway along the barrel."""
+    across = Matrix.Rotation(math.pi / 2.0, 4, 'Y')
+
+    def turned(x0, x1, r0, r1):
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=20, radius1=r0, radius2=r1,
+            depth=x1 - x0,
+            matrix=Matrix.Translation(((x0 + x1) / 2.0, 0.0, 0.0)) @ across)
+
+    # Five knuckles on the pin, a hair apart so they read as knuckles.
+    turned(-BARREL_HALF, BARREL_HALF, BARREL_RADIUS * 0.8,
+           BARREL_RADIUS * 0.8)
+    run = BARREL_HALF * 2.0 / 5.0
+    for i in range(5):
+        x = -BARREL_HALF + run * i
+        turned(x + 0.0002, x + run - 0.0002, BARREL_RADIUS, BARREL_RADIUS)
+    for end in (-1.0, 1.0):
+        bmesh.ops.create_uvsphere(
+            bm, u_segments=20, v_segments=12, radius=BARREL_RADIUS,
+            matrix=Matrix.Translation(
+                (end * (BARREL_HALF + BARREL_RADIUS * 0.6), 0.0, 0.0)))
+        if tip == 'MINARET':
+            x0 = BARREL_HALF + BARREL_RADIUS * 1.3
+            x1 = x0 + BARREL_RADIUS * 2.0
+            if end > 0.0:
+                turned(x0, x1, BARREL_RADIUS * 0.7, BARREL_RADIUS * 0.1)
+            else:
+                turned(-x1, -x0, BARREL_RADIUS * 0.1, BARREL_RADIUS * 0.7)
+
+
 _BUILDERS = {
+    BARREL_MESHES['BALL']: lambda bm: _build_barrel(bm, 'BALL'),
+    BARREL_MESHES['MINARET']: lambda bm: _build_barrel(bm, 'MINARET'),
     CUP_MESH: _build_cup,
     ARM_MESH: lambda bm: _build_arm(bm, 0.062),
     FRAME_ARM_MESH: lambda bm: _build_arm(bm, 0.036),
 }
 
 
-def _material():
-    mat = bpy.data.materials.get(MATERIAL)
+def _material(name=MATERIAL, color=NICKEL):
+    mat = bpy.data.materials.get(name)
     if mat is None:
-        mat = bpy.data.materials.new(MATERIAL)
+        mat = bpy.data.materials.new(name)
+        color = (*color, 1.0)
         mat.use_nodes = True
         bsdf = next((n for n in mat.node_tree.nodes
                      if n.type == 'BSDF_PRINCIPLED'), None)
         if bsdf is not None:
-            bsdf.inputs['Base Color'].default_value = (0.6, 0.6, 0.58, 1.0)
+            bsdf.inputs['Base Color'].default_value = color
             bsdf.inputs['Metallic'].default_value = 1.0
             bsdf.inputs['Roughness'].default_value = 0.35
-        mat.diffuse_color = (0.6, 0.6, 0.58, 1.0)
+        mat.diffuse_color = color
     return mat
 
 
@@ -186,6 +239,11 @@ def is_concealed(hinge_name):
     return not name or 'blumotion' in name or 'concealed' in name
 
 
+def is_barrel(hinge_name):
+    """Whether a hinge, by its catalog name, is an exposed barrel one."""
+    return 'barrel' in (hinge_name or '').lower()
+
+
 def positions(height):
     """Hinge centers along the hinge edge."""
     count = count_for(height)
@@ -203,7 +261,7 @@ def clear(parent):
         bpy.data.objects.remove(obj, do_unlink=True)
 
 
-def _place(parent, mesh_name, matrices, collections):
+def _place(parent, mesh_name, matrices, collections, material=None):
     """`parent` carries exactly these hinge parts. Parts already there
     are moved rather than remade."""
     have = _tagged(parent)
@@ -224,6 +282,12 @@ def _place(parent, mesh_name, matrices, collections):
             obj['hb_part_role'] = ROLE
             # Looked at, not picked: a click goes to the door.
             obj.hide_select = True
+        # A finish of its own, so every finish shares the one mesh.
+        slot = obj.material_slots[0] if obj.material_slots else None
+        if slot is not None:
+            slot.link = 'OBJECT' if material is not None else 'DATA'
+            if material is not None:
+                slot.material = material
         obj.matrix_basis = matrix
 
 
@@ -263,6 +327,22 @@ def fit(door, hinge, mirrored, length, width, overlay, closed=None):
         return []
     return [closed @ m for m in _edge_frames(hinge, mirrored, length, width,
                                              overlay)]
+
+
+def fit_barrels(door, hinge, mirrored, length, width, face, gap, hinge_name):
+    """Barrel hinges for one inset door, on its hinge edge at its `face`
+    (how far the front of the door is from its back), over the middle of
+    the `gap` between the door and what it hangs on."""
+    name = (hinge_name or '').lower()
+    material = next((_material(label, color)
+                     for word, label, color in BARREL_FINISHES
+                     if word in name), None) or _material()
+    proud = Matrix.Translation((0.0, 0.0, face + BARREL_PROUD))
+    _place(door, BARREL_MESHES['MINARET' if 'minaret' in name else 'BALL'],
+           [m @ proud for m in _edge_frames(hinge, mirrored, length, width,
+                                            -gap / 2.0)],
+           list(door.users_collection) or [bpy.context.scene.collection],
+           material)
 
 
 def place_arms(host, matrices, door, arm=ARM_MESH):
