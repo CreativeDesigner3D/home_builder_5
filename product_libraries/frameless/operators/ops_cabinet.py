@@ -3,8 +3,10 @@ import math
 from .. import types_frameless
 from .. import solver_frameless
 from .. import props_hb_frameless
+from .. import selected_card
 from . import ops_placement
 import os
+from types import SimpleNamespace
 from mathutils import Vector
 from .... import hb_utils, hb_types, hb_project, units
 
@@ -52,6 +54,11 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                     "beside the doors, flush with them",
         items=[(str(i), label, "") for i, label
                in enumerate(solver_frameless.BLIND_FRONTS)])  # type: ignore
+    corner_interior: bpy.props.EnumProperty(
+        name="Interior",
+        description="What stands inside the corner",
+        items=[(key, label, "") for key, label
+               in selected_card._CORNER_INTERIOR_ITEMS])  # type: ignore
     toe_kick_height: bpy.props.FloatProperty(name="Toe Kick Height", unit='LENGTH', precision=5) # type: ignore
     toe_kick_setback: bpy.props.FloatProperty(name="Toe Kick Setback", unit='LENGTH', precision=5) # type: ignore
     toe_kick_type: bpy.props.EnumProperty(
@@ -156,6 +163,17 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         return self._can_angle_back() and (SHOW_ANGLED_OPTIONS
                                            or self.angled_back != '0')
 
+    def _has(self, test):
+        """One of the inspector's own tests, so the dialog and the
+        inspector show a field in the same cases."""
+        return test(SimpleNamespace(id_data=self.cabinet.obj))
+
+    @staticmethod
+    def _prompt_row(col, obj, label, key):
+        row = col.row(align=True)
+        row.label(text=label)
+        row.prop(obj, '["%s"]' % key, text="")
+
     @classmethod
     def poll(cls, context):
         obj = context.object
@@ -184,6 +202,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         if blind is not None:
             self.blind_opening_width = blind
             self.blind_front = str(types_frameless.blind_front(cabinet_bp))
+
+        if self._has(selected_card._susan_corner):
+            self.corner_interior = selected_card._corner_interior().get(
+                cabinet_bp)
 
         # Get toe kick properties if they exist (BASE and TALL cabinets)
         if 'Toe Kick Height' in cabinet_bp:
@@ -272,6 +294,11 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             if abs(dz) > 1e-6:
                 obj.location.z += dz
                 context.view_layer.update()
+
+        if (self._has(selected_card._susan_corner)
+                and self.corner_interior
+                != selected_card._corner_interior().get(obj)):
+            obj[solver_frameless.CORNER_INTERIOR_KEY] = self.corner_interior
 
         # Set toe kick properties if they exist
         if 'Toe Kick Height' in self.cabinet.obj:
@@ -453,6 +480,18 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 row.label(text="Down Side:")
                 row.prop(self, 'angled_back_depth', text="")
         
+        obj = self.cabinet.obj
+        if 'Left Depth' in obj:
+            box = layout.box()
+            box.label(text="Corner")
+            col = box.column(align=True)
+            self._prompt_row(col, obj, "Left Depth:", 'Left Depth')
+            self._prompt_row(col, obj, "Right Depth:", 'Right Depth')
+            if self._has(selected_card._susan_corner):
+                row = col.row(align=True)
+                row.label(text="Interior:")
+                row.prop(self, 'corner_interior', text="")
+
         # Show toe kick options for BASE and TALL cabinets
         if 'Toe Kick Height' in self.cabinet.obj:
             box = layout.box()
@@ -490,6 +529,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             row.active = board and not self.flush_toe_kick
             row.label(text="Hold In From Ends:")
             row.prop(self, 'kick_end_inset', text="")
+            if self._has(selected_card._leg_levelers):
+                self._prompt_row(col, obj, "Leg Leveler Inset:",
+                                 'Leg Leveler Inset')
             row = col.row()
             row.prop(self, 'remove_bottom')
         
@@ -499,6 +541,17 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             box.label(text="Base Top Construction")
             row = box.row()
             self.cabinet.draw_prop(row, 'Base Top Construction', text="")
+            if self._has(selected_card._stretchers):
+                self._prompt_row(box, obj, "Stretcher Width:",
+                                 'Stretcher Width')
+            if self._has(selected_card._sink_top):
+                self._prompt_row(box, obj, "Sub Front Height:",
+                                 'Sink Apron Width')
+
+        if 'Material Thickness' in obj:
+            box = layout.box()
+            self._prompt_row(box, obj, "Carcass Thickness:",
+                             'Material Thickness')
         
         # Finished Interior option
         box = layout.box()

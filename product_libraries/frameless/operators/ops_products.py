@@ -32,6 +32,15 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         name="Height Off Floor",
         description="How high the bottom of the product sits off the floor",
         unit='LENGTH', precision=5)  # type: ignore
+    top_return: bpy.props.BoolProperty(
+        name="Top Return",
+        description="A return closing the filler over its top. One comes "
+                    "on by itself beside a finished top")  # type: ignore
+    trim_scribe: bpy.props.FloatProperty(
+        name="Wall Trim Scribe",
+        description="How much wider than it shows the filler is cut, into "
+                    "the wall",
+        unit='LENGTH', precision=4, min=0.0)  # type: ignore
     applied_filler: bpy.props.EnumProperty(
         name="Applied Filler",
         description="A board on the filler's face, level with the doors and "
@@ -69,6 +78,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             # Fillers built before the option.
             product_bp[types_products.BOTTOM_RETURN_KEY] = False
         if self.part_type == 'CORNER_FILLER':
+            self.top_return = bool(
+                product_bp.get(types_products.TOP_RETURN_KEY, False))
+            self.trim_scribe = float(
+                product_bp.get(types_products.TRIM_SCRIBE_KEY, 0.0) or 0.0)
             self.applied_filler = str(
                 types_products.applied_filler(product_bp))
         if (self.part_type == 'BASE_ASSEMBLY'
@@ -116,6 +129,13 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         else:
             self.product.set_input('Dim X', self.width)
             self.product.set_input('Dim Z', self.height)
+            if self.part_type == 'CORNER_FILLER':
+                for key, value, was in (
+                        (types_products.TOP_RETURN_KEY, self.top_return, False),
+                        (types_products.TRIM_SCRIBE_KEY, self.trim_scribe, 0.0)):
+                    # Fillers built before an option gain it when set.
+                    if value != was or key in self.product.obj:
+                        self.product.obj[key] = value
             if (self.part_type == 'CORNER_FILLER'
                     and int(self.applied_filler)
                     != types_products.applied_filler(self.product.obj)
@@ -382,9 +402,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         key = types_products.BOTTOM_RETURN_KEY
         if key in obj and float(obj.get('Toe Kick Height', 0.0)) <= 0.0:
             col.prop(obj, '["%s"]' % key, text="Bottom Return")
-        key = types_products.TOP_RETURN_KEY
-        if key in obj:
-            col.prop(obj, '["%s"]' % key, text="Top Return")
+        col.prop(self, 'top_return')
+        row = col.row(align=True)
+        row.label(text="Wall Trim Scribe:")
+        row.prop(self, 'trim_scribe', text="")
         if float(obj.get('Toe Kick Height', 0.0)) > 0.0:
             box = layout.box()
             box.label(text="Toe Kick")
