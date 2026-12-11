@@ -433,27 +433,25 @@ LABEL_TEXT = (0.08, 0.08, 0.08, 1.0)
 LABEL_HALO = (1.0, 1.0, 1.0, 0.85)
 LOOKING_DOWN = 0.7          # how steeply the view must look down for labels
 
-_label_fonts = None         # (regular, bold) blf font ids
+_label_fonts = None         # (regular, bold) font file paths
 _label_handle = None
 
 
 def _fonts():
     global _label_fonts
     if _label_fonts is None:
-        import blf
         from . import hb_details
-        regular = bold = 0
+        regular = bold = None
         try:
             path = hb_details._find_calibri()
             if path:
-                regular = bold = blf.load(path)
-                b = hb_details._find_bold_sibling(path)
-                if b:
-                    bold = blf.load(b)
+                regular = bold = path
+                bold = hb_details._find_bold_sibling(path) or path
         except Exception:
-            regular = bold = 0
+            pass
         _label_fonts = (regular, bold)
-    return _label_fonts
+    from . import hb_gpu_ui
+    return tuple(hb_gpu_ui.load_font(p) for p in _label_fonts)
 
 
 def _labels_to_draw(context):

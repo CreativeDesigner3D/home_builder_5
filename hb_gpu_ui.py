@@ -91,23 +91,34 @@ class Theme:
 
 # ---- Text -------------------------------------------------------------------
 
-_SEMIBOLD = None
+_SEMIBOLD_PATH = None
+
+
+def load_font(path):
+    """blf id of the font file at `path`, or 0 (Blender's own font) if it
+    will not load. Ask again for every draw rather than keeping the id:
+    Blender unloads every loaded font when a font preference changes
+    (text anti-aliasing, interface font, language), and a dead id draws
+    nothing. Loading a font that is already loaded just returns its id."""
+    if not path:
+        return 0
+    try:
+        fid = blf.load(path)
+    except Exception:
+        return 0
+    return fid if fid is not None and fid >= 0 else 0
 
 
 def semibold_font():
     """Inter SemiBold (assets/fonts, SIL Open Font License) for titles,
     group names and headings - the weight Blender's own Inter, font 0,
     cannot be asked for. Font 0 if it will not load."""
-    global _SEMIBOLD
-    if _SEMIBOLD is None:
+    global _SEMIBOLD_PATH
+    if _SEMIBOLD_PATH is None:
         import os
         path = os.path.join(os.path.dirname(__file__), 'assets', 'fonts', 'Inter-SemiBold.woff2')
-        try:
-            fid = blf.load(path) if os.path.exists(path) else -1
-        except Exception:
-            fid = -1
-        _SEMIBOLD = fid if fid >= 0 else 0
-    return _SEMIBOLD
+        _SEMIBOLD_PATH = path if os.path.exists(path) else ''
+    return load_font(_SEMIBOLD_PATH)
 
 
 def text_width(font_id, size, text):
