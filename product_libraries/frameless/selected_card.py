@@ -262,6 +262,27 @@ def _filler_top_return():
     return prop_proxy.computed(get, set, type='BOOLEAN')
 
 
+def _scribe_filler_on_case(owner):
+    return (_scribe_filler(owner)
+            and not owner.id_data.get('Flush With Doors', True))
+
+
+def _applied_filler():
+    """The board on a wall scribe filler's face, level with the doors."""
+    from ...operators import prop_proxy
+    from . import types_products
+
+    def get(obj):
+        return str(types_products.applied_filler(obj))
+
+    def set(obj, value):
+        types_products.set_applied_filler(obj, int(value))
+    return prop_proxy.computed(
+        get, set, type='ENUM',
+        items=[(str(i), label) for i, label
+               in enumerate(types_products.APPLIED_FILLERS)])
+
+
 def _filler_trim_scribe():
     """How much wider than it shows a wall scribe filler is cut, into
     the wall."""
@@ -1144,6 +1165,8 @@ def _register_schemas():
         'top_off_floor': _top_off_floor(),
         'top_return': _filler_top_return(),
         'trim_scribe': _filler_trim_scribe(),
+        'flush_with_doors': P.flag('Flush With Doors', True),
+        'applied_filler': _applied_filler(),
         'left_width': _angled_filler_width('LEFT'),
         'right_width': _angled_filler_width('RIGHT'),
     }, after=_solve_product)
@@ -1350,6 +1373,9 @@ PRODUCT_FIELDS = (
      {'when': _upper_scribe_filler}),
     ('bool', 'top_return', "Top Return", {'when': _scribe_filler}),
     ('distance', 'trim_scribe', "Wall Trim Scribe", {'when': _scribe_filler}),
+    ('bool', 'flush_with_doors', "Flush With Doors", {'when': _scribe_filler}),
+    ('enum', 'applied_filler', "Applied Filler",
+     {'when': _scribe_filler_on_case}),
 )
 
 

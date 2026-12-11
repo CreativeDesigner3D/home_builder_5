@@ -2203,6 +2203,39 @@ def _fronts_z(root):
     return (min(zs), max(zs)) if zs else None
 
 
+def _door_plane_filler_across(root, dim_y, dim_z):
+    """Whether the filler on the run across from a blind corner stands in
+    the plane of that run's doors."""
+    from mathutils import Vector
+    from .types_products import (scribe_filler_flush_with_doors,
+                                 stands_in_door_plane)
+    dim_x = cage_dims(root)[0]
+    near = inch(8.0)
+
+    def world(obj):
+        # A wall is held by its constraint to the wall before it, so only
+        # what stands on it is read from its live transforms.
+        if obj.parent is None:
+            return obj.matrix_basis
+        return (obj.parent.matrix_world @ obj.matrix_parent_inverse
+                @ obj.matrix_basis)
+
+    to_root = world(root).inverted()
+    for obj in bpy.context.scene.objects:
+        if obj.get('PART_TYPE') != 'CORNER_FILLER':
+            continue
+        x, y, z = cage_dims(obj)
+        m = to_root @ world(obj)
+        # Turned across the blind cabinet, just in front of it.
+        if abs(m.col[0].x) > 0.5:
+            continue
+        c = m @ Vector((x / 2.0, -y / 2.0, z / 2.0))
+        if (-near < c.x < dim_x + near and -dim_y - near < c.y < -dim_y
+                and -inch(1.0) < c.z - dim_z / 2.0 < inch(1.0)):
+            return stands_in_door_plane(obj)
+    return scribe_filler_flush_with_doors()
+
+
 def _solve_blind_filler(root, bay):
     """A blind corner's applied filler: a strip over the blind, beside
     the doors and in their plane, as wide as the blind shows past the
@@ -2213,8 +2246,7 @@ def _solve_blind_filler(root, bay):
     panel = carcass_parts(root).get('BLIND_PANEL')
     if panel is None or BLIND_SPAN_KEY not in bay:
         return
-    from .types_products import (FRONT_THICKNESS,
-                                 scribe_filler_flush_with_doors)
+    from .types_products import FRONT_THICKNESS
     mt = float(bay.get(BLIND_PANEL_THICKNESS_KEY, inch(0.75)))
     dim_y = cage_dims(GeoNodeCage(root).obj)[1]
     dim_z = cage_dims(GeoNodeCage(root).obj)[2]
@@ -2222,7 +2254,7 @@ def _solve_blind_filler(root, bay):
     width = float(root.get(BLIND_REVEAL_KEY, inch(3.0))) - BLIND_FILLER_GAP
     # The neighbour's own filler stands in the door plane too: this one
     # dies into the back of it.
-    if scribe_filler_flush_with_doors():
+    if _door_plane_filler_across(root, dim_y, dim_z):
         width -= FRONT_THICKNESS
     width = max(min(width, float(bay[BLIND_SPAN_KEY])), 0.0)
     low, high = max(bay_z - mt, 0.0), dim_z

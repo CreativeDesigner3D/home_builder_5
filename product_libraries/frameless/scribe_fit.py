@@ -173,6 +173,15 @@ def top_return_wanted(filler):
         return False
 
 
+def door_span(filler):
+    """(low, high) of the doors on the cabinet beside a filler, or None."""
+    cabinet = neighbour_cabinet(filler)
+    if cabinet is None:
+        return None
+    from . import solver_frameless
+    return solver_frameless._fronts_z(cabinet)
+
+
 # The face's edge sockets: W1 its bottom, W2 its top, L1 its left long
 # edge, L2 its right one (measured on the face as built).
 _FACE_BOTTOM, _FACE_TOP, _FACE_LEFT, _FACE_RIGHT = 'W1', 'W2', 'L1', 'L2'
@@ -200,9 +209,14 @@ FINISH_SIGNATURE_KEY = 'hb_filler_finish'
 
 
 def finish_signature(filler):
-    return '%d|%d|%s' % (bottom_return_finished(filler),
-                         top_return_wanted(filler),
-                         ''.join(face_band_edges(filler)))
+    signature = '%d|%d|%s' % (bottom_return_finished(filler),
+                              top_return_wanted(filler),
+                              ''.join(face_band_edges(filler)))
+    if types_products.applied_filler(filler) == 2:
+        span = door_span(filler)
+        if span is not None:
+            signature += '|%.5f-%.5f' % span
+    return signature
 
 
 def sync_bottom_return(filler):

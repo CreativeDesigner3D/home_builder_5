@@ -32,6 +32,12 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         name="Height Off Floor",
         description="How high the bottom of the product sits off the floor",
         unit='LENGTH', precision=5)  # type: ignore
+    applied_filler: bpy.props.EnumProperty(
+        name="Applied Filler",
+        description="A board on the filler's face, level with the doors and "
+                    "in their material",
+        items=[(str(i), label, "") for i, label
+               in enumerate(types_products.APPLIED_FILLERS)])  # type: ignore
     # A misc part's banded edges, its own choice and unbanded until told
     # (as a closet misc part's are).
     band_w1: bpy.props.BoolProperty(name="W1")  # type: ignore
@@ -62,6 +68,9 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
                 and types_products.BOTTOM_RETURN_KEY not in product_bp):
             # Fillers built before the option.
             product_bp[types_products.BOTTOM_RETURN_KEY] = False
+        if self.part_type == 'CORNER_FILLER':
+            self.applied_filler = str(
+                types_products.applied_filler(product_bp))
         if (self.part_type == 'BASE_ASSEMBLY'
                 and types_products.BACK_GAP_KEY in product_bp):
             # Bases built before the finish options.
@@ -107,6 +116,12 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         else:
             self.product.set_input('Dim X', self.width)
             self.product.set_input('Dim Z', self.height)
+            if (self.part_type == 'CORNER_FILLER'
+                    and int(self.applied_filler)
+                    != types_products.applied_filler(self.product.obj)
+                    and not self.product.obj.get('Flush With Doors', True)):
+                types_products.set_applied_filler(
+                    self.product.obj, int(self.applied_filler))
             # Flush With Doors switched in the dialog moves the face, not
             # the cage: the depth shown follows it.
             setback = types_products.product_front_setback(self.product.obj)
@@ -360,6 +375,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         cleat = types_products.FILLER_RETURN_CLEAT_KEY
         if cleat in obj and not obj.get('Flush With Doors', True):
             col.prop(obj, '["%s"]' % cleat, text="Return Cleat")
+        if not obj.get('Flush With Doors', True):
+            row = col.row(align=True)
+            row.label(text="Applied Filler:")
+            row.prop(self, 'applied_filler', text="")
         key = types_products.BOTTOM_RETURN_KEY
         if key in obj and float(obj.get('Toe Kick Height', 0.0)) <= 0.0:
             col.prop(obj, '["%s"]' % key, text="Bottom Return")

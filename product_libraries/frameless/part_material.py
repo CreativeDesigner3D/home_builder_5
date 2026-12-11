@@ -24,6 +24,9 @@ CHOICES = (
 )
 CHOICE_LABELS = dict(CHOICES)
 OWN_STYLE = "Cabinet's Style"
+# Boards that stand with the doors and wear their material unless told
+# otherwise.
+DOOR_ROLES = ('FILLER_APPLIED', 'BLIND_FILLER')
 
 
 def owner(obj):
@@ -77,6 +80,9 @@ def materials(obj, own_style):
     leave it to the rules. A style since deleted falls back to the
     cabinet's own rather than dropping the choice."""
     picked = choice(obj)
+    if (picked == AUTO
+            and obj.get(solver_frameless.PART_ROLE_KEY) in DOOR_ROLES):
+        picked = 'FRONT'
     if picked == AUTO:
         return None
     style = own_style

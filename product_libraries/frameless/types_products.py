@@ -1175,12 +1175,79 @@ def scribe_filler_toe_kick_piece():
 FRONT_THICKNESS = inch(0.75)
 
 
+# A wall scribe filler built in two layers: the L behind, flush with the
+# case, and a board on it in the plane of the doors.
+APPLIED_FILLER_KEY = 'Applied Filler'
+APPLIED_FILLERS = ('None', 'Full Height', 'Door Height')
+
+
+def applied_filler(root):
+    """How a wall scribe filler's face is covered, as an index into
+    APPLIED_FILLERS. One whose own face stands in the door plane has no
+    room for it."""
+    if (root.get('PART_TYPE') != 'CORNER_FILLER'
+            or root.get('Flush With Doors', True)):
+        return 0
+    try:
+        value = int(root.get(APPLIED_FILLER_KEY, 0))
+    except (TypeError, ValueError):
+        return 0
+    return value if 0 <= value < len(APPLIED_FILLERS) else 0
+
+
+def set_applied_filler(root, value):
+    root[APPLIED_FILLER_KEY] = int(value)
+    if int(value):
+        # The L it goes on is a face and a return.
+        root[FILLER_RETURN_CLEAT_KEY] = True
+    recalculate_product(root)
+    refit_blind_fillers()
+
+
+def refit_blind_fillers():
+    """Blind corners' own fillers die into the filler across from them."""
+    from . import solver_frameless as sf
+    for obj in list(bpy.context.scene.objects):
+        if obj.get('IS_BLIND_CORNER') and obj.get(sf.BLIND_FRONT_KEY):
+            sf.recalculate_cabinet(obj)
+
+
+def stands_in_door_plane(root):
+    """Whether a wall scribe filler's front is level with the doors."""
+    return bool(root.get('Flush With Doors', True)) or bool(
+        applied_filler(root))
+
+
+def _solve_applied_filler(root, parts, x, width, dim_y, low, high):
+    """The board on a wall scribe filler's face, made or removed as the
+    filler asks. True when it was made, so the filler wants a repaint."""
+    choice = applied_filler(root)
+    part = parts.get('FILLER_APPLIED')
+    if not choice:
+        if part is not None:
+            parts.pop('FILLER_APPLIED')
+            bpy.data.objects.remove(part, do_unlink=True)
+        return False
+    made = part is None
+    if made:
+        part = _add_part(root, 'Applied Filler', 'FILLER_APPLIED',
+                         rotation=(-90, -90, 0), finish=(True, True)).obj
+        parts['FILLER_APPLIED'] = part
+    if choice == 2:
+        from . import scribe_fit
+        low, high = scribe_fit.door_span(root) or (low, high)
+    _set_part(part, (x, -dim_y, low), length=high - low, width=width,
+              thickness=FRONT_THICKNESS)
+    return made
+
+
 def product_front_setback(root):
     """How far behind the front of its cage a product's own front
     stands. A wall scribe filler's cage always reaches the door plane;
     flush with the carcass, its face is a front thickness behind that."""
     if (root.get('PART_TYPE') in ('CORNER_FILLER', 'L_CROWN')
-            and not root.get('Flush With Doors', True)):
+            and not root.get('Flush With Doors', True)
+            and not applied_filler(root)):
         return FRONT_THICKNESS
     return 0.0
 
@@ -1290,8 +1357,16 @@ def _solve_corner_filler(root, parts, dim_x, dim_y, dim_z):
 
     part = parts.get('FILLER_FACE')
     if part is not None:
+        # Behind an applied filler the L is box material.
+        shows = not applied_filler(root)
+        if bool(part.get('Finish Bottom', True)) != shows:
+            part['Finish Bottom'] = shows
+            repaint = True
         _set_part(part, (cut_x, face_y, tkh),
                   length=dim_z - tkh, width=cut_w, thickness=mt)
+
+    repaint = _solve_applied_filler(root, parts, cut_x, cut_w, dim_y, tkh,
+                                    dim_z) or repaint
 
     part = parts.get('FILLER_KICK')
     if part is not None:
@@ -1341,7 +1416,8 @@ def _solve_corner_filler(root, parts, dim_x, dim_y, dim_z):
         sf.set_cage_clamp(root, sf.KICK_CLEAR_MOD, sf.KICK_CLEAR_GROUP,
                           'Floor', 'Z', tkh, tkh > 0.0 and not kick_on)
         sf.set_cage_clamp(root, sf.FRONT_CLEAR_MOD, sf.FRONT_CLEAR_GROUP,
-                          'Front', 'Y', face_y, not on_doors)
+                          'Front', 'Y', face_y,
+                          not stands_in_door_plane(root))
     except Exception:
         pass
 
@@ -1379,6 +1455,7 @@ class CornerFiller(Product):
         self.add_property('Return Depth', 'DISTANCE', self.return_depth)
         self.add_property('Cabinet On Right', 'CHECKBOX', self.cabinet_on_right)
         self.add_property('Flush With Doors', 'CHECKBOX', self.flush_with_doors)
+        self.obj[APPLIED_FILLER_KEY] = 0
         self.add_property('Toe Kick Piece', 'CHECKBOX', self.kick_piece)
         self.add_property(BOTTOM_RETURN_KEY, 'CHECKBOX', False)
         self.add_property(FILLER_RETURN_CLEAT_KEY, 'CHECKBOX', False)
