@@ -377,20 +377,83 @@ def _drawn_end_overhang(part_obj, at_max):
     return max(0.0, (max(xs) - length) if at_max else -min(xs))
 
 
+# Bottom rail of a profiled paneled end: [x, height] of the corner its
+# drawn box leaves out at its X = 0 end. Read by apply_drawn_end_cut.
+_DRAWN_END_CUT_KEY = 'HB_DRAWN_END_CUT'
+
+
+def apply_drawn_end_cut(rail_obj):
+    """Redraw a trimmed bottom rail with its X = 0 end notched as its
+    HB_DRAWN_END_CUT says, or as a whole box when it has none. The corner
+    notch modifier can't cut that end exactly: it spans the origin +/- X,
+    and the drawn end is past the origin."""
+    if (not rail_obj.get(_INSET_FRAME_MEMBER_TAG) or rail_obj.type != 'MESH'
+            or not rail_obj.data.vertices):
+        return
+    cut = rail_obj.get(_DRAWN_END_CUT_KEY)
+    me = rail_obj.data
+    if cut is None and len(me.vertices) == 8:
+        return
+    lo = [min(v.co[i] for v in me.vertices) for i in range(3)]
+    hi = [max(v.co[i] for v in me.vertices) for i in range(3)]
+    if cut is not None and lo[0] < cut[0] < hi[0] and 0.0 < cut[1] < hi[1]:
+        outline = [(cut[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]),
+                   (lo[0], hi[1]), (lo[0], cut[1]), (cut[0], cut[1])]
+    else:
+        outline = [(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]),
+                   (lo[0], hi[1])]
+    n = len(outline)
+    verts = [(x, y, z) for z in (lo[2], hi[2]) for (x, y) in outline]
+    # Split the L's two caps into quads, so they shade and draw flat.
+    caps = [(0, 1, 2, 5), (2, 3, 4, 5)] if n == 6 else [(0, 1, 2, 3)]
+    faces = [tuple(reversed(c)) for c in caps]
+    faces += [tuple(i + n for i in c) for c in caps]
+    faces += [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    inward = bm.calc_volume(signed=True) < 0.0
+    bm.free()
+    if me.users > 1:
+        rail_obj.data = me = me.copy()
+    me.clear_geometry()
+    me.from_pydata(verts, [], faces)
+    if inward:
+        me.flip_normals()
+    attr = (me.attributes.get('material_index')
+            or me.attributes.new('material_index', 'INT', 'FACE'))
+    attr.data.foreach_set('value', [0] * len(faces))
+    me.update()
+
+
+def _set_drawn_end_cut(rail_obj, flips, active, rail_cut, kick):
+    """Record and draw the X = 0 end's cut of a bottom rail. Each rail
+    has one notch that cuts that end (Flip X off); the other is left to
+    the corner notch, which measures the far end exactly."""
+    if flips[0]:
+        return
+    over = _drawn_end_overhang(rail_obj, at_max=False)
+    if active and over > 0.0 and -over + _NOTCH_EPS < rail_cut < over:
+        rail_obj[_DRAWN_END_CUT_KEY] = [rail_cut, kick]
+    elif _DRAWN_END_CUT_KEY in rail_obj:
+        del rail_obj[_DRAWN_END_CUT_KEY]
+    apply_drawn_end_cut(rail_obj)
+
+
 def _rail_notch_x(rail_obj, rail_cut, flips):
     """Notch (active, X) for a bottom rail whose cut, measured off its
     cutpart end, is rail_cut. On a profiled paneled end the rail is drawn
     past that end, under a stile drawn narrower by the same amount, so
     the real cut is that much longer. With Flip X on the corner notch
     measures X from the drawn far end, so the cut is exact. With it off
-    the notch spans the origin +/- X, so it has to reach back over the
-    overhang: the smallest clean cut, which runs past the kick face when
-    the overhang is longer than the cut."""
+    the notch spans the origin +/- X: a cut at least as long as the
+    overhang clears the end, and a shorter one is drawn instead
+    (_set_drawn_end_cut)."""
     over = _drawn_end_overhang(rail_obj, at_max=bool(flips[0]))
     cut = rail_cut + over
     if flips[0]:
         return cut > _NOTCH_EPS, cut
-    return cut > _NOTCH_EPS, max(rail_cut, over)
+    return rail_cut > _NOTCH_EPS, rail_cut
 
 # Mid stile threshold. Panel regions wider than this get an
 # auto-generated vertical splitter at their center.
@@ -710,6 +773,8 @@ def apply_panel_toe_kick_notch(cab_obj, panel_obj, side):
             kick,         # Y = height
             active and rail_on,
         ))
+        _set_drawn_end_cut(bottom_rail, _NOTCH_FLIPS_BOTTOM_RAIL[side],
+                           active, stile_depth - facing_width, kick)
     if facing_stile is not None:
         parts.append((
             facing_stile,
@@ -821,6 +886,8 @@ def _apply_panel_far_kick_notch(cab_obj, panel_obj, side, bottom_rail,
             _FAR_NOTCH_FLIPS_BOTTOM_RAIL[side],
             name=_FAR_NOTCH_MOD_NAME,
             create_if_missing=active and rail_on)
+        _set_drawn_end_cut(bottom_rail, _FAR_NOTCH_FLIPS_BOTTOM_RAIL[side],
+                           active, stile_depth - far_width, kick)
 
 
 # Back-panel end notches ride their own modifiers so each end can be
@@ -926,6 +993,9 @@ def _apply_back_panel_kick_notches(cab_obj, panel_obj):
                 _BACK_NOTCH_FLIPS_BOTTOM_RAIL[end],
                 name=name,
                 create_if_missing=active and rail_on)
+            _set_drawn_end_cut(
+                bottom_rail, _BACK_NOTCH_FLIPS_BOTTOM_RAIL[end],
+                active, inset - stile_width, kick)
 
 
 def _ensure_and_drive_notch(part_obj, active, x_val, y_val, flips,

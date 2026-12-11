@@ -5833,6 +5833,7 @@ def trim_inset_frame_members(root):
     as a static box. Members go back to their cutpart display when the
     frame has no profiled panel."""
     from ... import hb_utils
+    from .applied_panel_sizing import apply_drawn_end_cut
     from mathutils import Vector
     eps = 1e-5
     members = [o for o in root.children_recursive
@@ -5951,6 +5952,7 @@ def trim_inset_frame_members(root):
             cut.show_render = False
         m['HB_STATIC_TEXTURED'] = True
         m[INSET_FRAME_MEMBER_TAG] = True
+        apply_drawn_end_cut(m)
         built += 1
     return built
 
