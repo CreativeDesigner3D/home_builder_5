@@ -896,6 +896,56 @@ def _blind_opening_width():
                                hard_min=0.0)
 
 
+def _placed_corner(obj):
+    from . import blind_corner
+    try:
+        return blind_corner.placed_corner(obj)
+    except Exception:
+        return None
+
+
+def _corner_field(key):
+    """How the corner a cabinet stands in is built: blind or void, the
+    blind's void and the reveal. Both runs are laid out again."""
+    from ...operators import prop_proxy
+
+    def get(obj):
+        corner = _placed_corner(obj)
+        return (corner[key] if corner is not None
+                else 'BLIND' if key == 'mode' else 0.0)
+
+    def set(obj, value):
+        from . import blind_corner
+        corner = _placed_corner(obj)
+        if corner is None:
+            return
+        new = {k: corner[k] for k in ('mode', 'void', 'reveal')}
+        new[key] = value
+        error = blind_corner.edit_corner(corner, **new)
+        if error:
+            print("Blind corner: %s" % error)
+    if key == 'mode':
+        return prop_proxy.computed(
+            get, set, type='ENUM',
+            items=[('BLIND', "Blind Cabinet"), ('VOID', "Void Corner")])
+    return prop_proxy.computed(get, set, unit='LENGTH', precision=4,
+                               hard_min=0.0)
+
+
+def _in_corner(owner):
+    return _placed_corner(owner.id_data) is not None
+
+
+def _corner_of_two(owner):
+    corner = _placed_corner(owner.id_data)
+    return corner is not None and corner['placed'] is not None
+
+
+def _in_blind_corner(owner):
+    corner = _placed_corner(owner.id_data)
+    return corner is not None and corner['mode'] == 'BLIND'
+
+
 def _blind_front():
     """Inset panel, or an applied filler beside a blind corner's doors."""
     from ...operators import prop_proxy
@@ -1028,6 +1078,9 @@ def _register_schemas():
         'appliance_opening_height': _appliance_opening(1),
         'blind_opening_width': _blind_opening_width(),
         'blind_front': _blind_front(),
+        'corner_mode': _corner_field('mode'),
+        'corner_void': _corner_field('void'),
+        'corner_reveal': _corner_field('reveal'),
         'toe_kick_type': _toe_kick_type(),
         'toe_kick_height': P.length('Toe Kick Height'),
         'toe_kick_setback': P.length('Toe Kick Setback'),
@@ -1172,6 +1225,10 @@ def _cabinet_fields(root):
         ('distance', 'blind_opening_width', "Door Opening Width",
          {'when': _blind_corner}),
         ('enum', 'blind_front', "Blind", {'when': _blind_corner}),
+        ('enum', 'corner_mode', "Corner", {'when': _corner_of_two}),
+        ('distance', 'corner_void', "Corner Void",
+         {'when': _in_blind_corner}),
+        ('distance', 'corner_reveal', "Corner Reveal", {'when': _in_corner}),
         ('choices', 'anchor_side', "Anchor", {'cols': 3, 'when': _straight}),
         ('gap', None, None),
         ('group', 'fl_cab_corner', "Corner", {

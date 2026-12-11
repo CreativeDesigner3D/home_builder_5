@@ -162,6 +162,12 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
                 obj.get('IS_APPLIED_END_' + s) for s in ('LEFT', 'RIGHT', 'BACK')):
             layout.operator("hb_frameless.applied_end_prompts", text="End Panel Options...")
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
+        from . import blind_corner
+        if (obj is not None and blind_corner.placed_corner(
+                hb_utils.get_cabinet_bp(obj)) is not None):
+            op = layout.operator("hb_frameless.set_blind_corner",
+                                 text="Blind Corner...")
+            op.edit = True
         root = obj
         while root is not None and root.get('CORNER_TYPE') is None:
             root = root.parent

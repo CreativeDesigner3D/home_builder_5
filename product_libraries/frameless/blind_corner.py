@@ -101,7 +101,10 @@ def even_run(cab, corner_low):
     same width it has: the ones laid out as one even run with it. The
     corner cabinet first. `corner_low` says the corner is at the low end."""
     run = [cab]
+    # A blind corner cabinet is even with the others by its doors.
     width = _width(cab)
+    if cab.get('IS_BLIND_CORNER'):
+        width -= float(cab.get('Blind Width', 0.0))
     back = _reversed(cab)
     others = [o for o in cab.parent.children
               if o is not cab and is_run_cabinet(o)
@@ -186,6 +189,113 @@ def find_corner(placed):
     return None
 
 
+def _start(cab, corner_low):
+    """How far off the corner a run cabinet stands."""
+    low, high = wall_span(cab)
+    return low if corner_low else _wall_length(cab.parent) - high
+
+
+def _filler_beside(cab, corner_low):
+    """The filler standing against the cabinet's corner end, or None."""
+    edge = wall_span(cab)[0 if corner_low else 1]
+    for obj in cab.parent.children:
+        if not obj.get('IS_CORNER_FILLER') or not _levels_meet(obj, cab):
+            continue
+        if _reversed(obj) != _reversed(cab):
+            continue
+        if abs(wall_span(obj)[1 if corner_low else 0] - edge) <= TOUCH_TOL:
+            return obj
+    return None
+
+
+def _corner_neighbor(cab, low):
+    """(cabinet, whether its corner end is its wall's low end) for the
+    nearest run cabinet on the wall this end of the cabinet's wall
+    meets, (None, None) when there is none."""
+    wall = cab.parent
+    try:
+        adj = hb_types.GeoNodeWall(wall).get_connected_wall(
+            direction='left' if low else 'right', include_loop_seam=True)
+    except Exception:
+        adj = None
+    if not adj or not _square(wall, adj.obj):
+        return None, None
+    corner = wall.matrix_world @ Vector((_corner_x(cab, low), 0, 0))
+    ends = [(adj.obj.matrix_world @ Vector((x, 0, 0)) - corner).length
+            for x in (0.0, _wall_length(adj.obj))]
+    adj_low = ends[0] <= ends[1]
+    to_wall = wall.matrix_world.inverted()
+    cab_y = (cab.matrix_local @ Vector((0.0, -_depth(cab) / 2.0, 0.0))).y
+    best = None
+    for other in adj.obj.children:
+        if not is_run_cabinet(other) or not _levels_meet(other, cab):
+            continue
+        middle = to_wall @ (other.matrix_world @ Vector(
+            (_width(other) / 2.0, -_depth(other) / 2.0, 0.0)))
+        if (middle.y < 0.0) != (cab_y < 0.0):
+            continue
+        start = _start(other, adj_low)
+        if best is None or start < best[0]:
+            best = (start, other)
+    return (best[1], adj_low) if best is not None else (None, None)
+
+
+def _blind_low(cab):
+    """Whether a blind corner cabinet's corner is at its wall's low end."""
+    return (cab.get('Blind Side') != 'Right') != _reversed(cab)
+
+
+def placed_corner(cab):
+    """The corner a run cabinet already stands in, built as a blind or a
+    void, or None. The same dict as find_corner, with how it is built:
+    ``mode``, ``void`` and ``reveal``. ``placed`` is None for a blind
+    cabinet with nothing standing against it yet."""
+    if cab is None or not is_run_cabinet(cab):
+        return None
+    blind = bool(cab.get('IS_BLIND_CORNER'))
+    for low in (True, False):
+        if blind and low != _blind_low(cab):
+            continue
+        other, other_low = _corner_neighbor(cab, low)
+        if blind:
+            nb, nb_low, run, run_low = cab, low, other, other_low
+        elif other is None:
+            continue
+        elif other.get('IS_BLIND_CORNER'):
+            if _blind_low(other) != other_low:
+                continue
+            nb, nb_low, run, run_low = other, other_low, cab, low
+        else:
+            reveal = _start(other, other_low) - _depth(cab)
+            if (reveal > TOUCH_TOL
+                    and abs(_start(cab, low) - _depth(other) - reveal)
+                    <= TOUCH_TOL
+                    and _filler_beside(cab, low) is not None
+                    and _filler_beside(other, other_low) is not None):
+                return {'neighbor': cab, 'neighbor_low': low,
+                        'placed': other, 'placed_low': other_low,
+                        'mode': 'VOID', 'void': default_void(),
+                        'reveal': reveal}
+            continue
+        reveal = float(nb.get(solver_frameless.BLIND_REVEAL_KEY,
+                              default_reveal()))
+        void = max(_start(nb, nb_low), 0.0)
+        if (run is not None and (run.get('IS_BLIND_CORNER')
+                or abs(_start(run, run_low) - _depth(nb) - reveal) > MEET_TOL)):
+            run = None
+        if run is None and not blind:
+            continue
+        # With nothing against it, only one near the corner is at it.
+        if run is None and void > default_reveal():
+            continue
+        return {'neighbor': nb, 'neighbor_low': nb_low,
+                'placed': run, 'placed_low': run_low, 'mode': 'BLIND',
+                'void': void, 'reveal': reveal,
+                # How deep a run the blind was sized for.
+                'depth': float(nb.get('Blind Width', 0.0)) + void - reveal}
+    return None
+
+
 # ---- Building ------------------------------------------------------------
 
 def make_blind(cab, corner_low, width):
@@ -204,6 +314,26 @@ def make_blind(cab, corner_low, width):
         cab['Blind Width'] = width
     else:
         cab.home_builder.add_property('Blind Width', 'DISTANCE', width)
+
+
+def unmake_blind(cab):
+    """Turn a blind corner cabinet back into a plain one."""
+    parts = solver_frameless.carcass_parts(cab)
+    for role in ('BLIND_PANEL', 'BLIND_FILLER'):
+        part = parts.get(role)
+        if part is not None:
+            bpy.data.objects.remove(part, do_unlink=True)
+    for key in ('IS_BLIND_CORNER', 'Blind Side', 'Blind Width',
+                types_frameless.BLIND_VOID_KEY,
+                solver_frameless.BLIND_REVEAL_KEY,
+                solver_frameless.BLIND_FRONT_KEY):
+        if key in cab:
+            del cab[key]
+    for child in cab.children:
+        for key in (solver_frameless.BLIND_SPAN_KEY,
+                    solver_frameless.BLIND_PANEL_THICKNESS_KEY):
+            if child.get('IS_FRAMELESS_BAY_CAGE') and key in child:
+                del child[key]
 
 
 def _single_door(cab, opening, blind_side=None):
@@ -283,29 +413,112 @@ def _add_filler(cab, corner_low, start, width):
     return obj
 
 
+def _fit_filler(cab, corner_low, filler, start, width):
+    """The filler beside the run's corner cabinet, resized where there
+    is one already so it keeps its own options and style."""
+    if filler is None:
+        filler = _add_filler(cab, corner_low, start, width)
+        styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
+        index = int(cab.get('CABINET_STYLE_INDEX', 0))
+        if 0 <= index < len(styles):
+            filler['CABINET_STYLE_INDEX'] = index
+            filler['CABINET_STYLE_NAME'] = styles[index].name
+            styles[index].assign_style_to_cabinet(filler)
+        return
+    _lay_out([filler], corner_low, start, [width])
+    types_products.recalculate_product(filler)
+    hb_utils.run_calc_fix(bpy.context, filler)
+
+
+def edit_corner(corner, mode, void, reveal, equalize=True):
+    """Rebuild a placed_corner another way. Returns an error message, or
+    None when built."""
+    if mode == 'VOID' and corner['placed'] is None:
+        return "There is no run on the other wall to leave the corner to"
+    plan = plan_corner(corner, mode, void, reveal, equalize)
+    if plan['error']:
+        return plan['error']
+    nb, cab = corner['neighbor'], corner['placed']
+    nb_low, cab_low = corner['neighbor_low'], corner['placed_low']
+    view_layer = bpy.context.view_layer
+    picked = [o for o in bpy.context.selected_objects]
+    active = view_layer.objects.active
+    nb_filler = _filler_beside(nb, nb_low)
+    cab_filler = _filler_beside(cab, cab_low) if cab is not None else None
+    _lay_out(plan['nb_run'], nb_low, plan['nb_start'], plan['nb_widths'])
+    if cab is not None:
+        _lay_out(plan['cab_run'], cab_low, plan['cab_start'],
+                 plan['cab_widths'])
+    if mode == 'BLIND':
+        make_blind(nb, nb_low, plan['blind'])
+        nb[types_frameless.BLIND_VOID_KEY] = void
+        nb[solver_frameless.BLIND_REVEAL_KEY] = reveal
+        _single_door(nb, plan['nb_widths'][0] - plan['blind'],
+                     nb['Blind Side'])
+    elif nb.get('IS_BLIND_CORNER'):
+        unmake_blind(nb)
+    for obj in plan['nb_run'] + plan['cab_run']:
+        if not obj.get('IS_BLIND_CORNER'):
+            _single_door(obj, _width(obj))
+        hb_utils.run_calc_fix(bpy.context, obj)
+        hb_utils.run_calc_fix(bpy.context, obj)
+    if mode == 'BLIND' and corner['mode'] != 'BLIND':
+        # The new panel, in the cabinet's own style.
+        styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
+        index = int(nb.get('CABINET_STYLE_INDEX', 0))
+        if 0 <= index < len(styles):
+            styles[index].apply_materials_to_cabinet(nb)
+    if cab is not None:
+        _fit_filler(cab, cab_low, cab_filler, _depth(nb), reveal)
+    if mode == 'VOID':
+        _fit_filler(nb, nb_low, nb_filler, _depth(cab), reveal)
+    elif nb_filler is not None:
+        for child in reversed(list(nb_filler.children_recursive)):
+            bpy.data.objects.remove(child, do_unlink=True)
+        bpy.data.objects.remove(nb_filler, do_unlink=True)
+    view_layer.update()
+    # Adding a filler lets go of what was picked.
+    for obj in picked:
+        try:
+            obj.select_set(True)
+        except (ReferenceError, RuntimeError):
+            pass
+    try:
+        view_layer.objects.active = active
+    except ReferenceError:
+        pass
+    return None
+
+
 def plan_corner(corner, mode, void, reveal, equalize):
     """The sizes this corner would come out at, as a dict with ``error``
     set when it cannot be done."""
     nb, cab = corner['neighbor'], corner['placed']
     nb_low, cab_low = corner['neighbor_low'], corner['placed_low']
     nb_run = even_run(nb, nb_low) if equalize else [nb]
-    cab_run = even_run(cab, cab_low) if equalize else [cab]
-    nb_end, cab_end = _reach(nb_run, nb_low), _reach(cab_run, cab_low)
+    if cab is None:
+        cab_run, depth = [], corner['depth']
+    else:
+        cab_run = even_run(cab, cab_low) if equalize else [cab]
+        depth = _depth(cab)
+    nb_end = _reach(nb_run, nb_low)
+    cab_end = _reach(cab_run, cab_low) if cab_run else 0.0
     error = None
     if mode == 'BLIND':
         # The doors start a reveal past the other run's boxes.
-        blind = _depth(cab) + reveal - void
+        blind = depth + reveal - void
         nb_start = void
         least = solver_frameless.BLIND_MIN_DOOR_OPENING + inch(1.5)
         problem = "Not enough room in the other run for a blind corner"
     else:
         blind = 0.0
-        nb_start = _depth(cab) + reveal
+        nb_start = depth + reveal
         least = MIN_CABINET_WIDTH
         problem = "Not enough room to leave the corner empty"
     nb_each = (nb_end - nb_start - blind) / len(nb_run)
     cab_start = _depth(nb) + reveal
-    cab_each = (cab_end - cab_start) / len(cab_run)
+    cab_each = ((cab_end - cab_start) / len(cab_run) if cab_run
+                else MIN_CABINET_WIDTH)
     if blind < 0.0 or nb_each < least:
         error = problem
     elif cab_each < MIN_CABINET_WIDTH:

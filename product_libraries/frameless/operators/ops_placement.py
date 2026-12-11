@@ -3125,6 +3125,9 @@ class hb_frameless_OT_set_blind_corner(bpy.types.Operator):
 
     placed_name: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
     neighbor_name: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
+    # Change the corner the active cabinet already stands in.
+    edit: bpy.props.BoolProperty(
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
     mode: bpy.props.EnumProperty(
         name="Corner",
         items=[('BLIND', "Blind Cabinet",
@@ -3149,12 +3152,15 @@ class hb_frameless_OT_set_blind_corner(bpy.types.Operator):
         default=True)  # type: ignore
 
     def corner(self):
+        if self.edit:
+            return blind_corner.placed_corner(
+                hb_utils.get_cabinet_bp(bpy.context.active_object))
         placed = bpy.data.objects.get(self.placed_name)
         neighbor = bpy.data.objects.get(self.neighbor_name)
         if placed is None or neighbor is None:
             return None
         found = blind_corner.find_corner([placed])
-        if found is None or found['neighbor'] is not neighbor:
+        if found is None or found['neighbor'] != neighbor:
             return None
         return found
 
@@ -3162,11 +3168,25 @@ class hb_frameless_OT_set_blind_corner(bpy.types.Operator):
         self.mode = 'BLIND'
         self.void = blind_corner.default_void()
         self.reveal = blind_corner.default_reveal()
+        if self.edit:
+            corner = self.corner()
+            if corner is None:
+                self.report({'WARNING'},
+                            "This cabinet is not in a blind or void corner")
+                return {'CANCELLED'}
+            self.mode = corner['mode']
+            self.void = corner['void']
+            self.reveal = corner['reveal']
         return context.window_manager.invoke_props_dialog(self, width=360)
 
     def draw(self, context):
         layout = self.layout
-        layout.prop(self, 'mode', expand=True)
+        if self.edit:
+            row = layout.row(align=True)
+            row.prop_enum(self, 'mode', 'BLIND')
+            row.prop_enum(self, 'mode', 'VOID')
+        else:
+            layout.prop(self, 'mode', expand=True)
         if self.mode == 'NONE':
             return
         if self.mode == 'BLIND':
@@ -3182,7 +3202,9 @@ class hb_frameless_OT_set_blind_corner(bpy.types.Operator):
             self.report({'WARNING'},
                         "The two cabinets no longer meet in a corner")
             return {'CANCELLED'}
-        error = blind_corner.apply_corner(
+        build = (blind_corner.edit_corner if self.edit
+                 else blind_corner.apply_corner)
+        error = build(
             corner, self.mode, self.void, self.reveal, self.equalize)
         if error:
             self.report({'WARNING'}, error)
