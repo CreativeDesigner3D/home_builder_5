@@ -804,8 +804,8 @@ class UpperCabinet(Cabinet):
 # for a cabinet on the adjacent wall to land on it: that cabinet's
 # depth, its fronts, and the corner filler that lets the doors clear.
 
-BLIND_NEIGHBOR_FRONT = inch(0.875)   # door gap plus front thickness
-BLIND_FILLER_WIDTH = inch(1.5)       # types_products.CORNER_FILLER_WIDTH
+# How far a blind corner cabinet's corner end is held off the corner.
+BLIND_VOID_KEY = 'Blind Void'
 
 
 class BlindCornerMixin:
@@ -813,6 +813,7 @@ class BlindCornerMixin:
 
     blind_side = 'Left'     # which end goes into the corner
     blind_width = None      # None: sized for the adjacent wall's cabinet
+    blind_void = 0.0        # held this far off the corner
 
     def blind_panel_width(self):
         """Corner-side end of the cabinet to the edge of the doors."""
@@ -823,11 +824,15 @@ class BlindCornerMixin:
             'TALL': props.tall_cabinet_depth,
             'UPPER': props.upper_cabinet_depth,
         }.get(self.obj.get('CABINET_TYPE'), props.base_cabinet_depth)
-        return neighbor_depth + BLIND_NEIGHBOR_FRONT + BLIND_FILLER_WIDTH
+        # The doors start a reveal past the neighbour's boxes, the width
+        # of the filler the neighbour keeps against this cabinet.
+        return max(neighbor_depth + props.blind_corner_reveal
+                   - self.blind_void, 0.0)
 
     def add_blind_exterior(self, pull_location="Base"):
         self.obj['IS_BLIND_CORNER'] = True
         self.obj['Blind Side'] = self.blind_side
+        self.obj[BLIND_VOID_KEY] = self.blind_void
         self.add_property('Blind Width', 'DISTANCE', self.blind_panel_width())
         self._add_carcass_part('Blind Panel', 'BLIND_PANEL',
                                rotation=(90, -90, 0), mirror='Y')

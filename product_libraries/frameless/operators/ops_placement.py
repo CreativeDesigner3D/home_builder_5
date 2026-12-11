@@ -42,6 +42,7 @@ CORNER_PRODUCTS = ('Voided Corner Base', 'Voided Corner Tall',
                    'Voided Corner Upper')
 from .. import props_hb_frameless
 from .. import quiet_cages
+from .. import blind_corner
 from . import ops_base_assembly
 from ...common import types_appliances, appliance_geo
 from .... import hb_utils, hb_project, hb_snap, hb_placement, hb_details, hb_types, units
@@ -845,11 +846,26 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         going into the corner. Away from both ends, the left."""
         if not self.selected_wall:
             return 'Left'
-        tol = units.inch(1.0)
+        # A cabinet held off the corner is still at it.
+        tol = units.inch(1.0) + blind_corner.default_void()
         total = self.individual_cabinet_width * self.cabinet_quantity
         if self.placement_x + total >= self.wall_length - tol:
             return 'Right'
         return 'Left'
+
+    def blind_void_for_placement(self):
+        """How far off the corner a blind corner cabinet stands here."""
+        if not self.selected_wall or self.free_standing:
+            return 0.0
+        total = self.individual_cabinet_width * self.cabinet_quantity
+        void = blind_corner.default_void()
+        tol = units.inch(0.05)
+        for side, gap in (('left', self.placement_x),
+                          ('right', self.wall_length - self.placement_x - total)):
+            if (abs(gap - void) <= tol
+                    and self.inside_corner(self.selected_wall, side)):
+                return void
+        return 0.0
 
     def own_size(self):
         """``(height, depth)`` the cabinet's class gives itself when it
@@ -1583,26 +1599,37 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         commit. Returns the adjusted (gap_start, gap_end, snap_x)."""
         self.corner_filler_left = False
         self.corner_filler_right = False
+        width = types_products.corner_filler_width()
+        self.reserved_left_width = self.reserved_right_width = width
+        if self.is_blind_corner() and self.selected_wall:
+            return self.hold_blind_off_corner(gap_start, gap_end, snap_x)
         if not self.wants_corner_fillers() or not self.selected_wall:
             return gap_start, gap_end, snap_x
-        width = types_products.corner_filler_width()
         tol = units.inch(0.05)
 
-        def at_corner(distance, side):
-            """`distance` is the gap boundary's from that end of the wall."""
+        def filler_at(distance, side):
+            """The filler a gap boundary `distance` from that end of the
+            wall keeps: the room's width at a wall, the blind corner
+            reveal against a blind corner cabinet, 0.0 elsewhere."""
+            if not self.inside_corner(self.selected_wall, side):
+                return 0.0
             if distance <= tol:
-                return True
+                return width
             reach = self.blind_corner_reach(context, side)
-            return reach > 0.0 and abs(distance - reach) <= tol
+            if reach > 0.0 and abs(distance - reach) <= tol:
+                return blind_corner.default_reveal()
+            return 0.0
 
-        if (at_corner(gap_start, 'left')
-                and self.inside_corner(self.selected_wall, 'left')):
-            gap_start += width
+        keep_left = filler_at(gap_start, 'left')
+        if keep_left > 0.0:
+            gap_start += keep_left
             self.corner_filler_left = True
-        if (at_corner(self.wall_length - gap_end, 'right')
-                and self.inside_corner(self.selected_wall, 'right')):
-            gap_end -= width
+            self.reserved_left_width = keep_left
+        keep_right = filler_at(self.wall_length - gap_end, 'right')
+        if keep_right > 0.0:
+            gap_end -= keep_right
             self.corner_filler_right = True
+            self.reserved_right_width = keep_right
         if gap_end - gap_start < units.inch(1.0):
             # Too tight to keep either: give the corners back.
             self.corner_filler_left = self.corner_filler_right = False
@@ -1610,6 +1637,22 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         total = self.individual_cabinet_width * self.cabinet_quantity
         snap_x = max(gap_start, min(snap_x, gap_end - total))
         return gap_start, gap_end, snap_x
+
+    def hold_blind_off_corner(self, gap_start, gap_end, snap_x):
+        """A blind corner cabinet at an inside corner is held off it by
+        the room's blind corner void."""
+        void = blind_corner.default_void()
+        tol = units.inch(0.05)
+        start, end = gap_start, gap_end
+        if gap_start <= tol and self.inside_corner(self.selected_wall, 'left'):
+            start += void
+        if (gap_end >= self.wall_length - tol
+                and self.inside_corner(self.selected_wall, 'right')):
+            end -= void
+        total = self.individual_cabinet_width * self.cabinet_quantity
+        if end - start < total:
+            return gap_start, gap_end, snap_x
+        return start, end, max(start, min(snap_x, end - total))
 
     def is_scribe_filler(self):
         """The library's wall scribe filler (or its old name)."""
@@ -1794,9 +1837,9 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         left = self.gap_left_boundary
         right = self.gap_right_boundary
         if getattr(self, 'corner_filler_left', False):
-            left -= width
+            left -= getattr(self, 'reserved_left_width', width)
         if getattr(self, 'corner_filler_right', False):
-            right += width
+            right += getattr(self, 'reserved_right_width', width)
         return left, right
 
     def corner_filler_widths(self):
@@ -1806,13 +1849,15 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         takes up the rest to the wall. Otherwise the room's width."""
         width = types_products.corner_filler_width()
 
-        def typed(reserved, offset):
+        def typed(reserved, offset, kept):
             if (getattr(self, reserved, False) and offset is not None
                     and 0.0 < offset <= SCRIBE_FILL_MAX):
                 return offset
-            return width
-        return (typed('corner_filler_left', self.left_offset),
-                typed('corner_filler_right', self.right_offset))
+            return getattr(self, kept, width)
+        return (typed('corner_filler_left', self.left_offset,
+                      'reserved_left_width'),
+                typed('corner_filler_right', self.right_offset,
+                      'reserved_right_width'))
 
     def corner_fillers_reached(self):
         """(left, right): the reserved corners the cabinet run actually
@@ -2567,10 +2612,13 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
         return appliance_class_for(self.appliance_type)
 
     def get_cabinet_class(self):
-        return build_cabinet_for(
+        cabinet = build_cabinet_for(
             self.cabinet_name, self.cabinet_type, self.is_appliance,
             self.appliance_type,
             self.blind_side_for_placement() if self.is_blind_corner() else 'Left')
+        if self.is_blind_corner():
+            cabinet.blind_void = self.blind_void_for_placement()
+        return cabinet
 
     def create_final_cabinets(self, context):
         """Create the actual cabinet objects when user confirms placement."""
@@ -2985,6 +3033,8 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
             
             hb_placement.clear_header_text(context)
             context.window.cursor_set('DEFAULT')
+            if self.wants_corner_fillers() and not self.free_standing:
+                ask_blind_corner(context, [c.obj for c in cabinets])
             return {'FINISHED'}
 
         # Right click or Escape - cancel
@@ -3049,6 +3099,95 @@ def apply_frameless_selection_mode(context, root_obj=None):
         for obj in objs:
             _selection_mode_toggle_one(obj, mode)
     quiet_cages.after_mode_applied()
+
+
+def ask_blind_corner(context, placed):
+    """Pop the blind corner dialog when a run just placed butts the run
+    on the next wall in an inside corner."""
+    try:
+        context.view_layer.update()
+        corner = blind_corner.find_corner(placed)
+        if corner is not None:
+            bpy.ops.hb_frameless.set_blind_corner(
+                'INVOKE_DEFAULT',
+                placed_name=corner['placed'].name,
+                neighbor_name=corner['neighbor'].name)
+    except Exception as ex:
+        # The cabinets are placed either way.
+        print(f"Blind corner: {ex}")
+
+
+class hb_frameless_OT_set_blind_corner(bpy.types.Operator):
+    """Choose how two runs meet in an inside corner"""
+    bl_idname = "hb_frameless.set_blind_corner"
+    bl_label = "Blind Corner"
+    bl_options = {'UNDO'}
+
+    placed_name: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
+    neighbor_name: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
+    mode: bpy.props.EnumProperty(
+        name="Corner",
+        items=[('BLIND', "Blind Cabinet",
+                "Make the other run's corner cabinet a blind corner"),
+               ('VOID', "Void Corner",
+                "Leave the corner empty, with a filler on each run"),
+               ('NONE', "Leave As Placed", "Change nothing")],
+        default='BLIND')  # type: ignore
+    void: bpy.props.FloatProperty(
+        name="Void",
+        description="How far the blind cabinet is held off the corner",
+        unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    reveal: bpy.props.FloatProperty(
+        name="Reveal",
+        description="From the front of one run's boxes to the doors of the "
+                    "other, and the width of the filler",
+        unit='LENGTH', precision=4, min=0.0)  # type: ignore
+    equalize: bpy.props.BoolProperty(
+        name="Keep Doors Equal",
+        description="Even up the cabinets that were the same width, so "
+                    "their doors match again",
+        default=True)  # type: ignore
+
+    def corner(self):
+        placed = bpy.data.objects.get(self.placed_name)
+        neighbor = bpy.data.objects.get(self.neighbor_name)
+        if placed is None or neighbor is None:
+            return None
+        found = blind_corner.find_corner([placed])
+        if found is None or found['neighbor'] is not neighbor:
+            return None
+        return found
+
+    def invoke(self, context, event):
+        self.mode = 'BLIND'
+        self.void = blind_corner.default_void()
+        self.reveal = blind_corner.default_reveal()
+        return context.window_manager.invoke_props_dialog(self, width=360)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, 'mode', expand=True)
+        if self.mode == 'NONE':
+            return
+        if self.mode == 'BLIND':
+            layout.prop(self, 'void')
+        layout.prop(self, 'reveal')
+        layout.prop(self, 'equalize')
+
+    def execute(self, context):
+        if self.mode == 'NONE':
+            return {'FINISHED'}
+        corner = self.corner()
+        if corner is None:
+            self.report({'WARNING'},
+                        "The two cabinets no longer meet in a corner")
+            return {'CANCELLED'}
+        error = blind_corner.apply_corner(
+            corner, self.mode, self.void, self.reveal, self.equalize)
+        if error:
+            self.report({'WARNING'}, error)
+            return {'CANCELLED'}
+        return {'FINISHED'}
 
 
 class hb_frameless_OT_place_cabinet(bpy.types.Operator, PlaceCabinetBase):
@@ -3254,6 +3393,7 @@ class hb_frameless_OT_draw_cabinet(bpy.types.Operator):
 
 
 classes = (
+    hb_frameless_OT_set_blind_corner,
     hb_frameless_OT_place_cabinet,
     hb_frameless_OT_duplicate_cabinet,
     hb_frameless_OT_toggle_mode,

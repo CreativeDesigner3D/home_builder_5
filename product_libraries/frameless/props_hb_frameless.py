@@ -2677,6 +2677,19 @@ class Frameless_Scene_Props(PropertyGroup):
         description="Face width of the filler that closes an inside corner",
         default=units.inch(1.5), min=0.0, unit='LENGTH',
         precision=4)  # type: ignore
+    # How two runs meet in an inside corner (blind_corner).
+    blind_corner_void: FloatProperty(
+        name="Blind Corner Void",
+        description="How far a blind corner cabinet is held off the corner",
+        default=units.inch(1.0), min=0.0, unit='LENGTH',
+        precision=4)  # type: ignore
+    blind_corner_reveal: FloatProperty(
+        name="Blind Corner Reveal",
+        description=("From the front of one run's boxes to the doors of the "
+                     "other, on both sides of a blind corner. It is also the "
+                     "width of the filler beside the blind cabinet"),
+        default=units.inch(3.0), min=0.0, unit='LENGTH',
+        precision=4)  # type: ignore
     corner_filler_return: FloatProperty(
         name="Wall Scribe Filler Return",
         description="Depth of the return leg behind a wall scribe filler's face",
@@ -2847,19 +2860,19 @@ class Frameless_Scene_Props(PropertyGroup):
 
     base_width_blind: FloatProperty(name="Base Width Blind",
                                                description="Default width for base blind corner cabinets",
-                                               default=units.inch(48.0),
+                                               default=units.inch(39.0),
                                                unit='LENGTH',
                                                precision=4)# type: ignore
     
     tall_width_blind: FloatProperty(name="Tall Width Blind",
                                                description="Default width for tall blind corner cabinets",
-                                               default=units.inch(48.0),
+                                               default=units.inch(39.0),
                                                unit='LENGTH',
                                                precision=4)# type: ignore
 
     upper_width_blind: FloatProperty(name="Upper Width Blind",
                                                 description="Default width for upper blind corner cabinets",
-                                                default=units.inch(36.0),
+                                                default=units.inch(27.0),
                                                 unit='LENGTH',
                                                 precision=4)# type: ignore
     
@@ -3484,6 +3497,15 @@ class Frameless_Scene_Props(PropertyGroup):
         row.prop(self,'corner_filler_return',text="Return")
         row.prop(self,'scribe_filler_flush_with_doors',text="Flush With Doors")
         row.prop(self,'scribe_filler_toe_kick_piece',text="Toe Kick Piece")
+        row = layout.row()
+        row.label(text="Blind Corner:")
+        row.prop(self,'blind_corner_void',text="Void")
+        row.prop(self,'blind_corner_reveal',text="Reveal")
+        row = layout.row()
+        row.label(text="Blind Cabinet Width:")
+        row.prop(self,'base_width_blind',text="Base")
+        row.prop(self,'tall_width_blind',text="Tall")
+        row.prop(self,'upper_width_blind',text="Upper")
 
     def draw_user_library_ui(self,layout,context):
         from .operators import ops_library
