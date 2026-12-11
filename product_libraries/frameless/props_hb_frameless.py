@@ -1027,6 +1027,9 @@ def thickness_material(style, slot):
     exterior = style.sheet_material
     if exterior in ('', m.MATCH):
         exterior = m.DEFAULT_MATERIAL
+    custom = style.custom_material_display_name()
+    if exterior == CUSTOM_MATERIAL:
+        exterior = custom
     if slot == 'exterior':
         return exterior
     if slot == 'interior':
@@ -1035,8 +1038,10 @@ def thickness_material(style, slot):
             return exterior
         if pick in ('', INTERIOR_STANDARD):
             return INTERIOR_MATERIAL
-        return pick
+        return custom if pick == CUSTOM_MATERIAL else pick
     pick = style.front_material
+    if pick == CUSTOM_MATERIAL:
+        return custom
     return exterior if pick in ('', m.MATCH) else pick
 
 
@@ -1506,8 +1511,36 @@ def get_structural_ply_material():
     return mat
 
 
+# ---- Custom material ------------------------------------------------
+# A one-off sheet good the library does not hold: the style names it,
+# with its SKU, sheet size and banding, and every slot set to Custom is
+# cut from it. Saved as 1000, clear of the old by-place numbers and the
+# stable ids (materials_closets leaves 1000 alone when it migrates).
+CUSTOM_MATERIAL = 'CUSTOM'
+CUSTOM_MATERIAL_NUMBER = 1000
+CUSTOM_MATERIAL_TAG = 'hb_custom_material'
+CUSTOM_MATERIAL_COLOR = (0.62, 0.55, 0.47, 1.0)
+_CUSTOM_ITEM = (CUSTOM_MATERIAL, "Custom Material",
+                "A one-off material that is not in the library: enter its "
+                "name, SKU and sheet size on the style", 'NONE',
+                CUSTOM_MATERIAL_NUMBER)
+CUSTOM_SHEET_SLOTS = ('sheet_material', 'front_material',
+                      'interior_sheet_material')
+CUSTOM_BAND_SLOTS = ('edge_material', 'front_edge_material')
+
+_sheet_enum_cache = None
+_sheet_enum_base = None
+
+
 def get_sheet_material_enum_items(self, context):
-    return _sheet_materials().material_enum_items(self, context)
+    """The library's sheet materials, then Custom Material. Cached on
+    the library list it was built from."""
+    global _sheet_enum_cache, _sheet_enum_base
+    base = _sheet_materials().material_enum_items(self, context)
+    if _sheet_enum_cache is None or base is not _sheet_enum_base:
+        _sheet_enum_cache = list(base) + [_CUSTOM_ITEM]
+        _sheet_enum_base = base
+    return _sheet_enum_cache
 
 
 _match_enum_cache = None
@@ -1525,6 +1558,7 @@ def get_match_material_enum_items(self, context):
         items = [(m.MATCH, "Match Cabinet",
                   "Follow the cabinet material selection")]
         items += [(n, n, "") for n in names]
+        items.append(_CUSTOM_ITEM)
         _match_enum_cache = items
         _match_enum_names = names
     return _match_enum_cache
@@ -1549,6 +1583,7 @@ def get_interior_material_enum_items(self, context):
                  (m.MATCH, "Match Cabinet",
                   "The interior in the cabinet material")]
         items += [(n, n, "") for n in names if n != INTERIOR_MATERIAL]
+        items.append(_CUSTOM_ITEM)
         _interior_enum_cache = items
         _interior_enum_names = names
     return _interior_enum_cache
@@ -1588,6 +1623,71 @@ def update_style_materials(self, context):
     apply_material_default_thicknesses(self)
     link_style_thicknesses(self)
     push_style_thickness(self)
+
+
+def _sync_custom_material(mat, name, image_path, props):
+    """Name a custom material, stamp what it is, and show its picture
+    (a plain colour without one). The picture runs through a Mapping
+    node so the grain-turned edge and face variants follow it."""
+    if mat.name != name:
+        mat.name = name
+    mat[CUSTOM_MATERIAL_TAG] = True
+    for key, value in props.items():
+        mat[key] = value
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    bsdf = next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf is None:
+        bsdf = nodes.new('ShaderNodeBsdfPrincipled')
+    tex = next((n for n in nodes if n.type == 'TEX_IMAGE'), None)
+    path = bpy.path.abspath(image_path or "")
+    image = None
+    if path and os.path.isfile(path):
+        try:
+            image = bpy.data.images.load(path, check_existing=True)
+        except RuntimeError:
+            image = None
+    if image is None:
+        if tex is not None:
+            nodes.remove(tex)
+        for n in [n for n in nodes if n.type in ('MAPPING', 'TEX_COORD')]:
+            nodes.remove(n)
+        bsdf.inputs['Base Color'].default_value = CUSTOM_MATERIAL_COLOR
+        mat.diffuse_color = CUSTOM_MATERIAL_COLOR
+        return
+    if tex is None:
+        tex = nodes.new('ShaderNodeTexImage')
+    tex.image = image
+    mapping = next((n for n in nodes if n.type == 'MAPPING'), None)
+    if mapping is None:
+        mapping = nodes.new('ShaderNodeMapping')
+    coords = next((n for n in nodes if n.type == 'TEX_COORD'), None)
+    if coords is None:
+        coords = nodes.new('ShaderNodeTexCoord')
+    links.new(coords.outputs['UV'], mapping.inputs['Vector'])
+    links.new(mapping.outputs['Vector'], tex.inputs['Vector'])
+    links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    # The grain-turned copies were made from an earlier picture: give
+    # them this one, or drop a copy made before there was a picture so
+    # it is made again from this material.
+    for suffix in (" ROTATED", " GRAIN V"):
+        variant = bpy.data.materials.get(name + suffix)
+        if variant is None or not variant.use_nodes:
+            continue
+        vtex = next((n for n in variant.node_tree.nodes
+                     if n.type == 'TEX_IMAGE'), None)
+        if vtex is None:
+            bpy.data.materials.remove(variant)
+        elif vtex.image is not image:
+            vtex.image = image
+
+
+def update_custom_material(self, context):
+    """A change to the custom material's name or picture repaints the
+    cabinets using it; a style not using it has nothing to repaint."""
+    if self.uses_custom_material():
+        update_style_materials(self, context)
 
 
 def _repaint_appliance_panels(style):
@@ -1796,6 +1896,79 @@ class Frameless_Cabinet_Style(PropertyGroup):
         update=update_style_materials,
     )  # type: ignore
 
+    # The one-off material a slot set to Custom Material is cut from.
+    custom_material_name: StringProperty(
+        name="Material Name",
+        description="Name of the custom material, as it reads on the "
+                    "drawings, reports and labels",
+        default="",
+        update=update_custom_material,
+    )  # type: ignore
+    custom_material_sku: StringProperty(
+        name="Material SKU",
+        description="SKU of the custom sheet material",
+        default="",
+        update=update_custom_material,
+    )  # type: ignore
+    custom_sheet_width: FloatProperty(
+        name="Sheet Width",
+        description="Width of a full sheet of the custom material",
+        subtype='DISTANCE',
+        default=units.inch(49.0),
+        min=0.0,
+        update=update_custom_material,
+    )  # type: ignore
+    custom_sheet_length: FloatProperty(
+        name="Sheet Length",
+        description="Length of a full sheet of the custom material",
+        subtype='DISTANCE',
+        default=units.inch(97.0),
+        min=0.0,
+        update=update_custom_material,
+    )  # type: ignore
+    custom_material_image: StringProperty(
+        name="Material Image",
+        description="A picture of the material, shown on the cabinets "
+                    "that use it",
+        subtype='FILE_PATH',
+        default="",
+        update=update_custom_material,
+    )  # type: ignore
+    custom_band_name: StringProperty(
+        name="Edgebanding Name",
+        description="Name of the custom edgebanding (blank = the "
+                    "material name with Edgebanding after it)",
+        default="",
+        update=update_custom_material,
+    )  # type: ignore
+    custom_band_sku: StringProperty(
+        name="Edgebanding SKU",
+        description="SKU of the custom edgebanding",
+        default="",
+        update=update_custom_material,
+    )  # type: ignore
+    custom_band_unit: EnumProperty(
+        name="Edgebanding Unit",
+        description="How the custom edgebanding is bought",
+        items=[
+            ('ROLL', "Roll", "Bought by the roll"),
+            ('FOOT', "Lineal Foot", "Bought by the lineal foot"),
+        ],
+        default='ROLL',
+        update=update_custom_material,
+    )  # type: ignore
+    custom_band_roll_length: FloatProperty(
+        name="Roll Length (ft)",
+        description="Lineal feet of edgebanding on one roll",
+        default=500.0,
+        min=0.0,
+        update=update_custom_material,
+    )  # type: ignore
+    custom_material: PointerProperty(
+        name="Custom Material", type=bpy.types.Material)  # type: ignore
+    custom_band_material: PointerProperty(
+        name="Custom Edgebanding", type=bpy.types.Material)  # type: ignore
+
     # Thickness of the material behind each slot (0 = never set: the
     # room's Material Thickness). Edited through the properties below,
     # which keep every slot cut from one material at one thickness.
@@ -1901,7 +2074,57 @@ class Frameless_Cabinet_Style(PropertyGroup):
         m = _sheet_materials()
         if name in ('', m.MATCH):
             return fallback
+        if name == CUSTOM_MATERIAL:
+            return self.get_custom_material()
         return m.load_material(name) or fallback
+
+    # ---- Custom material --------------------------------------------
+
+    def uses_custom_material(self):
+        return any(getattr(self, p) == CUSTOM_MATERIAL
+                   for p in CUSTOM_SHEET_SLOTS + CUSTOM_BAND_SLOTS)
+
+    def uses_custom_band(self):
+        return any(getattr(self, p) == CUSTOM_MATERIAL
+                   for p in CUSTOM_BAND_SLOTS)
+
+    def custom_material_display_name(self):
+        return (self.custom_material_name or "").strip() or "Custom Material"
+
+    def custom_band_display_name(self):
+        name = (self.custom_band_name or "").strip()
+        return name or self.custom_material_display_name() + " Edgebanding"
+
+    def get_custom_material(self):
+        """The custom material, made on first use and kept in step with
+        the style's name, SKU, sheet size and picture."""
+        mat = self.custom_material
+        if mat is None:
+            mat = bpy.data.materials.new(self.custom_material_display_name())
+            self.custom_material = mat
+        _sync_custom_material(
+            mat, self.custom_material_display_name(),
+            self.custom_material_image,
+            {'hb_material_sku': self.custom_material_sku,
+             'hb_sheet_width': self.custom_sheet_width,
+             'hb_sheet_length': self.custom_sheet_length})
+        return mat
+
+    def get_custom_band_material(self):
+        """The custom edgebanding: the custom material's look under the
+        banding's own name, SKU and unit."""
+        mat = self.custom_band_material
+        if mat is None:
+            mat = bpy.data.materials.new(self.custom_band_display_name())
+            self.custom_band_material = mat
+        _sync_custom_material(
+            mat, self.custom_band_display_name(),
+            self.custom_material_image,
+            {'hb_band_sku': self.custom_band_sku,
+             'hb_band_unit': self.custom_band_unit,
+             'hb_band_roll_length_ft': self.custom_band_roll_length,
+             'hb_custom_band': True})
+        return mat
 
     def get_finish_material(self):
         """(material, edge variant) for the cabinet's finished faces --
@@ -1922,7 +2145,9 @@ class Frameless_Cabinet_Style(PropertyGroup):
             mat, _ = self.get_finish_material()
         else:
             mat = None
-            if pick not in ('', INTERIOR_STANDARD):
+            if pick == CUSTOM_MATERIAL:
+                mat = self.get_custom_material()
+            elif pick not in ('', INTERIOR_STANDARD):
                 mat = m.load_material(pick)
             mat = mat or m.load_material(INTERIOR_MATERIAL)
         return mat, m.rotated_variant(mat)
@@ -1938,9 +2163,13 @@ class Frameless_Cabinet_Style(PropertyGroup):
         m = _sheet_materials()
         finish, _ = self.get_finish_material()
         front, _ = self.get_front_material()
-        return (m.rotated_variant(self._sheet(self.edge_material, finish)),
-                m.rotated_variant(self._sheet(self.front_edge_material,
-                                              front)))
+
+        def band(pick, fallback):
+            if pick == CUSTOM_MATERIAL:
+                return self.get_custom_band_material()
+            return self._sheet(pick, fallback)
+        return (m.rotated_variant(band(self.edge_material, finish)),
+                m.rotated_variant(band(self.front_edge_material, front)))
 
     def interior_matches_exterior(self):
         """The interior is cut from the exterior material (one thickness)."""
@@ -2143,6 +2372,24 @@ class Frameless_Cabinet_Style(PropertyGroup):
         col.label(text="Edgebanding:")
         col.prop(self, "edge_material", text="Cabinet Edge")
         col.prop(self, "front_edge_material", text="Front Edge")
+
+        if self.uses_custom_material():
+            col = box.column(align=True)
+            col.label(text="Custom Material:")
+            col.prop(self, "custom_material_name", text="Name")
+            col.prop(self, "custom_material_sku", text="SKU")
+            col.prop(self, "custom_sheet_width", text="Sheet Width")
+            col.prop(self, "custom_sheet_length", text="Sheet Length")
+            col.prop(self, "custom_material_image", text="Picture")
+        if self.uses_custom_band():
+            col = box.column(align=True)
+            col.label(text="Custom Edgebanding:")
+            col.prop(self, "custom_band_name", text="Name")
+            col.prop(self, "custom_band_sku", text="SKU")
+            col.prop(self, "custom_band_unit", text="Unit")
+            if self.custom_band_unit == 'ROLL':
+                col.prop(self, "custom_band_roll_length",
+                         text="Roll Length (ft)")
 
         box.prop(self, "door_overlay_type", text="Door Overlay")
 
