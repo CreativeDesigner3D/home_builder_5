@@ -33,6 +33,7 @@ from . import decorative_corner
 from . import gothic_stile
 from . import cabinet_column
 from ..common import bun_foot
+from ..common import door_hinges
 
 
 # Finish-end / back conditions. Module-level so both Cabinet_Props and
@@ -14850,6 +14851,7 @@ class Face_Frame_Scene_Props(PropertyGroup):
     # Door pulls measure horizontally from the unhinged edge of the door
     # (the side opposite the hinge). Drawer pulls use this offset as a
     # margin from one end when not centered.
+    show_hinges: door_hinges.switch_property()  # type: ignore
     pull_horizontal_offset: FloatProperty(
         name="Pull Horizontal Offset",
         description="Distance from the door's unhinged edge to the pull's nearest edge",
@@ -15545,6 +15547,7 @@ class Face_Frame_Scene_Props(PropertyGroup):
         col.prop(self, 'pull_vertical_location_tall', text="Tall Vertical")
         col.prop(self, 'pull_vertical_location_upper', text="Upper Vertical")
         col.prop(self, 'center_pulls_on_drawer_front', text="Center Drawer Pulls")
+        col.prop(self, 'show_hinges')
         row = col.row(align=True)
         row.prop(self, 'two_pulls_on_wide_drawers', text="Two Pulls From")
         sub = row.row(align=True)

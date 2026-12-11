@@ -35,6 +35,7 @@ from ..common import corbels
 from ..common import turned_leg
 from ..common import bun_foot
 from ..common import arch_cutout
+from ..common import door_hinges
 from ..frameless.types_frameless import CabinetPart
 from ..frameless.types_products import HalfWall as _FramelessHalfWall
 from ..frameless.types_products import SupportFrame as _FramelessSupportFrame
@@ -52,6 +53,7 @@ from . import accessory_models
 from . import corner_accessory_models
 from . import misc_accessory_models
 from . import pulls
+from . import style_options
 
 
 # ---------------------------------------------------------------------------
@@ -15359,7 +15361,7 @@ class FaceFrameCabinet(GeoNodeCage):
                     if sub.name in bpy.data.objects:
                         bpy.data.objects.remove(sub, do_unlink=True)
                 bpy.data.objects.remove(child, do_unlink=True)
-            elif role in FRONT_PART_ROLES:
+            elif role in FRONT_PART_ROLES or role == door_hinges.ROLE:
                 bpy.data.objects.remove(child, do_unlink=True)
 
         if front_type == 'NONE':
@@ -15474,6 +15476,7 @@ class FaceFrameCabinet(GeoNodeCage):
                     pulls_on=not no_pulls and not leaf.get('no_pull'))
             elif door_look:
                 self._build_door_look_fronts(front, leaf, op_props, pull)
+        self._hang_doors(opening_obj, op_props, rect, built_leaves)
         # Racks and trays mounted on the back of the fronts swing with
         # them.
         misc_accessory_models.attach_front_models(
@@ -16082,6 +16085,51 @@ class FaceFrameCabinet(GeoNodeCage):
                                    math.radians(90.0))
         instance['hb_part_role'] = 'PULL'
         instance['IS_CABINET_PULL'] = True
+
+    def _hang_doors(self, opening_obj, op_props, rect, built_leaves):
+        """Concealed hinges on the opening's swinging doors, while the
+        project shows them. Pocket and bi-fold doors hang on other
+        hardware."""
+        if (not door_hinges.shown() or op_props.front_type != 'DOOR'
+                or getattr(op_props, 'door_mechanism', 'NONE') != 'NONE'):
+            return
+        code = self._style_hinge()
+        if not door_hinges.is_concealed(style_options.HINGES.get(code, code)):
+            return
+        cab_props = self.obj.face_frame_cabinet
+        arms, hung = [], None
+        for pivot, leaf in built_leaves:
+            if leaf['role'] != PART_ROLE_DOOR:
+                continue
+            door = next((c for c in pivot.children
+                         if c.get('hb_part_role') == PART_ROLE_DOOR), None)
+            if door is None:
+                continue
+            side = op_props.hinge_side
+            if side == 'DOUBLE':
+                side = 'RIGHT' if door.location.x < 0.0 else 'LEFT'
+            closed = (Matrix.Translation(Vector(leaf['pivot_position']))
+                      @ Matrix.Translation(door.location)
+                      @ door.rotation_euler.to_matrix().to_4x4())
+            length, width, _t = leaf['part_dims']
+            arms += door_hinges.fit(
+                door, {'LEFT': 'ORIGIN', 'RIGHT': 'FAR'}.get(side, side),
+                True, length, width,
+                solver.front_overlay(rect, cab_props, op_props, side.lower()),
+                closed)
+            hung = door
+        door_hinges.place_arms(opening_obj, arms, hung,
+                               door_hinges.FRAME_ARM_MESH)
+
+    def _style_hinge(self):
+        """The hinge picked on the cabinet's style, '' with no style."""
+        from ... import hb_project
+        scene = hb_project.get_main_scene()
+        styles = getattr(getattr(scene, 'hb_face_frame', None),
+                         'cabinet_styles', None)
+        name = self.obj.get('STYLE_NAME')
+        style = next((s for s in styles or () if s.name == name), None)
+        return style.finish_hinge if style is not None else ''
 
     def _create_front_pivot(self, opening_obj):
         """Create an Empty parented to the opening cage, used as the

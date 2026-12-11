@@ -373,6 +373,8 @@ OPTION_PAGES = {
             ('bool', 'center_pulls_on_drawer_front', "Center Drawer Pulls"),
             ('distance', 'pull_vertical_location_drawers', "Drawer Vertical",
              {'when': lambda p: not p.center_pulls_on_drawer_front}),
+            ('gap', None, None),
+            ('bool', 'show_hinges', "Show Hinges"),
         ),
         'actions': (
             (("Update Pulls", 'hb_frameless.update_all_pulls'),),

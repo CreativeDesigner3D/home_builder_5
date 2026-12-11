@@ -3613,6 +3613,28 @@ def _open_front(front_obj, role, amount, thickness, length, travel,
     front_obj.location = pivot + rot @ offset + slide
 
 
+def _hang_doors(insert_obj, overlays, closed_doors, swing):
+    """Concealed hinges on the doors of one insert, while the project
+    shows them. Pocket doors, and doors on an angled front, are left
+    without."""
+    from ..common import door_hinges
+    if not door_hinges.shown():
+        return
+    pockets = pocket_sides(insert_obj)
+    angled = angled_front_placement(insert_obj) is not None
+    arms, hung = [], None
+    for door, role, closed, length, width in closed_doors:
+        left = role == 'LEFT_DOOR'
+        shown = swing in (SWING_DOUBLE, SWING_LEFT if left else SWING_RIGHT)
+        if not shown or angled or pockets[0 if left else 1]:
+            door_hinges.clear(door)
+            continue
+        arms += door_hinges.fit(door, 'ORIGIN', left, length, width,
+                                overlays[2 if left else 3], closed)
+        hung = door
+    door_hinges.place_arms(insert_obj, arms, hung)
+
+
 def solve_insert_parts(insert_obj):
     """Place the fronts, pulls and drawer boxes of one insert."""
     has_fronts = 'Inset Front' in insert_obj
@@ -3627,6 +3649,7 @@ def solve_insert_parts(insert_obj):
     else:
         y = -float(prompt(insert_obj, 'Door to Cabinet Gap', inch(0.125)))
     angled = angled_front_placement(insert_obj) if has_fronts else None
+    closed_doors = []
 
     for child in list(insert_obj.children):
         if child.get('IS_APPLIANCE_TEXT'):
@@ -3679,6 +3702,9 @@ def solve_insert_parts(insert_obj):
                 look = drawer_look.wanted(insert_obj, length)
             if look:
                 child.hide_viewport = child.hide_render = True
+        if role in ('LEFT_DOOR', 'RIGHT_DOOR'):
+            closed_doors.append((child, role, child.matrix_basis.copy(),
+                                 length, width))
         for key, value in (('Top Overlay', top), ('Bottom Overlay', bottom),
                            ('Left Overlay', left), ('Right Overlay', right)):
             if key in child:
@@ -3754,6 +3780,8 @@ def solve_insert_parts(insert_obj):
         if role in ('LEFT_DOOR', 'RIGHT_DOOR'):
             drawer_look.solve(insert_obj, child, look, length, width,
                               thickness)
+    if has_fronts:
+        _hang_doors(insert_obj, overlays, closed_doors, swing)
     if 'Door Swing' in insert_obj:
         _solve_pocket_panels(insert_obj, dim_x, dim_y, dim_z)
         from . import opening_apron

@@ -1267,6 +1267,7 @@ OPTION_PAGES = {
             ('distance', 'pull_vertical_location_tall', "Tall Vertical"),
             ('distance', 'pull_vertical_location_upper', "Upper Vertical"),
             ('bool', 'center_pulls_on_drawer_front', "Center Drawer Pulls"),
+            ('bool', 'show_hinges', "Show Hinges"),
             ('gap', None, None),
             ('actions', (("Install Pull Library",
                           'hb_face_frame.install_pull_library'),

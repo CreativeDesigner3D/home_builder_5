@@ -24,6 +24,7 @@ from . import molding_frameless
 from . import finish_colors
 from . import edge_pulls
 from . import grain_match
+from ..common import door_hinges
 import bpy.utils.previews
 
 
@@ -3114,6 +3115,7 @@ class Frameless_Scene_Props(PropertyGroup):
                                                  unit='LENGTH',
                                                  update=update_pull_locations)# type: ignore
     
+    show_hinges: door_hinges.switch_property()# type: ignore
     door_handle_type: EnumProperty(
         name="Door Handle",
         description="How doors are opened, unless a door has its own",
@@ -3718,6 +3720,7 @@ class Frameless_Scene_Props(PropertyGroup):
         sub.enabled = not props.center_pulls_on_drawer_front
         sub.prop(props, 'pull_vertical_location_drawers',
                  text="Drawer Vertical")
+        col.prop(props, 'show_hinges')
 
         row = layout.row()
         row.scale_y = 1.3
