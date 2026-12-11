@@ -982,7 +982,8 @@ def _toggle_text_style(op, context, attr, is_set):
 
 
 # White background behind a printed text or dimension figure: AUTO lets
-# the drawing decide, ON / OFF override it for that one object. Read by
+# the drawing decide, ON / OFF override it for that one object, OUTLINE
+# prints white round the letters instead of a box. Read by
 # whatever builds the print-time text masks.
 TEXT_BACKGROUND_KEY = "TEXT_BACKGROUND"
 # How far that white background reaches past the letters: TIGHT, WIDE,
@@ -1007,9 +1008,9 @@ def get_text_background_objects(context):
 
 
 def text_background(obj):
-    """'AUTO', 'ON' or 'OFF' for one text or dimension."""
+    """'AUTO', 'ON', 'OUTLINE' or 'OFF' for one text or dimension."""
     value = str(obj.get(TEXT_BACKGROUND_KEY, 'AUTO')) if obj else 'AUTO'
-    return value if value in ('ON', 'OFF') else 'AUTO'
+    return value if value in ('ON', 'OFF', 'OUTLINE') else 'AUTO'
 
 
 # fn(scenes) called after White Background changes, so whatever builds
@@ -1039,6 +1040,8 @@ class HOME_BUILDER_OT_set_text_background(bpy.types.Operator):
         items=[('AUTO', "Automatic",
                 "Let the drawing decide, as it does for new text"),
                ('ON', "On", "Always print a white background behind it"),
+               ('OUTLINE', "Outline",
+                "Print a white outline round each letter instead of a box"),
                ('OFF', "Off", "Never print a white background behind it")],
         default='AUTO')
 
