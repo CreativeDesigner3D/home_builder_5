@@ -7571,6 +7571,21 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
                 else props.closet_countertop_material), icon='MATERIAL')
 
 
+class hb_closets_OT_delete_slab_countertop(bpy.types.Operator):
+    """Delete this countertop and its splashes"""
+    bl_idname = "hb_closets.delete_slab_countertop"
+    bl_label = "Delete Product"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return _slab_of(context.active_object) is not None
+
+    def execute(self, context):
+        types_closets._remove_part_tree(_slab_of(context.active_object))
+        return {'FINISHED'}
+
+
 class hb_closets_OT_bay_countertop_prompts(bpy.types.Operator):
     """Overhangs, finished ends and backsplash of a countertop placed
     over some of a run's bays. Changes show as they are made"""
@@ -12610,6 +12625,7 @@ classes = (
     hb_closets_OT_l_divider_prompts,
     hb_closets_OT_remove_l_divider,
     hb_closets_OT_slab_countertop_prompts,
+    hb_closets_OT_delete_slab_countertop,
     hb_closets_OT_bay_countertop_prompts,
     hb_closets_OT_delete_bay_countertop,
     hb_closets_OT_delete_bay_cleat,

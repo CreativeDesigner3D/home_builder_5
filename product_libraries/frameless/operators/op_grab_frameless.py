@@ -52,6 +52,10 @@ TAG_BASE_ASSEMBLY = 'IS_BASE_ASSEMBLY'
 # ceiling, so it has no top or bottom handle either.
 TAG_CEILING_CLOSURE = 'IS_L_CROWN'
 
+# A slab countertop too: ends, joints with the tops butted to it and a
+# move handle. It takes its thickness from the options, so no top or
+# bottom handle.
+
 HIT_TOLERANCE_PX = 12.0
 MIN_WIDTH = inch(3.0)
 FILLER_MIN_WIDTH = inch(0.5)
@@ -104,7 +108,19 @@ def grab_mode_active(scene):
 # Runs
 # ---------------------------------------------------------------------------
 
+def _is_slab(obj):
+    try:
+        from ...closets import types_closets
+        return types_closets.is_slab_countertop(obj)
+    except Exception:
+        return False
+
+
 def _dims(obj):
+    if _is_slab(obj):
+        part = hb_types.GeoNodeCutpart(obj)
+        return (part.get_input('Length'), part.get_input('Width'),
+                part.get_input('Thickness'))
     geo = hb_types.GeoNodeObject(obj)
     return (geo.get_input('Dim X'), geo.get_input('Dim Y'),
             geo.get_input('Dim Z'))
@@ -130,20 +146,22 @@ def _fills_gap(obj):
 
 def _grabbed(obj):
     """A product Grab puts handles on: a cabinet, a wall scribe filler,
-    a base assembly or a ceiling closure."""
+    a base assembly, a ceiling closure or a slab countertop."""
     return bool(obj.get(TAG_CABINET) or obj.get(TAG_FILLER)
                 or obj.get(TAG_BASE_ASSEMBLY)
-                or obj.get(TAG_CEILING_CLOSURE))
+                or obj.get(TAG_CEILING_CLOSURE) or _is_slab(obj))
 
 
 def _run_layer(obj):
     """Which products share joints: base assemblies only meet base
-    assemblies, ceiling closures only meet ceiling closures, and
-    cabinets and fillers meet each other."""
+    assemblies, ceiling closures only meet ceiling closures,
+    countertops only meet countertops, and cabinets and fillers meet each other."""
     if obj.get(TAG_BASE_ASSEMBLY):
         return 'BASE_ASSEMBLY'
     if obj.get(TAG_CEILING_CLOSURE):
         return 'CEILING_CLOSURE'
+    if _is_slab(obj):
+        return 'COUNTERTOP'
     return 'CABINET'
 
 
@@ -226,7 +244,10 @@ def _same_run(a, b):
         return False
     if abs((b['origin'] - a['origin']).dot(a['y'])) >= RUN_PLANE_TOL:
         return False
-    return min(a['z_high'], b['z_high']) - max(a['z_low'], b['z_low']) > inch(1.0)
+    # Two tops are thinner than the overlap asked of everything else.
+    least = (inch(0.25) if a['layer'] == b['layer'] == 'COUNTERTOP'
+             else inch(1.0))
+    return min(a['z_high'], b['z_high']) - max(a['z_low'], b['z_low']) > least
 
 
 def _span_in(a, b):
@@ -594,6 +615,11 @@ def _restore_split(context, handle, start):
 # ---------------------------------------------------------------------------
 
 def _set_width(context, obj, width):
+    if _is_slab(obj):
+        # It is sized by what it covers; its overhangs are added on.
+        sp = obj.hb_closet_slab
+        sp.width = width - sp.overhang_left - sp.overhang_right
+        return
     # The same input + re-solve a typed Cabinet Width edit makes.
     hb_types.GeoNodeCage(obj).set_input('Dim X', width)
     hb_utils.run_calc_fix(context, obj)

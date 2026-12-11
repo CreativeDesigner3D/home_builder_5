@@ -255,14 +255,9 @@ def _top_fields(top_obj, sized):
             fields.append(('value', lambda _o: _cut_text(top_obj, 'Thickness'),
                            "Thickness"))
     fields += [
-        ('group', 'cl_top_overhang', "Overhang", {
-            'summary': lambda o: " / ".join(_dist(v) for v in (
-                o.overhang_left, o.overhang_right, o.overhang_front)),
-            'fields': (
-                ('distance', 'overhang_left', "Left"),
-                ('distance', 'overhang_right', "Right"),
-                ('distance', 'overhang_front', "Front"),
-            )}),
+        ('distance', 'overhang_left', "Left Overhang"),
+        ('distance', 'overhang_right', "Right Overhang"),
+        ('distance', 'overhang_front', "Front Overhang"),
         ('bool', 'left_finished_end', "Finished End Left"),
         ('bool', 'right_finished_end', "Finished End Right"),
         ('bool', 'include_backsplash', "Backsplash"),

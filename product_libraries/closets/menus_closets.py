@@ -486,6 +486,8 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
         if slab is not None:
             layout.operator("hb_closets.slab_countertop_prompts",
                             text="Countertop Properties...", icon='WINDOW')
+            layout.operator("hb_closets.delete_slab_countertop",
+                            text="Delete Product", icon='X')
             layout.separator()
         elif (obj is not None and obj.get('hb_part_role')
                 == types_closets.PART_ROLE_MISC):
@@ -588,7 +590,8 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
         # Offered only on a part that can be taken out; the rest belong
         # to a setting and are changed there (the reference had no delete on
         # them either).
-        if bpy.ops.hb_closets.delete_part.poll():
+        # A slab countertop has its own, above.
+        if slab is None and bpy.ops.hb_closets.delete_part.poll():
             # A piece of an opening's insert deletes the insert (reference
             # Delete Insert); Remove One takes off just that piece. A
             # door is its opening's whole front either way.
