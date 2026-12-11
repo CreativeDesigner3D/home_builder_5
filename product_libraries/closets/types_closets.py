@@ -6638,8 +6638,18 @@ class ClosetStarter(GeoNodeCage):
             return sp.height
         return tops[0]
 
+    def _run_top_depth(self, layout, sp):
+        """How deep the run's own top reaches from the back: the deepest
+        bay, so a bay given a depth of its own is still covered. With
+        no solved bays it is the run depth."""
+        bays = (layout or {}).get('bays') or []
+        if not bays:
+            return sp.depth
+        return max(b['depth'] for b in bays)
+
     def _layout_starter_parts(self, layout, scene_props, sp):
         self._top_height = self._run_top_height(layout, sp)
+        self._top_depth = self._run_top_depth(layout, sp)
         # Only a unit with a top to cap takes a countertop - a base run
         # or an island. A tall or hanging unit finishes at its own top
         # shelf, so the prompt is not offered there and a value left on
@@ -6674,7 +6684,7 @@ class ClosetStarter(GeoNodeCage):
             oh_b = sp.countertop_overhang_rear
             ctop.location = (-oh_l, oh_b, self._top_height)
             part.set_input('Length', sp.width + oh_l + oh_r)
-            part.set_input('Width', sp.depth + oh_f + oh_b)
+            part.set_input('Width', self._top_depth + oh_f + oh_b)
             part.set_input('Thickness', sp.countertop_thickness)
             # Exposed-end treatment travels with the part so the edging
             # and corner work downstream match what was asked for here.
@@ -6728,7 +6738,7 @@ class ClosetStarter(GeoNodeCage):
         oh_b = sp.countertop_overhang_rear
         thk = sp.countertop_thickness
         run = sp.width + oh_l + oh_r
-        reach = abs(sp.depth + oh_f + oh_b - thk)
+        reach = abs(getattr(self, '_top_depth', sp.depth) + oh_f + oh_b - thk)
         z = getattr(self, '_top_height', sp.height) + thk
         specs = (
             ('REAR', on, "Backsplash",
