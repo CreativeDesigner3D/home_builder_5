@@ -2171,6 +2171,11 @@ class BaseAssembly(Product):
         self.add_property('Right Front Extension', 'DISTANCE', 0.0)
         self.add_property(BACK_GAP_KEY, 'DISTANCE', BASE_ASSEMBLY_BACK_GAP)
         add_base_assembly_options(self.obj)
+        # A new base takes the room's skin choice; one built before the
+        # option existed is upgraded above with it off.
+        self.obj[LOOSE_SKIN_KEY] = bool(getattr(
+            bpy.context.scene.hb_frameless,
+            'default_loose_finished_skin', False))
         add_end_conditions(self.obj, END_FLUSH, END_FLUSH)
 
         self.add_part('Front', 'BASE_FRONT', rotation=(90, 0, 0), mirror='Z',
