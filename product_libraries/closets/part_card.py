@@ -264,7 +264,32 @@ def _top_fields(top_obj, sized):
         ('distance', 'backsplash_height', "Backsplash Height",
          {'when': lambda o: o.include_backsplash}),
     ]
+    if sized:
+        fields += _slab_edge_fields()
     return tuple(fields)
+
+
+def _has_side_splash(o):
+    return o.include_backsplash and not (o.left_finished_end
+                                         and o.right_finished_end)
+
+
+def _slab_edge_fields():
+    """Each edge of a slab and its splashes banded or not by hand."""
+    splash = {'when': lambda o: o.include_backsplash}
+    side = {'when': _has_side_splash}
+    return [
+        ('enum', 'edge_front', "Front Edge"),
+        ('enum', 'edge_back', "Back Edge"),
+        ('enum', 'edge_left', "Left Edge"),
+        ('enum', 'edge_right', "Right Edge"),
+        ('enum', 'edge_splash_top', "Backsplash Top Edge", splash),
+        ('enum', 'edge_splash_bottom', "Backsplash Bottom Edge", splash),
+        ('enum', 'edge_splash_left', "Backsplash Left Edge", splash),
+        ('enum', 'edge_splash_right', "Backsplash Right Edge", splash),
+        ('enum', 'edge_side_splash_top', "Side Splash Top Edge", side),
+        ('enum', 'edge_side_splash_front', "Side Splash Front Edge", side),
+    ]
 
 
 def _bay_top_part(root, entry):

@@ -587,20 +587,56 @@ def _slab_band_edges(obj):
     slot = obj.get(types_closets.PROP_SLAB_SLOT)
     if slot:
         slab = obj.parent
-    if (not types_closets.is_slab_countertop(slab)
-            or not slab.get(types_closets.PROP_SLAB_SEEDED)):
+    if not types_closets.is_slab_countertop(slab):
         return None
-    if slot in ('LEFT', 'RIGHT'):
-        return ('L2', 'W2')
-    edges = ('L2',)
-    if not slot and not (slab.parent is not None
-                         and slab.parent.get('IS_WALL_BP')):
-        edges += ('L1',)
-    if slab.get('hb_ctop_left_finished'):
-        edges += ('W1',)
-    if slab.get('hb_ctop_right_finished'):
-        edges += ('W2',)
-    return edges
+    over = _slab_edge_overrides(slab, slot)
+    if not slab.get(types_closets.PROP_SLAB_SEEDED):
+        if not over:
+            return None
+        edges = MISC_BAND_EDGES
+    elif slot in ('LEFT', 'RIGHT'):
+        edges = ('L2', 'W2')
+    else:
+        edges = ('L2',)
+        if not slot and not (slab.parent is not None
+                             and slab.parent.get('IS_WALL_BP')):
+            edges += ('L1',)
+        if slab.get('hb_ctop_left_finished'):
+            edges += ('W1',)
+        if slab.get('hb_ctop_right_finished'):
+            edges += ('W2',)
+    return tuple(e for e in MISC_BAND_EDGES
+                 if (over[e] == 'ON' if e in over else e in edges))
+
+
+# A slab's edges set by hand, on its settings: (piece, edge) -> the
+# setting. The top's L2 is its front, a splash's its top edge; W1 is a
+# piece's left end, a side splash's back end.
+SLAB_EDGE_SETTINGS = {
+    (None, 'L2'): 'edge_front', (None, 'L1'): 'edge_back',
+    (None, 'W1'): 'edge_left', (None, 'W2'): 'edge_right',
+    ('REAR', 'L2'): 'edge_splash_top', ('REAR', 'L1'): 'edge_splash_bottom',
+    ('REAR', 'W1'): 'edge_splash_left', ('REAR', 'W2'): 'edge_splash_right',
+    ('LEFT', 'L2'): 'edge_side_splash_top',
+    ('RIGHT', 'L2'): 'edge_side_splash_top',
+    ('LEFT', 'W2'): 'edge_side_splash_front',
+    ('RIGHT', 'W2'): 'edge_side_splash_front',
+}
+
+
+def _slab_edge_overrides(slab, slot):
+    """{edge: 'ON' / 'OFF'} for the edges of one piece of a slab set by
+    hand; the rest follow where the piece stands."""
+    sp = getattr(slab, 'hb_closet_slab', None)
+    if sp is None:
+        return {}
+    out = {}
+    for (piece, e), attr in SLAB_EDGE_SETTINGS.items():
+        if piece == (slot or None):
+            value = getattr(sp, attr, 'AUTO')
+            if value in ('ON', 'OFF'):
+                out[e] = value
+    return out
 
 
 def _context_band_edges(obj, role):

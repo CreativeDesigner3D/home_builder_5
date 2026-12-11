@@ -718,6 +718,14 @@ def _slab_end_update(side):
     return _update
 
 
+_SLAB_EDGE_ITEMS = (
+    ('AUTO', "Automatic", "Banded where the edge shows, raw against a "
+                          "wall, another piece or the top"),
+    ('ON', "Banded", "Always banded"),
+    ('OFF', "Not Banded", "Left as raw board"),
+)
+
+
 class Closet_Slab_Countertop_Props(PropertyGroup):
     """A slab countertop standing on its own: a 1 1/8" laminate top
     set on whatever it was placed over (closet or cabinets) or wherever
@@ -767,6 +775,37 @@ class Closet_Slab_Countertop_Props(PropertyGroup):
         description="How far the backsplash stands above the countertop",
         default=const.BACKSPLASH_HEIGHT, min=0.0, unit='LENGTH',
         precision=4, update=_update_slab)  # type: ignore
+    # Each edge banded or not by hand; Automatic bands it if it shows.
+    edge_front: EnumProperty(
+        name="Front Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_back: EnumProperty(
+        name="Back Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_left: EnumProperty(
+        name="Left Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_right: EnumProperty(
+        name="Right Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_splash_top: EnumProperty(
+        name="Backsplash Top Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_splash_bottom: EnumProperty(
+        name="Backsplash Bottom Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_splash_left: EnumProperty(
+        name="Backsplash Left Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_splash_right: EnumProperty(
+        name="Backsplash Right Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_side_splash_top: EnumProperty(
+        name="Side Splash Top Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
+    edge_side_splash_front: EnumProperty(
+        name="Side Splash Front Edge", items=_SLAB_EDGE_ITEMS,
+        update=_update_slab)  # type: ignore
 
 
 class Closet_Bay_Cleat_Props(PropertyGroup):

@@ -7565,6 +7565,24 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
         row = box.row()
         row.enabled = sp.include_backsplash
         row.prop(sp, 'backsplash_height', text="Height")
+        box = layout.box()
+        box.label(text="Edge Banding:")
+        col = box.column(align=True)
+        for attr, label in (('edge_front', "Front"), ('edge_back', "Back"),
+                            ('edge_left', "Left"), ('edge_right', "Right")):
+            col.prop(sp, attr, text=label)
+        if sp.include_backsplash:
+            col = box.column(align=True)
+            for attr, label in (('edge_splash_top', "Backsplash Top"),
+                                ('edge_splash_bottom', "Backsplash Bottom"),
+                                ('edge_splash_left', "Backsplash Left"),
+                                ('edge_splash_right', "Backsplash Right")):
+                col.prop(sp, attr, text=label)
+            if not (sp.left_finished_end and sp.right_finished_end):
+                col = box.column(align=True)
+                col.prop(sp, 'edge_side_splash_top', text="Side Splash Top")
+                col.prop(sp, 'edge_side_splash_front',
+                         text="Side Splash Front")
         props = context.scene.hb_closets
         layout.label(
             text="Material: %s (room Countertops option)" % (
