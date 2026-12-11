@@ -59,6 +59,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         description="What stands inside the corner",
         items=[(key, label, "") for key, label
                in selected_card._CORNER_INTERIOR_ITEMS])  # type: ignore
+    corner_shelf_qty: bpy.props.IntProperty(
+        name="Adjustable Shelves",
+        description="How many adjustable shelves fill the corner",
+        min=0, max=20)  # type: ignore
     toe_kick_height: bpy.props.FloatProperty(name="Toe Kick Height", unit='LENGTH', precision=5) # type: ignore
     toe_kick_setback: bpy.props.FloatProperty(name="Toe Kick Setback", unit='LENGTH', precision=5) # type: ignore
     toe_kick_type: bpy.props.EnumProperty(
@@ -206,6 +210,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         if self._has(selected_card._susan_corner):
             self.corner_interior = selected_card._corner_interior().get(
                 cabinet_bp)
+        if cabinet_bp.get('CORNER_TYPE') == 'PIECUT':
+            self.corner_shelf_qty = int(cabinet_bp.get(
+                solver_frameless.CORNER_SHELF_QTY_KEY, 0) or 0)
 
         # Get toe kick properties if they exist (BASE and TALL cabinets)
         if 'Toe Kick Height' in cabinet_bp:
@@ -299,6 +306,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 and self.corner_interior
                 != selected_card._corner_interior().get(obj)):
             obj[solver_frameless.CORNER_INTERIOR_KEY] = self.corner_interior
+        if (obj.get('CORNER_TYPE') == 'PIECUT'
+                and self.corner_shelf_qty != int(obj.get(
+                    solver_frameless.CORNER_SHELF_QTY_KEY, 0) or 0)):
+            obj[solver_frameless.CORNER_SHELF_QTY_KEY] = self.corner_shelf_qty
 
         # Set toe kick properties if they exist
         if 'Toe Kick Height' in self.cabinet.obj:
@@ -491,6 +502,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 row = col.row(align=True)
                 row.label(text="Interior:")
                 row.prop(self, 'corner_interior', text="")
+            if obj.get('CORNER_TYPE') == 'PIECUT':
+                row = col.row(align=True)
+                row.label(text="Adjustable Shelves:")
+                row.prop(self, 'corner_shelf_qty', text="")
 
         # Show toe kick options for BASE and TALL cabinets
         if 'Toe Kick Height' in self.cabinet.obj:

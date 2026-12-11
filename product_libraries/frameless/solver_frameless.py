@@ -1945,6 +1945,7 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
 
     _solve_corner_shape(root, parts, p, dim_x, dim_y, dim_z)
     _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z)
+    _solve_pie_cut_shelves(root, p, dim_x, dim_y, tkh + bt, dim_z - tt)
     if root.get('CORNER_TYPE') == 'DIAGONAL':
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
@@ -2068,11 +2069,58 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
 
     _solve_corner_shape(root, parts, p, dim_x, dim_y, dim_z)
     _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z)
+    _solve_pie_cut_shelves(root, p, dim_x, dim_y, bt, dim_z - tt)
     if root.get('CORNER_TYPE') == 'DIAGONAL':
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
     _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
+
+
+# Adjustable shelves in a pie-cut corner: how many, and the tag on the
+# one shelf part the solver arrays up the case.
+CORNER_SHELF_QTY_KEY = 'Corner Shelf Quantity'
+CORNER_SHELF_TAG = 'IS_CORNER_SHELF'
+CORNER_SHELF_SETBACK = inch(0.25)
+CORNER_SHELF_CLIP_GAP = inch(0.0625)
+
+
+def corner_shelf_part(root):
+    return next((c for c in root.children if c.get(CORNER_SHELF_TAG)), None)
+
+
+def _solve_pie_cut_shelves(root, p, dim_x, dim_y, z0, z1):
+    """A pie-cut corner's adjustable shelves: one L-shaped shelf filling
+    the corner between the side boards and the backs, notched like the
+    bottom but standing back from the doors, arrayed up the case at
+    equal spacing between the bottom (z0) and the top (z1)."""
+    shelf = corner_shelf_part(root)
+    if root.get('CORNER_TYPE') != 'PIECUT':
+        if shelf is not None:
+            set_part(shelf, shelf.location, visible=False)
+        return
+    qty = max(int(root.get(CORNER_SHELF_QTY_KEY, 0) or 0), 0)
+    if shelf is None:
+        if qty == 0:
+            return
+        from . import types_frameless
+        shelf = types_frameless.add_corner_shelf_part(root)
+    ld = float(prompt(root, 'Left Depth', dim_y))
+    rd = float(prompt(root, 'Right Depth', dim_y))
+    mt = p.mt
+    clip, setback = CORNER_SHELF_CLIP_GAP, CORNER_SHELF_SETBACK
+    ins = corner_back_inset() if p.tongue > 0.0 else 0.0
+    x0, x1 = ins + p.lbk + clip, dim_x - p.rt - clip
+    y0, y1 = -(ins + p.rbk), -dim_y + p.lt + clip
+    spacing = (z1 - z0 - mt * qty) / (qty + 1) if qty else 0.0
+    shelf.rotation_euler = (0.0, 0.0, 0.0)
+    set_part(shelf, (x0, y0, z0 + spacing), length=x1 - x0,
+             width=y0 - y1, thickness=mt, visible=qty > 0)
+    set_modifier(shelf, 'Corner Notch',
+                 (('X', max(x1 - (ld - setback), 0.0)),
+                  ('Y', max(-y1 - (rd - setback), 0.0)),
+                  ('Route Depth', mt + 0.01)))
+    set_array(shelf, SHELF_ARRAY_MOD, qty, spacing + mt)
 
 
 # The susan set picked for a pie-cut or diagonal corner (an interior

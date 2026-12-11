@@ -2135,6 +2135,23 @@ def _add_angled_face_door(cabinet):
     door.obj[solver_frameless.PART_ROLE_KEY] = 'DIAGONAL_DOOR'
 
 
+def add_corner_shelf_part(root_obj):
+    """The one shelf a pie-cut corner's adjustable shelves are arrayed
+    from: L-shaped by the same notch as the bottom. The solver sizes it."""
+    cabinet = CornerCabinet(root_obj)
+    part = cabinet._add_carcass_part('Corner Shelf', 'SHELF', mirror='Y',
+                                     finish=(False, False))
+    part.obj[solver_frameless.CORNER_SHELF_TAG] = True
+    _add_pie_cut_part_notch(part)
+    array_mod = part.obj.modifiers.new(solver_frameless.SHELF_ARRAY_MOD,
+                                       'ARRAY')
+    array_mod.count = 1
+    array_mod.use_relative_offset = False
+    array_mod.use_constant_offset = True
+    array_mod.constant_offset_displace = (0, 0, 0)
+    return part.obj
+
+
 def add_corner_opening(root_obj, swing=None):
     """Give a diagonal corner a bay holding a door, in place of the
     fixed diagonal door: the bay turns onto the angled face, so Change
@@ -2436,6 +2453,9 @@ class PieCutCornerBaseCabinet(CornerCabinet):
         self.obj['IS_CORNER_CABINET'] = True
         _add_pie_cut_cage_notch(self)
         self.add_corner_doors()
+        # New pie-cut corners come with the catalog's shelf count.
+        self.obj[solver_frameless.CORNER_SHELF_QTY_KEY] = (
+            solver_frameless.table_shelf_quantity(self.depth, self.height))
         solver_frameless.recalculate_cabinet(self.obj)
 
     def add_corner_modifier(self, part):
@@ -2485,6 +2505,9 @@ class PieCutCornerTallCabinet(CornerCabinet):
         self.obj['IS_CORNER_CABINET'] = True
         _add_pie_cut_cage_notch(self)
         self.add_corner_doors()
+        # New pie-cut corners come with the catalog's shelf count.
+        self.obj[solver_frameless.CORNER_SHELF_QTY_KEY] = (
+            solver_frameless.table_shelf_quantity(self.depth, self.height))
         solver_frameless.recalculate_cabinet(self.obj)
 
     def add_corner_modifier(self, part):
@@ -2541,6 +2564,9 @@ class PieCutCornerUpperCabinet(CornerCabinet):
         self.add_property('Remove Bottom', 'CHECKBOX', False)
         _add_pie_cut_cage_notch(self)
         self.add_corner_doors()
+        # New pie-cut corners come with the catalog's shelf count.
+        self.obj[solver_frameless.CORNER_SHELF_QTY_KEY] = (
+            solver_frameless.table_shelf_quantity(self.depth, self.height))
         solver_frameless.recalculate_cabinet(self.obj)
 
     def add_corner_modifier(self, part):

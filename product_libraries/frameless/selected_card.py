@@ -796,6 +796,10 @@ def _susan_corner(owner):
     return owner.id_data.get('CORNER_TYPE') in ('PIECUT', 'DIAGONAL')
 
 
+def _pie_cut_corner(owner):
+    return owner.id_data.get('CORNER_TYPE') == 'PIECUT'
+
+
 def _top_off_floor():
     from ...operators import prop_proxy
 
@@ -1123,6 +1127,8 @@ def _register_schemas():
         'left_depth': P.length('Left Depth'),
         'right_depth': P.length('Right Depth'),
         'corner_interior': _corner_interior(),
+        'corner_shelf_qty': P.number(solver_frameless.CORNER_SHELF_QTY_KEY,
+                                     0, hard_max=20),
         'material_thickness': P.length('Material Thickness', units.inch(0.75)),
         'leg_leveler_inset': P.length('Leg Leveler Inset'),
         'base_top_construction': P.index_enum(
@@ -1260,6 +1266,8 @@ def _cabinet_fields(root):
                 ('distance', 'right_depth', "Right Depth"),
                 ('enum', 'corner_interior', "Interior",
                  {'when': _susan_corner}),
+                ('number', 'corner_shelf_qty', "Adjustable Shelves",
+                 {'when': _pie_cut_corner}),
             )}),
         ('group', 'fl_cab_construction', "Construction", {
             'icon': 'cab_construction', 'summary': _construction_summary,
