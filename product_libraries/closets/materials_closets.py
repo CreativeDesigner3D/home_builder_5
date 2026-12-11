@@ -554,6 +554,9 @@ def banded_edges(obj):
     its kind always does (BAND_EDGES)."""
     if is_bandable_misc_part(obj):
         return tuple(e for e in MISC_BAND_EDGES if obj.get('hb_band_' + e))
+    slab_edges = _slab_band_edges(obj)
+    if slab_edges is not None:
+        return slab_edges
     role = obj.get('hb_part_role')
     if obj.get('hb_l_index') is not None:
         if role == 'CLOSET_ADJ_SHELF':
@@ -570,6 +573,34 @@ def banded_edges(obj):
         return None
     extra = _context_band_edges(obj, role)
     return edges + tuple(e for e in extra if e not in edges)
+
+
+def _slab_band_edges(obj):
+    """The edges that show on a slab countertop set over base cabinets,
+    or on one of its splashes: not where a piece meets a wall, another
+    top or the top it stands on. L2 is a top's front and a splash's top
+    edge, W1 a piece's left end (a side splash's back end). None for any
+    other part, a slab over a closet included: it bands as it always
+    did."""
+    from . import types_closets
+    slab = obj
+    slot = obj.get(types_closets.PROP_SLAB_SLOT)
+    if slot:
+        slab = obj.parent
+    if (not types_closets.is_slab_countertop(slab)
+            or not slab.get(types_closets.PROP_SLAB_SEEDED)):
+        return None
+    if slot in ('LEFT', 'RIGHT'):
+        return ('L2', 'W2')
+    edges = ('L2',)
+    if not slot and not (slab.parent is not None
+                         and slab.parent.get('IS_WALL_BP')):
+        edges += ('L1',)
+    if slab.get('hb_ctop_left_finished'):
+        edges += ('W1',)
+    if slab.get('hb_ctop_right_finished'):
+        edges += ('W2',)
+    return edges
 
 
 def _context_band_edges(obj, role):
@@ -1153,8 +1184,8 @@ def apply_to_part(obj, carcass_name=None):
                 part = hb_types.GeoNodeCutpart(part_obj)
                 part.set_input('Top Surface', ctop)
                 part.set_input('Bottom Surface', ctop)
-                for e in MISC_BAND_EDGES:
-                    part.set_input('Edge ' + e, edge)
+                # Unbanded edges show the bare board core.
+                _set_edges(part, part_obj, edge)
             except Exception:
                 continue
         return True

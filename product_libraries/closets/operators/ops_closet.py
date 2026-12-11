@@ -7498,6 +7498,8 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
                 world = obj.matrix_world.copy()
                 obj.parent = wall
                 obj.matrix_world = world
+                # Against a wall its back edge is not banded.
+                materials_closets.apply_to_part(obj)
             for other in context.selected_objects:
                 other.select_set(False)
             obj.select_set(True)
