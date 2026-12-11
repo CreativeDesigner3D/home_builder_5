@@ -1859,10 +1859,12 @@ def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1):
     t = p.tongue
     ins = corner_back_inset() if t > 0.0 else 0.0
     height = z1 - z0
+    # The left back stops in line with the rear of the right back, not
+    # at the rear of the case, so neither back stands proud of the other.
     part = parts.get('LEFT_BACK')
     if part is not None:
-        set_part(part, (ins, 0.0, z0), length=height,
-                 width=dim_y - p.lt + t, thickness=p.lbk)
+        set_part(part, (ins, -ins, z0), length=height,
+                 width=dim_y - p.lt + t - ins, thickness=p.lbk)
     part = parts.get('RIGHT_BACK')
     if part is not None:
         x0 = ins + p.lbk - t
