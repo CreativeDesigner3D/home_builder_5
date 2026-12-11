@@ -22617,8 +22617,12 @@ def apply_style_finish_to_product(cs, product_obj):
             continue
         # _set_part_surfaces wraps the obj as a GeoNodeCutpart and plugs the
         # Top/Bottom Surface + edge inputs; it silently no-ops on any object
-        # that isn't a cutpart, so the MESH guard is enough.
-        cs._set_part_surfaces(child, finish_mat, finish_mat_rotated)
+        # that isn't a cutpart, so the MESH guard is enough. A part with
+        # its own paint (Paint Part) keeps it.
+        surface, edge = cs._part_paint_override(child)
+        if surface is None:
+            surface, edge = finish_mat, finish_mat_rotated
+        cs._set_part_surfaces(child, surface, edge)
         # A static turning (turned support-frame leg) carries the
         # material on its own mesh; keep it following the cutpart input.
         if child.get(turned_leg.STATIC_TAG):

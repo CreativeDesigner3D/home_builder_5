@@ -1044,9 +1044,11 @@ class hb_face_frame_OT_update_cabinets_from_style(Operator):
 
         from ...common import wood_hoods
         # Walk the scene; match cabinets by cage marker and wood hoods by
-        # APPLIANCE_TYPE, both gated on STYLE_NAME.
+        # APPLIANCE_TYPE, products by theirs, all gated on STYLE_NAME.
+        from .. import types_face_frame
         cab_roots = []
         hood_roots = []
+        products = []
         for obj in context.scene.objects:
             if obj.get('STYLE_NAME') != target_name:
                 continue
@@ -1054,7 +1056,9 @@ class hb_face_frame_OT_update_cabinets_from_style(Operator):
                 cab_roots.append(obj)
             elif obj.get('APPLIANCE_TYPE') == 'HOOD':
                 hood_roots.append(obj)
-        if not cab_roots and not hood_roots:
+            elif obj.get(types_face_frame.TAG_PRODUCT_CAGE):
+                products.append(obj)
+        if not cab_roots and not hood_roots and not products:
             self.report({'INFO'}, f"No cabinets or hoods tagged with '{target_name}'")
             return {'FINISHED'}
 
@@ -1066,7 +1070,9 @@ class hb_face_frame_OT_update_cabinets_from_style(Operator):
             # finish); unbuilt hoods just take the finish.
             if not wood_hoods.rebuild_built_hood(hood):
                 style.assign_style_to_hood(hood)
-        n = len(cab_roots) + len(hood_roots)
+        for product in products:
+            types_face_frame.apply_style_finish_to_product(style, product)
+        n = len(cab_roots) + len(hood_roots) + len(products)
         self.report({'INFO'}, f"Updated {n} item(s) tagged '{target_name}'")
         return {'FINISHED'}
 
@@ -1109,7 +1115,6 @@ class hb_face_frame_OT_paint_assign_cabinet_style(bpy.types.Operator):
 
     def _cabinet_under_cursor(self, context, event):
         from bpy_extras import view3d_utils
-        from .. import types_face_frame
         region, rv3d, coord = self._region_under_mouse(context, event)
         if region is None:
             return None
@@ -1119,11 +1124,8 @@ class hb_face_frame_OT_paint_assign_cabinet_style(bpy.types.Operator):
         hit, loc, nrm, fidx, obj, mat = context.scene.ray_cast(depsgraph, origin, direction)
         if not hit or obj is None:
             return None
-        # The hit may be any cabinet or hood part -- resolve to the cabinet
-        # root, else fall back to the wood-hood cage, else a bare part
-        # (Wood Top / Misc Part) standing on its own. A standalone
-        # appliance's panels resolve to the appliance, so the whole run
-        # takes the style rather than the one part clicked.
+        # A standalone appliance's panels resolve to the appliance, so the
+        # whole run takes the style rather than the one part clicked.
         app = _standalone_panel_appliance(obj)
         if app is not None:
             return app
@@ -1132,14 +1134,10 @@ class hb_face_frame_OT_paint_assign_cabinet_style(bpy.types.Operator):
         top = _seated_wood_top_for(obj)
         if top is not None:
             return top
-        root = types_face_frame.find_cabinet_root(obj)
-        if root is not None:
-            return root
-        from ...common import wood_hoods
-        hood = wood_hoods.find_hood_root(obj)
-        if hood is not None:
-            return hood
-        return _bare_part_for(obj)
+        # Anything else goes where Assign Style would put it: a cabinet, a
+        # product (a Half Wall, a Support Frame), a hood or a bare part.
+        target = props_hb_face_frame.style_target(obj)
+        return target[1] if target is not None else None
 
     def _paint(self, context, event):
         ff = get_style_props(context)
@@ -1149,6 +1147,7 @@ class hb_face_frame_OT_paint_assign_cabinet_style(bpy.types.Operator):
         root = self._cabinet_under_cursor(context, event)
         if root is None:
             return
+        from .. import types_face_frame
         if root.get('IS_FACE_FRAME_CABINET_CAGE'):
             style.assign_style_to_cabinet(root)
             _refresh_style_colors(context)
@@ -1164,6 +1163,9 @@ class hb_face_frame_OT_paint_assign_cabinet_style(bpy.types.Operator):
             style.assign_style_to_hood(root)
             from ...common import wood_hoods
             wood_hoods.rebuild_built_hood(root)
+        elif root.get(types_face_frame.TAG_PRODUCT_CAGE):
+            types_face_frame.apply_style_finish_to_product(style, root)
+            _refresh_style_colors(context)
         elif root.get('CABINET_PART'):
             # Bare part (Wood Top / Misc Part) with no cabinet above it.
             if not _apply_style_finish_to_bare_part(style, root):

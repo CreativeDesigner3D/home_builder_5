@@ -1001,6 +1001,7 @@ def _propagate_cabinet_style(self, context):
         if not any(obj.get('STYLE_NAME') == self.name
                    and (obj.get('IS_FACE_FRAME_CABINET_CAGE')
                         or obj.get('APPLIANCE_TYPE') == 'HOOD'
+                        or obj.get('IS_FACE_FRAME_PRODUCT_CAGE')
                         or _is_panel_appliance(obj))
                    for obj in scene.objects):
             continue
@@ -1039,6 +1040,7 @@ def _restyle_room(self, scene):
                    if obj.get('STYLE_NAME') == target_name
                    and (obj.get('IS_FACE_FRAME_CABINET_CAGE')
                         or obj.get('APPLIANCE_TYPE') == 'HOOD'
+                        or obj.get('IS_FACE_FRAME_PRODUCT_CAGE')
                         or _is_panel_appliance(obj))]
         for obj in targets:
             if obj.get('IS_FACE_FRAME_CABINET_CAGE'):
@@ -1046,6 +1048,8 @@ def _restyle_room(self, scene):
             elif _is_panel_appliance(obj):
                 from . import appliance_panels
                 appliance_panels.repaint(obj)
+            elif obj.get('IS_FACE_FRAME_PRODUCT_CAGE'):
+                types_face_frame.apply_style_finish_to_product(self, obj)
             else:
                 # Hood doors are static python-built meshes: a door-style
                 # / overlay edit must rebuild the built hood (the rebuild
@@ -1956,6 +1960,30 @@ def apply_style_colors(context):
                 _paint_annotation(child, note_colour)
             else:
                 child.color = part_colour
+
+    # A product standing on its own (a Half Wall, a Support Frame) wears
+    # the style stamped on it. After the bare parts: its boards are
+    # tagged like them, and one may carry a stamp of its own.
+    for cage in [o for o in bpy.data.objects
+                 if o.get(types_face_frame.TAG_PRODUCT_CAGE)]:
+        if types_face_frame.find_cabinet_root(cage) is not None:
+            continue
+        tint = _style_tint_for_cabinet(cage, styles) if on else None
+        part_colour = (_NO_STYLE_TINT if tint is None
+                       else (tint[0], tint[1], tint[2], 1.0))
+        _paint_cage(cage, tint, context)
+        for child in cage.children_recursive:
+            if child.get('IS_2D_ANNOTATION'):
+                _paint_annotation(child, note_colour)
+            elif _is_cage(child):
+                _paint_cage(child, tint, context)
+            else:
+                painted = (_painted_style_tint(child, styles) if on
+                           else None)
+                child.color = (part_colour if painted is None
+                               else (painted[0], painted[1], painted[2], 1.0))
+        if tint is not None:
+            tinted += 1
 
     # The colour only shows in solid shading's OBJECT mode; remember what
     # the viewport had so turning this off gives it back.
