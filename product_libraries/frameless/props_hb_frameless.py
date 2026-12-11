@@ -691,6 +691,68 @@ def update_top_cabinet_clearance(self, context):
     # Upper cabinet: fits between wall_cabinet_location and ceiling minus clearance
     self.upper_cabinet_height = hb_props.ceiling_height - self.default_top_cabinet_clearance - self.default_wall_cabinet_location
 
+
+# Uppers placed by their top: the room keeps a floor-to-top figure and
+# the floor-to-bottom one (what placement reads) follows it, so a change
+# to the upper height moves the bottom and leaves the tops where they
+# are. Only typed heights can do this; heights worked out from the
+# ceiling already keep the tops at the ceiling less the clearance.
+_syncing_upper_top = False
+
+
+def _upper_top_drives(props):
+    return (props.upper_position_by == 'TOP'
+            and props.override_tall_upper_heights)
+
+
+def _place_uppers_from_top(props):
+    global _syncing_upper_top
+    if _syncing_upper_top:
+        return
+    _syncing_upper_top = True
+    try:
+        props.default_wall_cabinet_location = max(
+            0.0, props.default_upper_top_height - props.upper_cabinet_height)
+    finally:
+        _syncing_upper_top = False
+
+
+def _take_upper_top_from_placement(props):
+    global _syncing_upper_top
+    if _syncing_upper_top:
+        return
+    _syncing_upper_top = True
+    try:
+        props.default_upper_top_height = (props.default_wall_cabinet_location
+                                          + props.upper_cabinet_height)
+    finally:
+        _syncing_upper_top = False
+
+
+def update_upper_position_by(self, context):
+    # Start from where the tops are now, so switching moves nothing.
+    _take_upper_top_from_placement(self)
+
+
+def update_upper_top_height(self, context):
+    if _upper_top_drives(self):
+        _place_uppers_from_top(self)
+
+
+def update_upper_cabinet_height(self, context):
+    if _upper_top_drives(self):
+        _place_uppers_from_top(self)
+
+
+def update_wall_cabinet_location(self, context):
+    update_top_cabinet_clearance(self, context)
+    _take_upper_top_from_placement(self)
+
+
+def update_override_tall_upper_heights(self, context):
+    update_top_cabinet_clearance(self, context)
+    _take_upper_top_from_placement(self)
+
 # ---- Construction defaults -----------------------------------------------
 # Each default also pushes itself onto the cabinets already in the room,
 # so the room follows the field rather than waiting on a refresh button.
@@ -2779,7 +2841,29 @@ class Frameless_Scene_Props(PropertyGroup):
                                                  default=units.inch(54.0),
                                                  unit='LENGTH',
                                                  precision=4,
-                                                 update=update_top_cabinet_clearance)# type: ignore
+                                                 update=update_wall_cabinet_location)# type: ignore
+
+    upper_position_by: EnumProperty(
+        name="Place Uppers By",
+        description="Whether upper cabinets are placed by the height of "
+                    "their bottom or of their top above the floor",
+        items=[('BOTTOM', "Dim to Floor",
+                "Uppers are placed by the floor to the bottom of the "
+                "cabinet"),
+               ('TOP', "Dim to Top",
+                "Uppers are placed by the floor to the top of the "
+                "cabinet; changing the upper height keeps the tops")],
+        default='BOTTOM',
+        update=update_upper_position_by)  # type: ignore
+
+    default_upper_top_height: FloatProperty(
+        name="Upper Cabinet Dim to Top",
+        description="Distance from the floor to the top of an upper "
+                    "cabinet",
+        default=units.inch(84.0),
+        unit='LENGTH',
+        precision=4,
+        update=update_upper_top_height)  # type: ignore
 
     upper_height_anchor: EnumProperty(
         name="Upper Height Keeps",
@@ -2849,7 +2933,8 @@ class Frameless_Scene_Props(PropertyGroup):
                                                    description="Default height for upper cabinets",
                                                    default=units.inch(30),
                                                    unit='LENGTH',
-                                                   precision=4)# type: ignore
+                                                   precision=4,
+                                                   update=update_upper_cabinet_height)# type: ignore
 
     override_tall_upper_heights: BoolProperty(
         name="Set Tall and Upper Heights",
@@ -2857,7 +2942,7 @@ class Frameless_Scene_Props(PropertyGroup):
                     "working them out from the ceiling height and the "
                     "top cabinet clearance",
         default=False,
-        update=update_top_cabinet_clearance)  # type: ignore
+        update=update_override_tall_upper_heights)  # type: ignore
 
     base_width_blind: FloatProperty(name="Base Width Blind",
                                                description="Default width for base blind corner cabinets",
@@ -3466,11 +3551,27 @@ class Frameless_Scene_Props(PropertyGroup):
         row.prop(self,'default_top_cabinet_clearance',text="")  
         row.operator('hb_frameless.update_cabinet_sizes',text="",icon='FILE_REFRESH')     
         row = layout.row()
-        row.label(text="Upper Cabinet Dim to Floor:")
-        row.prop(self,'default_wall_cabinet_location',text="")  
+        row.label(text="Place Uppers By:")
+        row.prop(self,'upper_position_by',expand=True)
         row.label(text="",icon='BLANK1')
         row = layout.row()
-        row.label(text="Upper Height Change Keeps:")
+        if self.upper_position_by == 'TOP':
+            row.label(text="Upper Cabinet Dim to Top:")
+            if self.override_tall_upper_heights:
+                row.prop(self,'default_upper_top_height',text="")
+            else:
+                # Worked-out heights put the tops at the ceiling less
+                # the clearance; typing the heights frees the top.
+                row.label(text=units.unit_to_string(
+                    unit_settings,
+                    self.default_wall_cabinet_location
+                    + self.upper_cabinet_height))
+        else:
+            row.label(text="Upper Cabinet Dim to Floor:")
+            row.prop(self,'default_wall_cabinet_location',text="")
+        row.label(text="",icon='BLANK1')
+        row = layout.row()
+        row.label(text="Height Change Keeps:")
         row.prop(self,'upper_height_anchor',expand=True)
         row.label(text="",icon='BLANK1')
         row = layout.row()
