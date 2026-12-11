@@ -495,6 +495,31 @@ def refrigerator_beside(wall_obj, start_x, end_x):
     return left, right
 
 
+# How near a range has to stand to the end of a run to be beside it.
+RANGE_TOL = units.inch(1.0)
+
+
+def range_beside(wall_obj, start_x, end_x):
+    """(left, right): is a freestanding range standing against the run's
+    left or right end on this wall."""
+    left = right = False
+    for child in wall_obj.children:
+        if (not child.get('IS_APPLIANCE')
+                or child.get('APPLIANCE_TYPE') != 'RANGE'
+                or abs(child.rotation_euler.z) > 0.1):
+            continue
+        try:
+            width = hb_types.GeoNodeCage(child).get_input('Dim X')
+        except Exception:
+            continue
+        x0 = child.location.x
+        if abs(x0 + width - start_x) < RANGE_TOL:
+            left = True
+        if abs(x0 - end_x) < RANGE_TOL:
+            right = True
+    return left, right
+
+
 def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right_conn):
     """Create a countertop for cabinets on a single wall.
 
@@ -592,6 +617,13 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
             side_left = props.countertop_fridge_overhang
         if fridge_right:
             side_right = props.countertop_fridge_overhang
+        # A finished end beside a range is flush: there is no room to
+        # overhang it.
+        range_left, range_right = range_beside(wall_obj, start_x, end_x)
+        if range_left:
+            side_left = 0.0
+        if range_right:
+            side_right = 0.0
     sx = start_x - (side_left if not suppress_left else 0)
     ex = end_x + (side_right if not suppress_right else 0)
 

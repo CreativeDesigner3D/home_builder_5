@@ -2054,6 +2054,11 @@ def slab_wall(hit_obj):
     return None
 
 
+# A finished end set flush because a range stands there ("LEFT" /
+# "RIGHT" flags), so a slab carried on to other cabinets gives it up.
+PROP_SLAB_RANGE_END = 'hb_slab_range_'
+# How near a range has to stand to the end of a run to be beside it.
+_SLAB_RANGE_GAP = inch(1.0)
 PROP_SLAB_SEEDED = 'hb_slab_from_options'
 PROP_SLAB_SIDE_OVERHANG = 'hb_slab_side_overhang'
 
@@ -2067,6 +2072,7 @@ def seed_slab_from_options(obj, hit_obj):
     update callbacks: set_slab_on lays it out next."""
     sp = obj.hb_closet_slab
     cab = _frameless_cabinet(hit_obj)
+    _seed_slab_range_ends(obj, cab)
     if cab is None:
         if obj.get(PROP_SLAB_SEEDED):
             sp['overhang_front'] = const.COUNTERTOP_OVERHANG_FRONT
@@ -2092,6 +2098,52 @@ def seed_slab_from_options(obj, hit_obj):
     obj[PROP_SLAB_THICKNESS] = props.countertop_thickness
     obj[PROP_SLAB_SIDE_OVERHANG] = props.countertop_overhang_sides
     obj[PROP_SLAB_SEEDED] = 1
+
+
+def _range_beside_run(cab):
+    """(left, right): does a freestanding range stand against that end
+    of the run a slab dropped on this cabinet covers."""
+    spans = _cabinet_spans(cab)
+    dims = _cage_dims(cab)
+    if not spans or dims is None:
+        return False, False
+    rot = cab.matrix_world.to_3x3().normalized()
+    inv = cab.matrix_world.inverted()
+    pool = (cab.parent.children if cab.parent is not None
+            else [o for o in bpy.context.scene.objects if o.parent is None])
+    left = right = False
+    for other in pool:
+        if (not other.get('IS_APPLIANCE')
+                or other.get('APPLIANCE_TYPE') != 'RANGE'):
+            continue
+        od = _cage_dims(other)
+        o_rot = other.matrix_world.to_3x3().normalized()
+        if od is None or any(abs(a - b) > 1e-3 for ra, rb in zip(rot, o_rot)
+                             for a, b in zip(ra, rb)):
+            continue
+        local = inv @ other.matrix_world.translation
+        if abs(local.y) > dims[1]:
+            continue
+        left = left or abs(local.x + od[0] - spans[0][0]) <= _SLAB_RANGE_GAP
+        right = right or abs(local.x - spans[-1][1]) <= _SLAB_RANGE_GAP
+    return left, right
+
+
+def _seed_slab_range_ends(obj, cab):
+    """While a slab is carried, an end that comes up to a freestanding
+    range is finished and flush: there is no room to overhang it."""
+    sp = obj.hb_closet_slab
+    beside = _range_beside_run(cab) if cab is not None else (False, False)
+    for key, at_range in zip(('left', 'right'), beside):
+        flag = PROP_SLAB_RANGE_END + key
+        if at_range:
+            sp[key + '_finished_end'] = True
+            sp['overhang_' + key] = 0.0
+            obj[flag] = 1
+        elif flag in obj:
+            sp[key + '_finished_end'] = False
+            sp['overhang_' + key] = 0.0
+            del obj[flag]
 
 
 def slab_side_overhang(obj):
