@@ -5,8 +5,9 @@ folder, and one command that runs it along the top front edge of every
 cabinet tall enough to carry it. Each cabinet gets a 2D bevel curve in
 its own space, parented to it so the crown follows a moved cabinet.
 Neighbours on the same wall that continue the run share the edge; a
-shallower neighbour gets a step, and an exposed end or a neighbour with
-no crown of its own gets a return to the wall.
+shallower neighbour gets a step, and a finished end gets a return to the
+wall. An end that is not finished (against a wall, another cabinet or an
+appliance) stops square at the front.
 
 The previous crown system drew profiles in detail scenes and assigned
 them per cabinet; it is left registered for files that used it, but
@@ -170,10 +171,21 @@ def has_molding(scene):
     return any(obj.get(TAG_MOLDING) for obj in scene.objects)
 
 
+def _end_finished(cabinet, side):
+    """True when the cabinet's end is finished or wears an applied
+    panel, so a crown return along it would be seen."""
+    try:
+        from .operators import ops_finished_ends
+        condition = ops_finished_ends.finish_condition(cabinet, side)
+    except Exception:
+        return True
+    return condition in ('FINISHED', 'SLAB', '5PIECE')
+
+
 def add_crown(scene, profile):
     """Crown along the top front edge of every cabinet tall enough for
-    it. Point logic follows the closet library: an exposed end, or a
-    neighbour that carries no crown, gets a return to the wall; a
+    it. Where no crown carries on past the cabinet, a finished end gets
+    a return to the wall and an unfinished one stops at the front; a
     shallower neighbour a step out from its depth; an equal-or-deeper
     neighbour that continues the run owns the shared edge. Points are
     in the cabinet's own space -- origin at its back-left corner, the
@@ -202,14 +214,14 @@ def add_crown(scene, profile):
             if prev is not None and not breaks(prev):
                 if prev['depth'] < d - tol:
                     pts.append((0.0, -prev['depth']))
-            else:
+            elif _end_finished(s['obj'], 'LEFT'):
                 pts.append((0.0, 0.0))
             pts.append((0.0, -d))
             pts.append((w, -d))
             if nxt is not None and not breaks(nxt):
                 if nxt['depth'] < d - tol:
                     pts.append((w, -nxt['depth']))
-            else:
+            elif _end_finished(s['obj'], 'RIGHT'):
                 pts.append((w, 0.0))
             if len(pts) < 2:
                 continue
