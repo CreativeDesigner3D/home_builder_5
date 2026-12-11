@@ -896,6 +896,24 @@ def _blind_opening_width():
                                hard_min=0.0)
 
 
+def _blind_front():
+    """Inset panel, or an applied filler beside a blind corner's doors."""
+    from ...operators import prop_proxy
+    from . import solver_frameless
+
+    def get(obj):
+        from . import types_frameless
+        return str(types_frameless.blind_front(obj))
+
+    def set(obj, value):
+        from . import types_frameless
+        types_frameless.set_blind_front(obj, int(value))
+    return prop_proxy.computed(
+        get, set, type='ENUM',
+        items=[(str(i), label) for i, label
+               in enumerate(solver_frameless.BLIND_FRONTS)])
+
+
 def _cage(obj):
     from ...hb_types import GeoNodeCage
     return GeoNodeCage(obj)
@@ -1009,6 +1027,7 @@ def _register_schemas():
         'appliance_opening_width': _appliance_opening(0),
         'appliance_opening_height': _appliance_opening(1),
         'blind_opening_width': _blind_opening_width(),
+        'blind_front': _blind_front(),
         'toe_kick_type': _toe_kick_type(),
         'toe_kick_height': P.length('Toe Kick Height'),
         'toe_kick_setback': P.length('Toe Kick Setback'),
@@ -1152,6 +1171,7 @@ def _cabinet_fields(root):
          {'when': _houses_appliance}),
         ('distance', 'blind_opening_width', "Door Opening Width",
          {'when': _blind_corner}),
+        ('enum', 'blind_front', "Blind", {'when': _blind_corner}),
         ('choices', 'anchor_side', "Anchor", {'cols': 3, 'when': _straight}),
         ('gap', None, None),
         ('group', 'fl_cab_corner', "Corner", {

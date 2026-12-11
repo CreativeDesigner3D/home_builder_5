@@ -46,6 +46,12 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         description="Width of the door opening beside the blind panel; "
                     "the panel takes up the difference",
         unit='LENGTH', precision=5, min=0.0)  # type: ignore
+    blind_front: bpy.props.EnumProperty(
+        name="Blind",
+        description="The inset panel alone, or with an applied filler "
+                    "beside the doors, flush with them",
+        items=[(str(i), label, "") for i, label
+               in enumerate(solver_frameless.BLIND_FRONTS)])  # type: ignore
     toe_kick_height: bpy.props.FloatProperty(name="Toe Kick Height", unit='LENGTH', precision=5) # type: ignore
     toe_kick_setback: bpy.props.FloatProperty(name="Toe Kick Setback", unit='LENGTH', precision=5) # type: ignore
     toe_kick_type: bpy.props.EnumProperty(
@@ -177,6 +183,7 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         blind = types_frameless.blind_opening_width(cabinet_bp)
         if blind is not None:
             self.blind_opening_width = blind
+            self.blind_front = str(types_frameless.blind_front(cabinet_bp))
 
         # Get toe kick properties if they exist (BASE and TALL cabinets)
         if 'Toe Kick Height' in cabinet_bp:
@@ -253,6 +260,8 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 and abs(self.blind_opening_width - blind) > 1e-6):
             types_frameless.set_blind_opening_width(
                 obj, self.blind_opening_width)
+        if blind is not None:
+            types_frameless.set_blind_front(obj, int(self.blind_front))
         self.cabinet.set_input('Dim X', self.cabinet_width)
         self.cabinet.set_input('Dim Z', self.cabinet_height)
         self.cabinet.set_input('Dim Y', self.cabinet_depth)
@@ -390,6 +399,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             row = box.row(align=True)
             row.label(text="Door Opening Width:")
             row.prop(self, 'blind_opening_width', text="")
+            row = box.row(align=True)
+            row.label(text="Blind:")
+            row.prop(self, 'blind_front', text="")
 
         if self._show_angle_front():
             box = layout.box()

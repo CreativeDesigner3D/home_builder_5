@@ -2122,6 +2122,14 @@ BLIND_MIN_DOOR_OPENING = inch(9.0)
 # opening, and how thick the panel closing it is.
 BLIND_SPAN_KEY = 'Blind Span'
 BLIND_PANEL_THICKNESS_KEY = 'Blind Panel Thickness'
+# How the blind is finished beside the doors: the inset panel alone, or
+# an applied filler over it in the plane of the doors.
+BLIND_FRONT_KEY = 'Blind Front'
+BLIND_FRONTS = ('Inset Panel', 'Applied Filler, Full Height',
+                'Applied Filler, Door Height')
+# How much of the blind shows past the neighbouring run.
+BLIND_REVEAL_KEY = 'Blind Reveal'
+BLIND_FILLER_GAP = inch(0.0625)
 
 
 def blind_reach(insert_obj):
@@ -2166,6 +2174,67 @@ def _solve_blind_corner(root, parts, p, dim_x, dim_y, dim_z):
     # right across: the interior reads these to reach behind the panel.
     bay[BLIND_SPAN_KEY] = span
     bay[BLIND_PANEL_THICKNESS_KEY] = mt
+
+
+def _fronts_z(root):
+    """(low, high) the cabinet's fronts cover, or None with no fronts."""
+    from mathutils import Matrix, Vector
+    zs = []
+    for obj in root.children_recursive:
+        if not obj.get('IS_CABINET_FRONT') or obj.hide_viewport:
+            continue
+        part = GeoNodeCutpart(obj)
+        try:
+            length, width = part.get_input('Length'), part.get_input('Width')
+            if part.get_input('Mirror X'):
+                length = -length
+            if part.get_input('Mirror Y'):
+                width = -width
+        except Exception:
+            continue
+        # Local transforms: matrix_world is stale mid-solve.
+        m = Matrix.Identity(4)
+        node = obj
+        while node is not None and node is not root:
+            m = node.matrix_parent_inverse @ node.matrix_basis @ m
+            node = node.parent
+        zs.extend((m @ Vector(p)).z for p in
+                  ((0, 0, 0), (length, 0, 0), (0, width, 0), (length, width, 0)))
+    return (min(zs), max(zs)) if zs else None
+
+
+def _solve_blind_filler(root, bay):
+    """A blind corner's applied filler: a strip over the blind, beside
+    the doors and in their plane, as wide as the blind shows past the
+    neighbouring run. Solved after the fronts, whose height it can take."""
+    part = carcass_parts(root).get('BLIND_FILLER')
+    if part is None:
+        return
+    panel = carcass_parts(root).get('BLIND_PANEL')
+    if panel is None or BLIND_SPAN_KEY not in bay:
+        return
+    from .types_products import (FRONT_THICKNESS,
+                                 scribe_filler_flush_with_doors)
+    mt = float(bay.get(BLIND_PANEL_THICKNESS_KEY, inch(0.75)))
+    dim_y = cage_dims(GeoNodeCage(root).obj)[1]
+    dim_z = cage_dims(GeoNodeCage(root).obj)[2]
+    bay_x, _, bay_z = bay.location
+    width = float(root.get(BLIND_REVEAL_KEY, inch(3.0))) - BLIND_FILLER_GAP
+    # The neighbour's own filler stands in the door plane too: this one
+    # dies into the back of it.
+    if scribe_filler_flush_with_doors():
+        width -= FRONT_THICKNESS
+    width = max(min(width, float(bay[BLIND_SPAN_KEY])), 0.0)
+    low, high = max(bay_z - mt, 0.0), dim_z
+    if int(root.get(BLIND_FRONT_KEY, 0)) == 2:
+        low, high = _fronts_z(root) or (low, high)
+    if root.get('Blind Side') == 'Right':
+        # The doors overlay all but a gap of the board they close on.
+        x = bay_x + cage_dims(bay)[0] + mt + BLIND_FILLER_GAP
+    else:
+        x = bay_x - mt - BLIND_FILLER_GAP - width
+    set_part(part, (x, -abs(dim_y), low), length=high - low, width=width,
+             thickness=FRONT_THICKNESS)
 
 
 _SOLVERS = {
@@ -2354,6 +2423,7 @@ def recalculate_cabinet(obj):
     bay = parts.get('BAY')
     if bay is not None:
         solve_cage_tree(bay)
+        _solve_blind_filler(root, bay)
         _raise_back_over_appliance(root, parts, bay)
         _sync_cooktop_annotation(root, bay)
     try:

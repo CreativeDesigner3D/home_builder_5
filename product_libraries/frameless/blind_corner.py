@@ -332,6 +332,7 @@ def apply_corner(corner, mode, void, reveal, equalize=True):
     if mode == 'BLIND':
         make_blind(nb, nb_low, plan['blind'])
         nb[types_frameless.BLIND_VOID_KEY] = void
+        nb[solver_frameless.BLIND_REVEAL_KEY] = reveal
         _single_door(nb, plan['nb_widths'][0] - plan['blind'],
                      nb['Blind Side'])
     run = plan['nb_run'] + plan['cab_run']

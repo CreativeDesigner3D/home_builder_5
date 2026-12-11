@@ -833,6 +833,8 @@ class BlindCornerMixin:
         self.obj['IS_BLIND_CORNER'] = True
         self.obj['Blind Side'] = self.blind_side
         self.obj[BLIND_VOID_KEY] = self.blind_void
+        self.obj[solver_frameless.BLIND_REVEAL_KEY] = float(
+            bpy.context.scene.hb_frameless.blind_corner_reveal)
         self.add_property('Blind Width', 'DISTANCE', self.blind_panel_width())
         self._add_carcass_part('Blind Panel', 'BLIND_PANEL',
                                rotation=(90, -90, 0), mirror='Y')
@@ -1523,6 +1525,43 @@ def set_blind_opening_width(cabinet_obj, width):
     if abs(width - current) < 1e-7:
         return False
     cabinet_obj['Blind Width'] = max(inner - width, 0.0)
+    return True
+
+
+def blind_front(cabinet_obj):
+    """How a blind corner's blind is finished at the doors, as an index
+    into solver_frameless.BLIND_FRONTS."""
+    try:
+        value = int(cabinet_obj.get(solver_frameless.BLIND_FRONT_KEY, 0))
+    except (TypeError, ValueError):
+        return 0
+    return value if 0 <= value < len(solver_frameless.BLIND_FRONTS) else 0
+
+
+def set_blind_front(cabinet_obj, value):
+    """Give a blind corner an applied filler beside its doors, or take it
+    away. The filler is a board of its own in the cabinet's finish."""
+    value = int(value)
+    if value == blind_front(cabinet_obj):
+        return False
+    cabinet_obj[solver_frameless.BLIND_FRONT_KEY] = value
+    part = solver_frameless.carcass_parts(cabinet_obj).get('BLIND_FILLER')
+    if value == 0:
+        if part is not None:
+            bpy.data.objects.remove(part, do_unlink=True)
+    elif part is None:
+        new = CabinetPart()
+        new.create('Blind Filler')
+        new.obj.parent = cabinet_obj
+        new.obj[solver_frameless.PART_ROLE_KEY] = 'BLIND_FILLER'
+        new.obj.rotation_euler = (math.radians(90), math.radians(-90), 0)
+        new.set_input('Mirror Y', True)
+        new.obj['Finish Top'] = new.obj['Finish Bottom'] = True
+    solver_frameless.recalculate_cabinet(cabinet_obj)
+    styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
+    index = int(cabinet_obj.get('CABINET_STYLE_INDEX', 0))
+    if value and 0 <= index < len(styles):
+        styles[index].apply_materials_to_cabinet(cabinet_obj)
     return True
 
 
