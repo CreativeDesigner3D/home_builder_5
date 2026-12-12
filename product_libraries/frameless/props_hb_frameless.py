@@ -25,6 +25,7 @@ from . import finish_colors
 from . import edge_pulls
 from . import grain_match
 from ..common import door_hinges
+from ..common import drawer_slides
 import bpy.utils.previews
 
 
@@ -3467,6 +3468,7 @@ class Frameless_Scene_Props(PropertyGroup):
                                                  update=update_pull_locations)# type: ignore
     
     show_hinges: door_hinges.switch_property()# type: ignore
+    show_drawer_slides: drawer_slides.switch_property()# type: ignore
     door_handle_type: EnumProperty(
         name="Door Handle",
         description="How doors are opened, unless a door has its own",
@@ -4313,6 +4315,8 @@ class Frameless_Scene_Props(PropertyGroup):
         row.prop(self, 'include_drawer_boxes', text="Include Drawer Boxes in New Cabinets")
         row = layout.row()
         row.prop(self, 'drawer_box_system', text="Drawer Box")
+        row = layout.row()
+        row.prop(self, 'show_drawer_slides')
 
     def draw_countertop_ui(self, layout, context):
         """Draw the countertop options UI section."""

@@ -36,6 +36,7 @@ from ..common import turned_leg
 from ..common import bun_foot
 from ..common import arch_cutout
 from ..common import door_hinges
+from ..common import drawer_slides
 from ..frameless.types_frameless import CabinetPart
 from ..frameless.types_products import HalfWall as _FramelessHalfWall
 from ..frameless.types_products import SupportFrame as _FramelessSupportFrame
@@ -1580,6 +1581,7 @@ def _remove_interior_part(part):
     # children never sees them. Take them with their host: removing the
     # host alone leaves them behind as loose wire objects that nothing
     # ever collects.
+    drawer_slides.clear(part)
     for sub in list(part.children):
         if sub.get('hb_part_role') != PART_ROLE_DRAWER_BOX_CUTTER:
             continue
@@ -15361,7 +15363,8 @@ class FaceFrameCabinet(GeoNodeCage):
                     if sub.name in bpy.data.objects:
                         bpy.data.objects.remove(sub, do_unlink=True)
                 bpy.data.objects.remove(child, do_unlink=True)
-            elif role in FRONT_PART_ROLES or role == door_hinges.ROLE:
+            elif role in FRONT_PART_ROLES or role in (door_hinges.ROLE,
+                                                       drawer_slides.ROLE):
                 bpy.data.objects.remove(child, do_unlink=True)
 
         if front_type == 'NONE':
@@ -16133,15 +16136,30 @@ class FaceFrameCabinet(GeoNodeCage):
         door_hinges.place_arms(opening_obj, arms, hung,
                                door_hinges.FRAME_ARM_MESH)
 
+    def _slide_name(self, box_obj):
+        """The slide a box runs on: its own pick, else its style's."""
+        name = box_obj.get('DRAWER_SLIDES_NAME')
+        if name:
+            return name
+        style = self._cabinet_style()
+        if style is None:
+            return ''
+        if style.ss_drawer_slides_is_custom:
+            return style.ss_drawer_slides_custom
+        return style.ss_drawer_slides
+
     def _style_hinge(self):
         """The hinge picked on the cabinet's style, '' with no style."""
+        style = self._cabinet_style()
+        return style.finish_hinge if style is not None else ''
+
+    def _cabinet_style(self):
         from ... import hb_project
         scene = hb_project.get_main_scene()
         styles = getattr(getattr(scene, 'hb_face_frame', None),
                          'cabinet_styles', None)
         name = self.obj.get('STYLE_NAME')
-        style = next((s for s in styles or () if s.name == name), None)
-        return style.finish_hinge if style is not None else ''
+        return next((s for s in styles or () if s.name == name), None)
 
     def _create_front_pivot(self, opening_obj):
         """Create an Empty parented to the opening cage, used as the
@@ -17379,6 +17397,15 @@ class FaceFrameCabinet(GeoNodeCage):
         box.obj['HB_BOX_DEPTH_SPACE'] = self._drawer_box_depth_space(
             rect, front_back_y)
         self._stamp_drawer_box_construction(box.obj, op_props)
+        if drawer_slides.shown():
+            riding, fixed = drawer_slides.parts(
+                (box_dx, box_dy, box_dz), op_x - rl, bottom_clr,
+                self._slide_name(box.obj), box.get_input('Material Thickness'))
+            drawer_slides.place(box.obj, riding, box.obj)
+            # The cabinet's half stays put when the drawer opens.
+            drawer_slides.place(
+                pivot_obj.parent, drawer_slides.moved(
+                    fixed, Matrix.Translation((op_x, op_y, op_z))), box.obj)
         if op_props is not None:
             self._spawn_drawer_inserts(box.obj, box_dx, box_dy, box_dz,
                                        op_props)
@@ -18524,6 +18551,12 @@ class FaceFrameCabinet(GeoNodeCage):
         box.set_input('Dim X', dx)
         box.set_input('Dim Y', dy)
         box.set_input('Dim Z', dz)
+        if drawer_slides.shown():
+            # A rollout is drawn closed, so both halves go on its box.
+            riding, fixed = drawer_slides.parts(
+                (dx, dy, dz), solver.ASSEMBLY_SLIDE_GAP, desc['position'][2],
+                self._slide_name(box.obj), box.get_input('Material Thickness'))
+            drawer_slides.place(box.obj, riding + fixed, box.obj)
         if notch_w is not None:
             # _iter_pipe_chase_cut_targets picks this up and booleans the
             # chase cutter into the box. The notch does NOT change the

@@ -3680,6 +3680,28 @@ def _solve_drawer_box(front_obj, box_obj, insert_obj, length, width,
     # The box construction pick and the inserts inside the box.
     from . import interior_items
     interior_items.solve_drawer_inserts(insert_obj, box_obj, dims, hidden)
+    return _solve_drawer_slides(box_obj, system, dims, -left - location[1],
+                                location[0] - bottom)
+
+
+def _solve_drawer_slides(box_obj, system, dims, gap, drop):
+    """Slides for one box, while the project shows them: the half that
+    rides it is placed, the half that stays with the cabinet is returned
+    in the front's space. A Metabox runs on its own steel sides."""
+    from ..common import drawer_slides
+    if (not drawer_slides.shown() or box_obj.hide_viewport
+            or system == 'METABOX'):
+        drawer_slides.clear(box_obj)
+        return []
+    from ...hb_types import GeoNodeObject
+    bought = system not in (DRAWER_BOX_PARAMETRIC, 'WOOD')
+    riding, fixed = drawer_slides.parts(
+        dims, gap, drop, box_obj.get('DRAWER_SLIDES_NAME') or '',
+        GeoNodeObject(box_obj).get_input('Material Thickness'),
+        # A bought box is as deep as the slide it comes with.
+        dims[1] if bought else None)
+    drawer_slides.place(box_obj, riding, box_obj)
+    return drawer_slides.moved(fixed, box_obj.matrix_basis)
 
 
 # Retracting (pocket) doors: they open, then slide back into pockets
@@ -3932,6 +3954,7 @@ def solve_insert_parts(insert_obj):
     angled = angled_front_placement(insert_obj) if has_fronts else None
     notch = pie_cut_notch(insert_obj) if has_fronts else None
     closed_doors = []
+    slides, slides_like = [], insert_obj
 
     for child in list(insert_obj.children):
         if child.get('IS_APPLIANCE_TEXT'):
@@ -4016,6 +4039,7 @@ def solve_insert_parts(insert_obj):
                 cut.set_input('Length', length)
                 if tab_edge == 'BOTTOM':
                     child.location.z += tab_cut
+        closed_basis = child.matrix_basis.copy()
         if child.get('IS_FLIP_UP_DOOR'):
             # The lift splits, opens and fits hardware to the front; the
             # pull goes on the part it leaves at the bottom.
@@ -4067,8 +4091,11 @@ def solve_insert_parts(insert_obj):
                     part.location.y = (offset + thickness if role == 'LEFT_DOOR'
                                        else -offset)
             elif part.get('IS_DRAWER_BOX'):
-                _solve_drawer_box(child, part, insert_obj, length,
-                                  square_width, overlays, false_front)
+                fixed = _solve_drawer_box(child, part, insert_obj, length,
+                                          square_width, overlays, false_front)
+                if fixed:
+                    slides += [(mesh, closed_basis @ m) for mesh, m in fixed]
+                    slides_like = part
                 if angled is not None:
                     # The box stays square to the back (cut to the front
                     # with the carcass), however the front turned.
@@ -4081,6 +4108,8 @@ def solve_insert_parts(insert_obj):
                               thickness)
     if has_fronts:
         _hang_doors(insert_obj, overlays, closed_doors, swing)
+        from ..common import drawer_slides
+        drawer_slides.place(insert_obj, slides, slides_like)
     if 'Door Swing' in insert_obj:
         _solve_pocket_panels(insert_obj, dim_x, dim_y, dim_z)
     if 'Door Swing' in insert_obj and notch is None:

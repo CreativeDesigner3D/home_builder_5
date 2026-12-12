@@ -383,6 +383,27 @@ def _create_rollout_box(interior_obj, desc):
     return box.obj
 
 
+def _solve_rollout_slides(parts):
+    """Slides on the rollouts of an interior, while the project shows
+    them. A rollout is drawn closed, so both halves go on its box."""
+    from ..common import drawer_slides
+    shown = drawer_slides.shown()
+    solver_ff, _types_ff = _face_frame()
+    for obj in parts:
+        if not obj.get('IS_DRAWER_BOX'):
+            continue
+        if not shown:
+            drawer_slides.clear(obj)
+            continue
+        box = GeoNodeDrawerBox(obj)
+        dims = tuple(box.get_input(k) for k in ('Dim X', 'Dim Y', 'Dim Z'))
+        riding, fixed = drawer_slides.parts(
+            dims, solver_ff.ASSEMBLY_SLIDE_GAP, obj.location.z,
+            obj.get('DRAWER_SLIDES_NAME') or '',
+            box.get_input('Material Thickness'))
+        drawer_slides.place(obj, riding + fixed, obj)
+
+
 def _create_bar_storage(interior_obj, desc):
     """A wine or bar storage insert: one mesh built to the opening. Not a
     cutpart -- it is a bought unit, so cut lists leave it out."""
@@ -502,6 +523,7 @@ def solve(interior_obj, force=False):
         if (not force and interior_obj.get(SIGNATURE_KEY) == signature
                 and interior_obj.get(PART_COUNT_KEY) == len(existing)):
             # Parts an older rebuild left in another room come home.
+            _solve_rollout_slides(existing)
             _keep_with(existing, interior_obj)
             return
         for obj in existing:
@@ -525,6 +547,7 @@ def solve(interior_obj, force=False):
                 obj = _create_mesh_part(interior_obj, desc)
                 built.append(obj)
                 painted.append(obj)
+        _solve_rollout_slides(built)
         _keep_with(built, interior_obj)
         root = solver_frameless.cabinet_root(interior_obj)
         _paint(root, painted)

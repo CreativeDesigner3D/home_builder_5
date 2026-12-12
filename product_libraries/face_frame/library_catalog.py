@@ -1282,6 +1282,7 @@ OPTION_PAGES = {
         'scope': 'main',
         'fields': (
             ('bool', 'include_drawer_boxes', "Include Drawer Boxes"),
+            ('bool', 'show_drawer_slides', "Show Drawer Slides"),
             ('enum', 'drawer_box_sizing', "Sizing"),
             ('notes', lambda context: (
                 "Sides 3/16\", Bottom 9/16\", Top 5/16\" min",

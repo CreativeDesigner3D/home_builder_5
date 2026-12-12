@@ -478,6 +478,7 @@ OPTION_PAGES = {
         'scope': 'scene',
         'fields': (
             ('bool', 'include_drawer_boxes', "Include Drawer Boxes"),
+            ('bool', 'show_drawer_slides', "Show Drawer Slides"),
             ('enum', 'drawer_box_system', "Drawer Box"),
         ),
     },

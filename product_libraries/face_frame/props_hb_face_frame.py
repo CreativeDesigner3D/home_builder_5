@@ -34,6 +34,7 @@ from . import gothic_stile
 from . import cabinet_column
 from ..common import bun_foot
 from ..common import door_hinges
+from ..common import drawer_slides
 
 
 # Finish-end / back conditions. Module-level so both Cabinet_Props and
@@ -2111,6 +2112,13 @@ def update_show_style_colors(self, context):
     apply_style_colors(context)
 
 
+def _update_shown_slides(self, context):
+    """A style's slide pick only changes what is built while the project
+    shows drawer slides."""
+    if drawer_slides.shown():
+        door_hinges.rebuild_all()
+
+
 def update_include_drawer_boxes(self, context):
     """Toggle: rebuild every face frame cabinet so drawer boxes are added
     behind drawer/pullout fronts (when True) or removed (when False).
@@ -2840,6 +2848,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             ('KV 8505 Heavy Duty', 'KV 8505 Heavy Duty', ''),
         ],
         default='Tandem BLUMOTION',
+        update=_update_shown_slides,
     )  # type: ignore
     ss_drawer_box_construction: EnumProperty(
         name="Box Construction",
@@ -3053,8 +3062,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
     ss_corner_treatment_custom: StringProperty(name="Corner Treatment", default="", update=_propagate_cabinet_style)  # type: ignore
     ss_fin_opening_edge_is_custom: BoolProperty(name="Custom Fin Opening Edge", default=False)  # type: ignore
     ss_fin_opening_edge_custom: StringProperty(name="Fin Opening Edge", default="")  # type: ignore
-    ss_drawer_slides_is_custom: BoolProperty(name="Custom Drawer Slides", default=False)  # type: ignore
-    ss_drawer_slides_custom: StringProperty(name="Drawer Slides", default="")  # type: ignore
+    ss_drawer_slides_is_custom: BoolProperty(name="Custom Drawer Slides", default=False, update=_update_shown_slides)  # type: ignore
+    ss_drawer_slides_custom: StringProperty(name="Drawer Slides", default="", update=_update_shown_slides)  # type: ignore
     ss_drawer_box_construction_is_custom: BoolProperty(name="Custom Box Construction", default=False)  # type: ignore
     ss_drawer_box_construction_custom: StringProperty(name="Box Construction", default="")  # type: ignore
     # Edge profile drives front geometry (unlike the other ss_* doc
@@ -14893,6 +14902,7 @@ class Face_Frame_Scene_Props(PropertyGroup):
     # (the side opposite the hinge). Drawer pulls use this offset as a
     # margin from one end when not centered.
     show_hinges: door_hinges.switch_property()  # type: ignore
+    show_drawer_slides: drawer_slides.switch_property()  # type: ignore
     pull_horizontal_offset: FloatProperty(
         name="Pull Horizontal Offset",
         description="Distance from the door's unhinged edge to the pull's nearest edge",
@@ -15925,6 +15935,7 @@ class Face_Frame_Scene_Props(PropertyGroup):
 
         col = layout.column(align=True)
         col.prop(props, 'include_drawer_boxes', text="Include Drawer Boxes")
+        col.prop(props, 'show_drawer_slides')
         col.prop(props, 'drawer_box_sizing', text="Sizing")
 
         if props.drawer_box_sizing == 'BLUM_TANDEM':
