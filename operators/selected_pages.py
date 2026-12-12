@@ -111,6 +111,26 @@ def _after_appliance(obj, context):
             panels.rebuild(obj)
 
 
+# The options of the appliance's 3D model, kept by its right-click
+# dialog and shown as a fold on the page.
+MODEL_DIALOG = 'item_appliance_model'
+
+
+def _has_model_options(obj):
+    from ..product_libraries.common import appliance_geo, wood_hoods
+    # A wood hood stands in for the model; its own dialog has it.
+    return (appliance_geo.supports(obj)
+            and not obj.get(wood_hoods.HOOD_STYLE_PROP))
+
+
+def _register_model_dialog():
+    from . import dialog_fields
+    dialog_fields.register(
+        MODEL_DIALOG, 'home_builder.appliance_prompts', "Model Options",
+        skip=('appliance_width', 'appliance_height', 'appliance_depth'),
+        when=_has_model_options)
+
+
 def _set_appliance_label(obj, value):
     """The label drawn on the appliance; blank keeps the one it has."""
     text = str(value).strip()
@@ -772,6 +792,9 @@ def blocks(context, item):
         out.append(('gap', None))
         out.extend(_wall_commands(obj))
         return out
+    if kind == 'appliance':
+        from . import dialog_fields
+        out.extend(dialog_fields.blocks(context, MODEL_DIALOG, obj))
     menu = generic_page.menu_id(context.active_object) or generic_page.menu_id(obj)
     if menu:
         out.append(('gap', None))
@@ -782,13 +805,15 @@ def blocks(context, item):
 def register():
     from . import selected_tab
     _register_schemas()
+    _register_model_dialog()
     # Ahead of the cabinet libraries: a countertop or a door sits under
     # a cabinet or a wall, and is what was picked.
     selected_tab.register_source(SOURCE_KEY, find, blocks, first=True)
 
 
 def unregister():
-    from . import selected_tab, prop_proxy
+    from . import selected_tab, prop_proxy, dialog_fields
     selected_tab.unregister_source(SOURCE_KEY)
+    dialog_fields.unregister(MODEL_DIALOG)
     for key in SCHEMAS:
         prop_proxy.unregister(key)

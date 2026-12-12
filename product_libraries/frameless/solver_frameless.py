@@ -1419,6 +1419,7 @@ def _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z):
     z = tkh + bottom_t - bottom
     length = dim_z - tkh - bottom_t - p.tt + top + bottom
     swing = int(prompt(root, 'Door Swing', 0))
+    from . import edge_pulls
 
     if left is not None:
         x = ld - ft if inset else ld + gap
@@ -1428,7 +1429,8 @@ def _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z):
                  visible=not left.hide_viewport)
         for pull in left.children:
             if pull.get('IS_CABINET_PULL'):
-                _solve_pull(left, pull, length, width, ft, swing == 0)
+                _solve_pull(left, pull, length, width, ft, swing == 0
+                            or edge_pulls.handle_type(left) == 'NONE')
 
     if right is not None:
         x = ld + mt - ft - outer_r if inset else ld + gap * 2.0 + mt
@@ -1438,7 +1440,8 @@ def _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z):
                  visible=not right.hide_viewport)
         for pull in right.children:
             if pull.get('IS_CABINET_PULL'):
-                _solve_pull(right, pull, length, width, ft, swing == 1)
+                _solve_pull(right, pull, length, width, ft, swing == 1
+                            or edge_pulls.handle_type(right) == 'NONE')
 
 
 # An angled front: any straight cabinet can run its front from a left
@@ -1565,9 +1568,12 @@ def _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z):
     set_part(door, loc, length=length, width=width, thickness=ft,
              visible=not door.hide_viewport)
     swing = int(prompt(root, 'Door Swing', 0))
+    from . import edge_pulls
+    # A touch latch door, or one set to no handle, carries no pull.
+    bare = edge_pulls.handle_type(door) == 'NONE'
     for pull in door.children:
         if pull.get('IS_CABINET_PULL'):
-            _solve_pull(door, pull, length, width, ft, False)
+            _solve_pull(door, pull, length, width, ft, bare)
             if swing == 1:
                 # Hinged on the right: the pull goes to the left end.
                 offset = float(prompt(door, 'Handle Horizontal Location', inch(2.0)))
