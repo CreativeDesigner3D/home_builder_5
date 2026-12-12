@@ -1817,6 +1817,10 @@ def layout_slab_countertop(obj):
         _set_part_hidden(child, not show or width <= 0.0)
     from . import materials_closets
     materials_closets.apply_to_part(obj)
+    # Opened for the sinks under it once it is down, not while carried.
+    if not obj.get('hb_preview'):
+        from ..common import appliance_geo
+        appliance_geo.sync_slab_openings(obj)
 
 
 # How closely two cabinets have to line up to be one run under a slab.

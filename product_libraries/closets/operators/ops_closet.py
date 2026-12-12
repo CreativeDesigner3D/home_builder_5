@@ -7500,6 +7500,8 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
                 obj.matrix_world = world
                 # Against a wall its back edge is not banded.
                 materials_closets.apply_to_part(obj)
+            # Down now: open it over the sinks and cooktops it covers.
+            types_closets.layout_slab_countertop(obj)
             for other in context.selected_objects:
                 other.select_set(False)
             obj.select_set(True)

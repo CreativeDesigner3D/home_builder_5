@@ -411,21 +411,30 @@ def defaults_for(cage_obj):
                                       _COMMON_DEFAULTS))
     if cage_obj is not None and cage_obj.get(OVER_RANGE_FLAG):
         opts.update(_OVER_RANGE_DEFAULTS)
-    if appliance_type(cage_obj) == 'SINK' and _laminate_counters():
-        # A laminate top can't take an undermount rim.
-        opts['mount'] = 'DROP_IN'
+    kind = appliance_type(cage_obj)
+    laminate = _laminate_counter_thickness() if kind in (
+        'SINK', 'COOKTOP') else None
+    if laminate is not None:
+        # It sits on the room's laminate top, which can't take an
+        # undermount rim.
+        opts['counter_thickness'] = laminate
+        if kind == 'SINK':
+            opts['mount'] = 'DROP_IN'
     return opts
 
 
-def _laminate_counters():
-    """True when the room's countertops are a laminate construction."""
+def _laminate_counter_thickness():
+    """The thickness of the room's countertops when they are a laminate
+    construction, else None."""
     try:
         from ... import hb_project
         props = getattr(hb_project.get_main_scene(), 'hb_frameless', None)
     except Exception:
-        return False
-    return getattr(props, 'countertop_construction',
-                   'STANDARD') in ('SLAB', 'BUILT_UP')
+        return None
+    if getattr(props, 'countertop_construction',
+               'STANDARD') not in ('SLAB', 'BUILT_UP'):
+        return None
+    return float(props.countertop_thickness)
 
 
 def stored_opts(cage_obj):
@@ -1300,9 +1309,12 @@ def sync_bay_appliance(bay_obj, kind, top_z, max_depth=None):
     dim_x, dim_y = wrap.get_input('Dim X'), wrap.get_input('Dim Y')
     existing = opening_appliance(bay_obj)
     defaults = _DEFAULTS_BY_TYPE.get(kind, _COMMON_DEFAULTS)
-    ct = float(merged_opts(existing).get('counter_thickness', inch(1.5))
-               if existing is not None
-               else defaults.get('counter_thickness', inch(1.5)))
+    if existing is not None:
+        ct = float(merged_opts(existing).get('counter_thickness', inch(1.5)))
+    else:
+        ct = _laminate_counter_thickness()
+        if ct is None:
+            ct = float(defaults.get('counter_thickness', inch(1.5)))
     if kind == 'COOKTOP':
         cls, drop = types_appliances.Cooktop, COOKTOP_DROP
     else:
@@ -2054,6 +2066,91 @@ def refresh_countertops(scene=None):
             countertop_common.rebuild(top)
         else:
             cut_sink_openings(top, countertop_common.world_matrix(top), scene)
+    slabs = [o for o in scene.objects if o.get('hb_loose_kind') == 'COUNTERTOP']
+    if slabs:
+        # A sink carried over from another setting has new holes to make.
+        for sink in _counter_appliances(scene):
+            if any(c.get(TOP_CUTTER_FLAG) for c in sink.children):
+                counter_cutter(sink)
+        for slab in slabs:
+            sync_slab_openings(slab, scene)
+
+
+TOP_CUTTER_FLAG = 'IS_COUNTER_CUTTER'
+_SLAB_CUT_PREFIX = 'Counter Opening'
+
+
+def _counter_appliances(scene):
+    return [o for o in scene.objects if o.get('IS_APPLIANCE')
+            and appliance_type(o) in ('SINK', 'COOKTOP')]
+
+
+def counter_cutter(cage_obj):
+    """The holes a sink or cooktop needs in the countertop over it, as a
+    hidden mesh child for a slab countertop to boolean against. A child
+    of the appliance, so the opening follows it."""
+    cutter = next((c for c in cage_obj.children if c.get(TOP_CUTTER_FLAG)),
+                  None)
+    verts, faces = [], []
+    for bounds in sink_cutout_boxes(cage_obj):
+        _box(verts, faces, *bounds)
+    if cutter is None:
+        cutter = hb_utils.new_object('Counter Cutter',
+                                     bpy.data.meshes.new('Counter Cutter'))
+        cutter.parent = cage_obj
+        cutter[TOP_CUTTER_FLAG] = True
+        cutter.display_type = 'WIRE'
+        cutter.hide_viewport = True
+        cutter.hide_render = True
+        _link_like_cage(cutter, cage_obj)
+    mesh = cutter.data
+    mesh.clear_geometry()
+    mesh.from_pydata(verts, [], faces)
+    mesh.validate()
+    mesh.update()
+    return cutter
+
+
+def sync_slab_openings(slab_obj, scene=None):
+    """Open a slab countertop over every sink and cooktop under it. The
+    slab is a parametric part, so each opening is a live boolean on it
+    rather than a cut in its mesh: its size, banding and cut list stay
+    the whole board's. Returns how many appliances open it."""
+    from . import countertop_common
+    from ... import hb_types
+    scene = scene or bpy.context.scene
+    part = hb_types.GeoNodeCutpart(slab_obj)
+    run, deep, thk = (part.get_input('Length'), part.get_input('Width'),
+                      part.get_input('Thickness'))
+    to_slab = countertop_common.world_matrix(slab_obj).inverted()
+    wanted = []
+    for sink in _counter_appliances(scene):
+        for x0, x1, y0, y1, z0, z1 in sink_cutout_boxes(sink):
+            pts = [to_slab @ (sink.matrix_world @ Vector((x, y, z)))
+                   for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+            lo = [min(p[i] for p in pts) for i in range(3)]
+            hi = [max(p[i] for p in pts) for i in range(3)]
+            if (lo[0] < run and hi[0] > 0.0 and lo[1] < 0.0 and hi[1] > -deep
+                    and lo[2] < thk and hi[2] > 0.0):
+                wanted.append(sink)
+                break
+    have = {}
+    for mod in list(slab_obj.modifiers):
+        if mod.type != 'BOOLEAN' or not mod.name.startswith(_SLAB_CUT_PREFIX):
+            continue
+        cutter = mod.object
+        if cutter is None or cutter.parent not in wanted:
+            slab_obj.modifiers.remove(mod)
+        else:
+            have[cutter.parent] = mod
+    for sink in wanted:
+        if sink in have:
+            continue
+        mod = slab_obj.modifiers.new(_SLAB_CUT_PREFIX, 'BOOLEAN')
+        mod.operation = 'DIFFERENCE'
+        mod.solver = 'EXACT'
+        mod.object = counter_cutter(sink)
+    return len(wanted)
 
 
 def sink_cutout_boxes(cage_obj):
