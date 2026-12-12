@@ -1952,6 +1952,8 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
         _solve_diagonal_toe_kick(root, parts, p, dim_x, dim_y)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
         _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
+    _solve_pie_cut_bay(root, parts, p, dim_x, dim_y,
+                       tkh + (0.0 if p.rb else bt), dim_z - tt)
     _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
 
 
@@ -1990,7 +1992,7 @@ def diagonal_corner_root(obj):
     """The diagonal corner cabinet ``obj`` sits in, when it has a bay."""
     root = cabinet_root(obj)
     if (root is None or root.get('CORNER_TYPE') != 'DIAGONAL'
-            or carcass_kind(root) != 'CORNER_BASE'):
+            or carcass_kind(root) not in CORNER_KINDS):
         return None
     return root
 
@@ -2016,7 +2018,7 @@ def _corner_shelf(root, interior_obj, shelf, z):
     corner, not a strip behind the door."""
     dim_x, dim_y, dim_z = cage_dims(root)
     p = _Prompts(root)
-    p.board_thicknesses(root, carcass_parts(root), 'CORNER_BASE', dim_y)
+    p.board_thicknesses(root, carcass_parts(root), carcass_kind(root), dim_y)
     clip = float(prompt(interior_obj, 'Shelf Clip Gap', inch(0.0625)))
     ins = corner_back_inset() if p.tongue > 0.0 else 0.0
     x0, x1 = ins + p.lbk + clip, dim_x - p.rt - clip
@@ -2074,6 +2076,8 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
+        _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
+    _solve_pie_cut_bay(root, parts, p, dim_x, dim_y, bt, dim_z - tt)
     _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
 
 
@@ -2095,7 +2099,8 @@ def _solve_pie_cut_shelves(root, p, dim_x, dim_y, z0, z1):
     bottom but standing back from the doors, arrayed up the case at
     equal spacing between the bottom (z0) and the top (z1)."""
     shelf = corner_shelf_part(root)
-    if root.get('CORNER_TYPE') != 'PIECUT':
+    if root.get('CORNER_TYPE') != 'PIECUT' or _corner_bay(root) is not None:
+        # A corner with a bay keeps its shelves in the bay's interior.
         if shelf is not None:
             set_part(shelf, shelf.location, visible=False)
         return
@@ -2121,6 +2126,133 @@ def _solve_pie_cut_shelves(root, p, dim_x, dim_y, z0, z1):
                   ('Y', max(-y1 - (rd - setback), 0.0)),
                   ('Route Depth', mt + 0.01)))
     set_array(shelf, SHELF_ARRAY_MOD, qty, spacing + mt)
+
+
+def _corner_bay(root):
+    return next((c for c in root.children
+                 if c.get('IS_FRAMELESS_BAY_CAGE')), None)
+
+
+def corner_shelf_interiors(root):
+    """The shelf interiors in a corner's bay (empty when it has no bay,
+    or nothing but open space and other interiors in it)."""
+    bay = _corner_bay(root)
+    if bay is None:
+        return []
+    return [o for o in bay.children_recursive
+            if o.get('IS_FRAMELESS_INTERIOR_CAGE') and 'Shelf Quantity' in o]
+
+
+def corner_shelf_count(root):
+    """How many adjustable shelves a pie-cut corner has (in each of its
+    openings, when its bay is split)."""
+    if _corner_bay(root) is not None:
+        interiors = corner_shelf_interiors(root)
+        return int(interiors[0].get('Shelf Quantity', 0)) if interiors else 0
+    return max(int(root.get(CORNER_SHELF_QTY_KEY, 0) or 0), 0)
+
+
+def set_corner_shelf_count(root, qty):
+    qty = max(int(qty), 0)
+    if _corner_bay(root) is None:
+        root[CORNER_SHELF_QTY_KEY] = qty
+        return
+    for interior in corner_shelf_interiors(root):
+        interior['Shelf Quantity'] = qty
+        interior[SHELF_QTY_AUTO_KEY] = False
+
+
+# On a pie-cut corner's bay: the inside corner of its two faces, in the
+# bay's own space. Everything past it (more X, less Y) is the notch.
+PIE_CUT_NOTCH_KEY = 'HB_PIE_CUT_NOTCH'
+PIE_CUT_NOTCH_MOD = 'Corner Notch'
+
+
+def _solve_pie_cut_bay(root, parts, p, dim_x, dim_y, z0, z1):
+    """A pie-cut corner's bay: the whole inside of the case as one
+    square box between the side boards and the backs, with the inside
+    corner of the two faces kept on it. Its doors stand on the two faces
+    (see _place_pie_cut_door) and the boards in it are notched to the L
+    (see _notch_pie_cut_bay)."""
+    bay = parts.get('BAY')
+    if bay is None or root.get('CORNER_TYPE') != 'PIECUT':
+        return
+    ld = float(prompt(root, 'Left Depth', dim_y))
+    rd = float(prompt(root, 'Right Depth', dim_y))
+    ins = corner_back_inset() if p.tongue > 0.0 else 0.0
+    x0, y0 = ins + p.lbk, -dim_y + p.lt
+    bay.rotation_euler = (0.0, 0.0, 0.0)
+    set_cage(bay, (x0, y0, z0), dim_x=max(dim_x - p.rt - x0, 0.0),
+             dim_y=max(-(ins + p.rbk) - y0, 0.0), dim_z=max(z1 - z0, 0.0))
+    bay[PIE_CUT_NOTCH_KEY] = (ld - x0, -rd - y0)
+
+
+def pie_cut_notch(obj):
+    """``(x, y)`` of the inside corner of a pie-cut corner's faces, when
+    ``obj`` is that corner's bay or anything in it, else None."""
+    while obj is not None:
+        if obj.get('IS_FRAMELESS_BAY_CAGE'):
+            notch = obj.get(PIE_CUT_NOTCH_KEY)
+            return (float(notch[0]), float(notch[1])) if notch else None
+        obj = obj.parent
+    return None
+
+
+def _set_pie_cut_notch(obj, x, y, depth):
+    """Cut the front right corner, ``x`` by ``y``, out of a cage or a
+    flat board lying in a pie-cut corner's bay."""
+    mod = obj.modifiers.get(PIE_CUT_NOTCH_MOD)
+    if mod is None:
+        cpm = CabinetPartModifier(obj)
+        cpm.add_node('CPM_CORNERNOTCH', PIE_CUT_NOTCH_MOD)
+        cpm.set_input('Flip X', True)
+        cpm.set_input('Flip Y', False)
+        mod = cpm.mod
+        # The cut comes before a shelf is arrayed up the case, so every
+        # copy has it.
+        array = obj.modifiers.find(SHELF_ARRAY_MOD)
+        if array >= 0:
+            obj.modifiers.move(obj.modifiers.find(mod.name), array)
+    set_modifier(obj, PIE_CUT_NOTCH_MOD,
+                 (('X', max(x, 0.0)), ('Y', max(y, 0.0)),
+                  ('Route Depth', depth + 0.01)),
+                 visible=x > 0.0 and y > 0.0)
+
+
+def _notch_pie_cut_bay(bay):
+    """Shape what is in a pie-cut corner's bay to the L: the cages, so
+    they read and pick as the corner does, and the boards lying flat in
+    it. Adjustable shelves stand back from the doors by their setback."""
+    notch = pie_cut_notch(bay)
+    if notch is None:
+        return
+    nx, ny = notch
+
+    def walk(cage_obj, ox, oy):
+        dim_x, dim_y, dim_z = cage_dims(cage_obj)
+        _set_pie_cut_notch(cage_obj, ox + dim_x - nx, ny - oy, dim_z)
+        for child in cage_obj.children:
+            if child.get('IS_CABINET_FRONT') or child.get('IS_APPLIANCE_TEXT'):
+                continue
+            x, y = ox + child.location.x, oy + child.location.y
+            if 'IS_GEONODE_CAGE' in child:
+                walk(child, x, y)
+                continue
+            if child.get(PART_ROLE_KEY) not in ('SHELF', 'SPLITTER',
+                                                'SECTION_SHELF'):
+                continue
+            if any(abs(a) > 1e-6 for a in child.rotation_euler):
+                continue
+            part = GeoNodeCutpart(child)
+            back = 0.0
+            if child.get(PART_ROLE_KEY) == 'SHELF':
+                back = float(prompt(cage_obj, 'Shelf Setback', inch(0.25)))
+                if cage_obj.parent.get('Inset Front'):
+                    back += float(prompt(cage_obj.parent, 'Front Thickness', 0.0))
+            _set_pie_cut_notch(
+                child, x + part.get_input('Length') - (nx - back),
+                ny + back - y, part.get_input('Thickness'))
+    walk(bay, 0.0, 0.0)
 
 
 # The susan set picked for a pie-cut or diagonal corner (an interior
@@ -2505,6 +2637,7 @@ def recalculate_cabinet(obj):
     bay = parts.get('BAY')
     if bay is not None:
         solve_cage_tree(bay)
+        _notch_pie_cut_bay(bay)
         _solve_blind_filler(root, bay)
         _raise_back_over_appliance(root, parts, bay)
         _sync_cooktop_annotation(root, bay)
@@ -2993,7 +3126,7 @@ def link_dims(parent_obj, child_obj, dims):
         if on_left:
             x = -span
     offset = 0.0
-    if parent_obj.get('Inset Front'):
+    if parent_obj.get('Inset Front') and pie_cut_notch(parent_obj) is None:
         offset = float(prompt(parent_obj, 'Front Thickness', 0.0))
     if parent_obj.get('Add Apron'):
         # The interior stops under an apron behind the doors.
@@ -3119,7 +3252,13 @@ def _solve_shelves(interior_obj):
     mt = board_material_thickness(
         shelf, interior_obj,
         float(prompt(interior_obj, 'Material Thickness', inch(0.75))))
-    qty = shelf_quantity(interior_obj, dim_y, dim_z)
+    depth = dim_y
+    if pie_cut_notch(interior_obj) is not None:
+        # Counted at the depth of a wing, not of the whole corner.
+        root = cabinet_root(interior_obj)
+        depth = min(float(prompt(root, 'Left Depth', dim_y)),
+                    float(prompt(root, 'Right Depth', dim_y)))
+    qty = shelf_quantity(interior_obj, depth, dim_z)
     clip_gap = float(prompt(interior_obj, 'Shelf Clip Gap', inch(0.0625)))
     setback = float(prompt(interior_obj, 'Shelf Setback', inch(0.25)))
     blind = blind_reach(interior_obj.parent)
@@ -3134,6 +3273,10 @@ def _solve_shelves(interior_obj):
         setback = max(setback, POCKET_FRONT)
     pocket_l = POCKET_WIDTH if pocket_l else 0.0
     pocket_r = POCKET_WIDTH if pocket_r else 0.0
+    if pie_cut_notch(interior_obj) is not None:
+        # The shelf runs the whole L: the near edge of its box is the
+        # left wing's side board, and the doors are cleared by the notch.
+        setback = clip_gap
     spacing = (dim_z - mt * qty) / (qty + 1)
     # A quantity of zero means no shelves, which the array's own minimum
     # of one could not express.
@@ -3547,7 +3690,8 @@ def pocket_sides(insert_obj):
     """(left, right): which sides of a door insert carry a pocket."""
     if (insert_obj is None
             or int(prompt(insert_obj, DOOR_MECHANISM_KEY, MECH_STANDARD)) != MECH_RETRACTING
-            or 'Door Swing' not in insert_obj):
+            or 'Door Swing' not in insert_obj
+            or pie_cut_notch(insert_obj) is not None):
         return False, False
     swing = int(prompt(insert_obj, 'Door Swing', SWING_DOUBLE))
     return swing in (SWING_LEFT, SWING_DOUBLE), swing in (SWING_RIGHT, SWING_DOUBLE)
@@ -3703,7 +3847,8 @@ def _hang_doors(insert_obj, overlays, closed_doors, swing):
     if not door_hinges.shown():
         return
     pockets = pocket_sides(insert_obj)
-    angled = angled_front_placement(insert_obj) is not None
+    angled = (angled_front_placement(insert_obj) is not None
+              or pie_cut_notch(insert_obj) is not None)
     arms, hung = [], None
     for door, role, closed, length, width in closed_doors:
         left = role == 'LEFT_DOOR'
@@ -3715,6 +3860,54 @@ def _hang_doors(insert_obj, overlays, closed_doors, swing):
                                 overlays[2 if left else 3], closed)
         hung = door
     door_hinges.place_arms(insert_obj, arms, hung)
+
+
+def _place_pie_cut_door(insert_obj, front_obj, role, notch, dims, overlays,
+                        length, thickness, swing):
+    """A door of a pie-cut corner's bay, on its own face: the left door
+    on the left wing, the right door on the right wing, meeting at the
+    inside corner. Hinged left or right the two are one L-shaped door on
+    the hinge of that wing's outer end; as a pair each is hinged at its
+    own outer end. Returns the door's width."""
+    nx, ny = notch
+    dim_x = dims[0]
+    _top, bottom, left, right = overlays
+    inset = bool(insert_obj.get('Inset Front', False))
+    gap = float(prompt(insert_obj, 'Door to Cabinet Gap', inch(0.125)))
+    between = float(prompt(insert_obj, 'Vertical Gap', inch(0.125)))
+    if inset:
+        # Front faces flush with the case; the left door closes the corner.
+        plane, y = nx - thickness, ny + thickness
+        right_x = nx + between
+    else:
+        plane, y = nx + gap, ny - gap
+        right_x = plane + thickness + gap
+    front = GeoNodeCutpart(front_obj)
+    if role == 'LEFT_DOOR':
+        front.set_input('Mirror Y', False)
+        rotation = (0.0, math.radians(-90.0), math.radians(180.0))
+        location, width = (plane, y, -bottom), y + left
+    else:
+        front.set_input('Mirror Y', True)
+        rotation = _FRONT_ROTATION
+        location, width = (right_x, y, -bottom), dim_x + right - right_x
+    front_obj.rotation_euler = rotation
+    set_part(front_obj, location, length=length, width=width,
+             thickness=thickness)
+    amount = open_amount(insert_obj)
+    if amount > 0.0:
+        on_left = (role == 'LEFT_DOOR' if swing == SWING_DOUBLE
+                   else swing == SWING_LEFT)
+        if on_left:
+            pivot = Vector((plane + thickness, -left, 0.0))
+        else:
+            pivot = Vector((dim_x + right, y - thickness, 0.0))
+        rot = Matrix.Rotation((-1.0 if on_left else 1.0) * amount
+                              * DOOR_MAX_SWING, 3, 'Z')
+        front_obj.rotation_euler = (
+            rot @ Euler(rotation).to_matrix()).to_euler('XYZ')
+        front_obj.location = pivot + rot @ (Vector(location) - pivot)
+    return max(width, 0.0)
 
 
 def solve_insert_parts(insert_obj):
@@ -3731,6 +3924,7 @@ def solve_insert_parts(insert_obj):
     else:
         y = -float(prompt(insert_obj, 'Door to Cabinet Gap', inch(0.125)))
     angled = angled_front_placement(insert_obj) if has_fronts else None
+    notch = pie_cut_notch(insert_obj) if has_fronts else None
     closed_doors = []
 
     for child in list(insert_obj.children):
@@ -3762,7 +3956,16 @@ def solve_insert_parts(insert_obj):
             # Closed square again: a tilt opened earlier leaves its angle.
             child.rotation_euler = _FRONT_ROTATION
         length = dim_z + top + bottom
-        if role == 'LEFT_DOOR':
+        pie_cut = notch is not None and role in ('LEFT_DOOR', 'RIGHT_DOOR')
+        # Two doors opening as one carry one pull, on the door away from
+        # the hinge.
+        no_pull = pie_cut and swing == (
+            SWING_LEFT if role == 'LEFT_DOOR' else SWING_RIGHT)
+        if pie_cut:
+            width = _place_pie_cut_door(
+                insert_obj, child, role, notch, (dim_x, dim_y, dim_z),
+                overlays, length, thickness, swing)
+        elif role == 'LEFT_DOOR':
             width = (dim_x + left + right - gap) / 2.0 if swing == SWING_DOUBLE else dim_x + left + right
             set_part(child, (-left, y, -bottom), length=length, width=width,
                      thickness=thickness, visible=swing != SWING_RIGHT)
@@ -3795,7 +3998,8 @@ def solve_insert_parts(insert_obj):
         # stands inside the front's outline.
         from . import edge_pulls
         tab_edge, tab_cut = edge_pulls.tab_allowance(
-            child, child.hide_viewport or bool(child.get('False Front', False)))
+            child, child.hide_viewport or no_pull
+            or bool(child.get('False Front', False)))
         if tab_cut:
             cut = GeoNodeCutpart(child)
             if tab_edge == 'LATCH':
@@ -3812,7 +4016,7 @@ def solve_insert_parts(insert_obj):
             from . import lift_hardware
             length = lift_hardware.solve(insert_obj, child, length, width,
                                          thickness, child.hide_viewport)
-        elif OPEN_KEY in insert_obj:
+        elif OPEN_KEY in insert_obj and not pie_cut:
             retract = None
             pockets = pocket_sides(insert_obj)
             if role == 'LEFT_DOOR' and pockets[0]:
@@ -3841,7 +4045,7 @@ def solve_insert_parts(insert_obj):
                        and not child.get(TILT_OUT_FRONT_TAG))
         from . import edge_pulls
         front_hidden = (false_front if (child.get('IS_DRAWER_FRONT') or child.get('IS_PULLOUT_FRONT'))
-                        else child.hide_viewport)
+                        else child.hide_viewport or no_pull)
         # An edge handle (tab, continuous pull, finger notch) stands in
         # for the pull model.
         by_pull = edge_pulls.handle_type(child) == 'PULL'
@@ -3849,6 +4053,13 @@ def solve_insert_parts(insert_obj):
             if part.get('IS_CABINET_PULL'):
                 _solve_pull(child, part, length, width, thickness,
                             front_hidden or not by_pull)
+                if pie_cut and swing == SWING_DOUBLE:
+                    # Each hinged at its outer end, so the pulls stand at
+                    # the inside corner, the left one clear of the right
+                    # door's thickness.
+                    offset = float(prompt(child, 'Handle Horizontal Location', 0.0))
+                    part.location.y = (offset + thickness if role == 'LEFT_DOOR'
+                                       else -offset)
             elif part.get('IS_DRAWER_BOX'):
                 _solve_drawer_box(child, part, insert_obj, length,
                                   square_width, overlays, false_front)
@@ -3866,6 +4077,7 @@ def solve_insert_parts(insert_obj):
         _hang_doors(insert_obj, overlays, closed_doors, swing)
     if 'Door Swing' in insert_obj:
         _solve_pocket_panels(insert_obj, dim_x, dim_y, dim_z)
+    if 'Door Swing' in insert_obj and notch is None:
         from . import opening_apron
         opening_apron.solve(insert_obj, dim_x, dim_z, top)
 

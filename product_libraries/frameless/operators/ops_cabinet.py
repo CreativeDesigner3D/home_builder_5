@@ -211,8 +211,8 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             self.corner_interior = selected_card._corner_interior().get(
                 cabinet_bp)
         if cabinet_bp.get('CORNER_TYPE') == 'PIECUT':
-            self.corner_shelf_qty = int(cabinet_bp.get(
-                solver_frameless.CORNER_SHELF_QTY_KEY, 0) or 0)
+            self.corner_shelf_qty = solver_frameless.corner_shelf_count(
+                cabinet_bp)
 
         # Get toe kick properties if they exist (BASE and TALL cabinets)
         if 'Toe Kick Height' in cabinet_bp:
@@ -307,9 +307,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 != selected_card._corner_interior().get(obj)):
             obj[solver_frameless.CORNER_INTERIOR_KEY] = self.corner_interior
         if (obj.get('CORNER_TYPE') == 'PIECUT'
-                and self.corner_shelf_qty != int(obj.get(
-                    solver_frameless.CORNER_SHELF_QTY_KEY, 0) or 0)):
-            obj[solver_frameless.CORNER_SHELF_QTY_KEY] = self.corner_shelf_qty
+                and self.corner_shelf_qty
+                != solver_frameless.corner_shelf_count(obj)):
+            solver_frameless.set_corner_shelf_count(obj, self.corner_shelf_qty)
 
         # Set toe kick properties if they exist
         if 'Toe Kick Height' in self.cabinet.obj:
@@ -502,7 +502,7 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 row = col.row(align=True)
                 row.label(text="Interior:")
                 row.prop(self, 'corner_interior', text="")
-            if obj.get('CORNER_TYPE') == 'PIECUT':
+            if self._has(selected_card._shelved_pie_cut):
                 row = col.row(align=True)
                 row.label(text="Adjustable Shelves:")
                 row.prop(self, 'corner_shelf_qty', text="")
@@ -1713,6 +1713,67 @@ def _corner_roots(context):
     return roots
 
 
+def _corner_door_style(root):
+    """The door style a corner's fronts carry, or None."""
+    return next((int(o.get('DOOR_STYLE_INDEX'))
+                 for o in root.children_recursive
+                 if (o.get('IS_DOOR_FRONT') or o.get('IS_DRAWER_FRONT'))
+                 and o.get('DOOR_STYLE_INDEX') is not None), None)
+
+
+def _restyle_corner(root, door_style):
+    """Put a corner's own cabinet style back on its rebuilt parts, and
+    ``door_style`` on its fronts."""
+    main_props = hb_project.get_main_scene().hb_frameless
+    style_index = int(root.get('CABINET_STYLE_INDEX', 0))
+    if main_props.cabinet_styles:
+        if style_index >= len(main_props.cabinet_styles):
+            style_index = 0
+        main_props.cabinet_styles[style_index].assign_style_to_cabinet(root)
+    if door_style is not None and door_style < len(main_props.door_styles):
+        style = main_props.door_styles[door_style]
+        for obj in root.children_recursive:
+            if obj.get('IS_DOOR_FRONT') or obj.get('IS_DRAWER_FRONT'):
+                obj['DOOR_STYLE_INDEX'] = door_style
+                style.assign_style_to_front(obj)
+    solver_frameless.recalculate_cabinet(root)
+
+
+def _corner_contents(root):
+    """``(configuration, shelf count)`` of a corner, to set up the corner
+    that replaces it: a Change Configuration preset, and the shelves
+    behind its doors or None where they follow the opening."""
+    from .. import bay_config
+    bay = next((c for c in root.children if c.get('IS_FRAMELESS_BAY_CAGE')), None)
+    if bay is None:
+        swing = int(root.get('Door Swing', 0))
+        shelves = (solver_frameless.corner_shelf_count(root)
+                   if solver_frameless.CORNER_SHELF_QTY_KEY in root else None)
+        return ('RIGHT_DOOR' if swing == 1 else 'LEFT_DOOR'), shelves
+    interiors = solver_frameless.corner_shelf_interiors(root)
+    shelves = None
+    if interiors and not interiors[0].get(solver_frameless.SHELF_QTY_AUTO_KEY):
+        shelves = int(interiors[0].get('Shelf Quantity', 0))
+    return bay_config.detect(bay), shelves
+
+
+def _set_corner_contents(root, contents):
+    from .. import bay_config
+    config, shelves = contents
+    bay = next((c for c in root.children if c.get('IS_FRAMELESS_BAY_CAGE')), None)
+    if bay is None:
+        return
+    # A front the other style cannot hold (drawers in a pie cut) stays
+    # as the doors a new corner comes with.
+    offered = [k for k, _label in bay_config.PRESETS[bay_config.cabinet_kind(bay)]]
+    if config in offered and config != bay_config.detect(bay):
+        with bpy.context.temp_override(active_object=bay, object=bay,
+                                       selected_objects=[bay]):
+            bpy.ops.hb_frameless.change_bay_opening(opening_type=config)
+    if shelves is not None:
+        solver_frameless.set_corner_shelf_count(root, shelves)
+
+
 def change_corner_style(context, root, corner_type):
     """Rebuild a frameless corner cabinet as the other corner style
     (DIAGONAL or PIECUT) in its place: same wall, position, size and
@@ -1726,10 +1787,8 @@ def change_corner_style(context, root, corner_type):
         return None
     old = hb_types.GeoNodeCage(root)
     dims = [old.get_input(n) for n in ('Dim X', 'Dim Y', 'Dim Z')]
-    door_style = next((int(o.get('DOOR_STYLE_INDEX'))
-                       for o in root.children_recursive
-                       if (o.get('IS_DOOR_FRONT') or o.get('IS_DRAWER_FRONT'))
-                       and o.get('DOOR_STYLE_INDEX') is not None), None)
+    door_style = _corner_door_style(root)
+    contents = _corner_contents(root)
     keep = {k: root[k] for k in root.keys()
             if k not in _CORNER_OWN_KEYS
             and isinstance(root[k], (int, float, str, bool))}
@@ -1767,19 +1826,9 @@ def change_corner_style(context, root, corner_type):
     hb_utils.delete_obj_and_children(root)
     new.name = name
 
-    main_props = hb_project.get_main_scene().hb_frameless
-    style_index = int(new.get('CABINET_STYLE_INDEX', 0))
-    if main_props.cabinet_styles:
-        if style_index >= len(main_props.cabinet_styles):
-            style_index = 0
-        main_props.cabinet_styles[style_index].assign_style_to_cabinet(new)
-    if door_style is not None and door_style < len(main_props.door_styles):
-        style = main_props.door_styles[door_style]
-        for obj in new.children_recursive:
-            if obj.get('IS_DOOR_FRONT') or obj.get('IS_DRAWER_FRONT'):
-                obj['DOOR_STYLE_INDEX'] = door_style
-                style.assign_style_to_front(obj)
     solver_frameless.recalculate_cabinet(new)
+    _set_corner_contents(new, contents)
+    _restyle_corner(new, door_style)
     hb_utils.note_parent_change()
     return new
 
@@ -1822,11 +1871,10 @@ class hb_frameless_OT_change_corner_style(bpy.types.Operator):
 
 
 class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
-    """Swap a diagonal corner's fixed door for a bay with a door in it,
-    so Change Bay / Opening and the other bay commands work on it"""
+    """Swap a corner's fixed doors for a bay with doors in it, so Change Bay / Opening and the other bay commands work on it"""
     bl_idname = "hb_frameless.add_corner_opening"
     bl_label = "Make Corner Opening Editable"
-    bl_description = ("Give this diagonal corner a bay, so its door can be "
+    bl_description = ("Give this corner cabinet a bay, so its doors can be "
                       "changed to other openings (doors, shelves, open)")
     bl_options = {'UNDO'}
 
@@ -1836,7 +1884,7 @@ class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
         for obj in context.selected_objects or [context.active_object]:
             root = solver_frameless.cabinet_root(obj) if obj else None
             if (root is not None and root not in roots
-                    and root.get('CORNER_TYPE') == 'DIAGONAL'
+                    and root.get('CORNER_TYPE') in ('DIAGONAL', 'PIECUT')
                     and not any(c.get('IS_FRAMELESS_BAY_CAGE')
                                 for c in root.children)):
                 roots.append(root)
@@ -1849,8 +1897,11 @@ class hb_frameless_OT_add_corner_opening(bpy.types.Operator):
     def execute(self, context):
         done = 0
         for root in self._targets(context):
+            door_style = _corner_door_style(root)
             if types_frameless.add_corner_opening(root) is not None:
+                _restyle_corner(root, door_style)
                 done += 1
+        hb_utils.note_parent_change()
         self.report({'INFO'}, f"{done} corner cabinet(s) now have an editable opening")
         return {'FINISHED'}
 

@@ -71,6 +71,18 @@ PRESETS = {
     ),
 }
 
+# A pie-cut corner's two faces take doors, stacked or not, or stay open:
+# a drawer or pullout has no way out of the L.
+PIE_CUT_KEYS = (
+    'LEFT_DOOR', 'RIGHT_DOOR', 'DOUBLE_DOORS',
+    'LEFT_STACKED_DOOR', 'RIGHT_STACKED_DOOR', 'DOUBLE_STACKED_DOOR',
+    'LEFT_3_STACKED_DOOR', 'RIGHT_3_STACKED_DOOR', 'DOUBLE_3_STACKED_DOOR',
+    'OPEN_WITH_SHELVES', 'OPEN')
+PIE_CUT = 'PIECUT'
+PRESETS[PIE_CUT] = tuple(p for p in PRESETS['TALL'] if p[0] in PIE_CUT_KEYS)
+# What fits behind its doors.
+PIE_CUT_INTERIORS = ('SHELVES', 'EMPTY')
+
 # The fronts each preset builds, top to bottom.
 SIGNATURES = {
     'LEFT_DOOR': ('D0',),
@@ -107,10 +119,20 @@ SIGNATURES = {
 }
 
 
+def in_pie_cut(obj):
+    """Whether ``obj`` is a pie-cut corner cabinet or part of one."""
+    from . import solver_frameless
+    root = solver_frameless.cabinet_root(obj) if obj is not None else None
+    return root is not None and root.get('CORNER_TYPE') == PIE_CUT
+
+
 def cabinet_kind(bay_obj):
-    """The preset list a bay takes: its cabinet's type, base otherwise."""
+    """The preset list a bay takes: its cabinet's type, base otherwise,
+    and a pie-cut corner's own."""
     from ... import hb_utils
     root = hb_utils.get_cabinet_bp(bay_obj)
+    if in_pie_cut(root):
+        return PIE_CUT
     kind = root.get('CABINET_TYPE', 'BASE') if root is not None else 'BASE'
     return kind if kind in PRESETS else 'BASE'
 

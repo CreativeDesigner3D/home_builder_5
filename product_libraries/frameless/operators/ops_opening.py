@@ -602,6 +602,15 @@ class hb_frameless_OT_change_bay_opening(bpy.types.Operator):
             self.report({'ERROR'}, "Could not find any bays in selection")
             return {'CANCELLED'}
         
+        # A pie-cut corner only takes doors or an open front.
+        from .. import bay_config
+        if self.opening_type not in bay_config.PIE_CUT_KEYS:
+            bay_objs = [b for b in bay_objs if not bay_config.in_pie_cut(b)]
+            if not bay_objs:
+                self.report({'WARNING'},
+                            "A pie-cut corner takes doors or an open front")
+                return {'CANCELLED'}
+        
         # Track cabinets that need style reassignment
         cabinets_to_update = set()
         
@@ -1213,6 +1222,14 @@ class hb_frameless_OT_change_opening_type(bpy.types.Operator):
         if not names:
             self.report({'ERROR'}, "Could not find opening")
             return {'CANCELLED'}
+        from .. import bay_config
+        if self.opening_type not in bay_config.PIE_CUT_KEYS:
+            names = [n for n in names
+                     if not bay_config.in_pie_cut(bpy.data.objects.get(n))]
+            if not names:
+                self.report({'WARNING'},
+                            "A pie-cut corner takes doors or an open front")
+                return {'CANCELLED'}
         for name in names:
             opening_obj = bpy.data.objects.get(name)
             if opening_obj is not None:

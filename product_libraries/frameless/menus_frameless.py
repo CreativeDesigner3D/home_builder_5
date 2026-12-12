@@ -171,7 +171,7 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
         root = obj
         while root is not None and root.get('CORNER_TYPE') is None:
             root = root.parent
-        if (root is not None and root.get('CORNER_TYPE') == 'DIAGONAL'
+        if (root is not None and root.get('CORNER_TYPE') in ('DIAGONAL', 'PIECUT')
                 and not any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root.children)):
             layout.operator("hb_frameless.add_corner_opening",
                             text="Make Corner Opening Editable")
@@ -270,6 +270,12 @@ class HOME_BUILDER_MT_bay_change_configuration(bpy.types.Menu):
                 if cabinet_bp:
                     cabinet_type = cabinet_bp.get('CABINET_TYPE', 'BASE')
         
+        from . import bay_config
+        if obj is not None and bay_config.in_pie_cut(obj):
+            for key, label in bay_config.PRESETS[bay_config.PIE_CUT]:
+                layout.operator("hb_frameless.change_bay_opening",
+                                text=label).opening_type = key
+            return
         if cabinet_type == 'BASE':
             self.draw_base_options(layout)
         elif cabinet_type == 'UPPER':
@@ -419,10 +425,15 @@ class HOME_BUILDER_MT_opening_change(bpy.types.Menu):
     bl_label = "Change Opening"
 
     def draw(self, context):
+        from . import bay_config
         layout = self.layout
         layout.operator("hb_frameless.change_opening_type", text=DL.LEFT_SWING).opening_type = 'LEFT_DOOR'
         layout.operator("hb_frameless.change_opening_type", text=DL.RIGHT_SWING).opening_type = 'RIGHT_DOOR'
         layout.operator("hb_frameless.change_opening_type", text=DL.DOUBLE).opening_type = 'DOUBLE_DOORS'
+        if bay_config.in_pie_cut(context.object):
+            layout.operator("hb_frameless.change_opening_type", text="Open (No Front)").opening_type = 'OPEN'
+            layout.operator("hb_frameless.change_opening_type", text="Open with Shelves").opening_type = 'OPEN_WITH_SHELVES'
+            return
         layout.operator("hb_frameless.change_opening_type", text=DL.LIFT_UP).opening_type = 'FLIP_UP_DOOR'
         layout.separator()
         layout.operator("hb_frameless.change_opening_type", text="Drawer").opening_type = 'SINGLE_DRAWER'
@@ -443,8 +454,8 @@ class HOME_BUILDER_MT_door_front_commands(bpy.types.Menu):
 
     def draw(self, context):
         layout = self.layout
-        if (context.object is not None
-                and context.object.get('hb_part_role') == 'DIAGONAL_DOOR'):
+        from .operators import ops_cabinet
+        if ops_cabinet.hb_frameless_OT_add_corner_opening.poll(context):
             layout.operator("hb_frameless.add_corner_opening",
                             text="Make Corner Opening Editable")
             layout.separator()
@@ -484,6 +495,10 @@ class HOME_BUILDER_MT_interior_change(bpy.types.Menu):
     def draw(self, context):
         layout = self.layout
         layout.operator("hb_frameless.change_interior_type", text="Shelves").interior_type = 'SHELVES'
+        from . import bay_config
+        if bay_config.in_pie_cut(context.object):
+            layout.operator("hb_frameless.change_interior_type", text="Empty (No Interior)").interior_type = 'EMPTY'
+            return
         layout.operator("hb_frameless.change_interior_type", text="Roll-outs").interior_type = 'ROLLOUTS'
         layout.operator("hb_frameless.change_interior_type", text="Roll-out Shelves").interior_type = 'PULLOUT_SHELVES'
         layout.operator("hb_frameless.change_interior_type", text="Tray Dividers").interior_type = 'TRAY_DIVIDERS'

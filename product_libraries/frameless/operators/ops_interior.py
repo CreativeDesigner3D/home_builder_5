@@ -716,6 +716,12 @@ class hb_frameless_OT_change_interior_type(bpy.types.Operator):
         if not parent_opening:
             self.report({'ERROR'}, "Could not find parent opening")
             return {'CANCELLED'}
+        from .. import bay_config
+        if (self.interior_type not in bay_config.PIE_CUT_INTERIORS
+                and bay_config.in_pie_cut(parent_opening)):
+            self.report({'WARNING'},
+                        "Only shelves fit inside a pie-cut corner")
+            return {'CANCELLED'}
 
         # Delete the old interior
         if interior_bp:

@@ -2118,23 +2118,6 @@ class InteriorSplitterHorizontal(CabinetInterior):
                 sw.distance_value = self.section_sizes[i - 1]
 
 
-def _add_angled_face_door(cabinet):
-    """One door on a cabinet's angled face (a diagonal corner or an
-    angled end), hinged left or right; the solver places it."""
-    cabinet.add_property('Front Thickness', 'DISTANCE', default_front_thickness())
-    cabinet.add_property('Door to Cabinet Gap', 'DISTANCE', inch(.125))
-    cabinet.add_property('Top Reveal', 'DISTANCE', inch(.125))
-    cabinet.add_property('Bottom Reveal', 'DISTANCE', inch(0))
-    cabinet.add_property('Outer Reveal', 'DISTANCE', inch(.0625))
-    cabinet.add_property("Door Swing", 'COMBOBOX', 0, combobox_items=["Left", "Right"])
-    door = CabinetDoor()
-    door.door_pull_location = cabinet.door_pull_location
-    door.create("Diagonal Door")
-    door.obj.parent = cabinet.obj
-    door.set_input("Mirror Y", True)
-    door.obj[solver_frameless.PART_ROLE_KEY] = 'DIAGONAL_DOOR'
-
-
 def add_corner_shelf_part(root_obj):
     """The one shelf a pie-cut corner's adjustable shelves are arrayed
     from: L-shaped by the same notch as the bottom. The solver sizes it."""
@@ -2153,13 +2136,15 @@ def add_corner_shelf_part(root_obj):
 
 
 def add_corner_opening(root_obj, swing=None):
-    """Give a diagonal corner a bay holding a door, in place of the
-    fixed diagonal door: the bay turns onto the angled face, so Change
-    Bay / Opening and the other bay commands work on it like on any
-    cabinet. An old diagonal door is removed and its swing kept.
-    Returns the bay, or None when the cabinet is not a diagonal corner
-    or already has one."""
-    if root_obj.get('CORNER_TYPE') != 'DIAGONAL':
+    """Give a corner cabinet a bay holding its doors, in place of the
+    fixed ones, so Change Bay / Opening and the other bay commands work
+    on it like on any cabinet. A diagonal corner's bay turns onto the
+    angled face; a pie cut's fills the L, with a door on each face. The
+    old doors go; their swing, reveals and the shelf count are kept.
+    Returns the bay, or None when the cabinet is not a corner or already
+    has one."""
+    corner_type = root_obj.get('CORNER_TYPE')
+    if corner_type not in ('DIAGONAL', 'PIECUT'):
         return None
     if any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root_obj.children):
         return None
@@ -2169,21 +2154,45 @@ def add_corner_opening(root_obj, swing=None):
     # where it was.
     reveals = {key: root_obj[src] for key, src in (
         ('Top Reveal', 'Top Reveal'), ('Bottom Reveal', 'Bottom Reveal'),
-        ('Left Reveal', 'Outer Reveal'), ('Right Reveal', 'Outer Reveal'))
+        ('Left Reveal', 'Outer Reveal'), ('Right Reveal', 'Outer Reveal'),
+        ('Front Thickness', 'Front Thickness'),
+        ('Door to Cabinet Gap', 'Door to Cabinet Gap'),
+        ('Inset Front', 'Inset Front'), ('Inset Reveal', 'Inset Reveal'),
+        ('Half Overlay Top', 'Half Overlay Top'),
+        ('Half Overlay Bottom', 'Half Overlay Bottom'),
+        ('Half Overlay Left', 'Half Overlay Outer'),
+        ('Half Overlay Right', 'Half Overlay Outer'),
+        ('Vertical Gap', 'Vertical Gap'))
         if src in root_obj}
+    shelves = root_obj.get(solver_frameless.CORNER_SHELF_QTY_KEY)
+    fixed_doors = False
     for child in list(root_obj.children):
-        if child.get(solver_frameless.PART_ROLE_KEY) == 'DIAGONAL_DOOR':
+        role = child.get(solver_frameless.PART_ROLE_KEY)
+        if (role in ('DIAGONAL_DOOR', 'LEFT_DOOR', 'RIGHT_DOOR',
+                     'CORNER_OVERLAY')
+                or child.get(solver_frameless.CORNER_SHELF_TAG)):
+            fixed_doors = fixed_doors or role != 'CORNER_OVERLAY'
             for obj in list(child.children_recursive) + [child]:
                 bpy.data.objects.remove(obj, do_unlink=True)
     cabinet = CornerCabinet(root_obj)
     bay = cabinet._add_carcass_bay()
     doors = Doors()
-    doors.door_pull_location = 'Tall' if root_obj.get('CABINET_TYPE') == 'TALL' else 'Base'
+    doors.door_pull_location = {'TALL': 'Tall', 'UPPER': 'Upper'}.get(
+        root_obj.get('CABINET_TYPE'), 'Base')
+    if corner_type == 'PIECUT':
+        doors.seed_shelves = True
     cabinet.add_cage_to_bay(doors)
     doors.obj['Door Swing'] = min(max(swing, 0), 1)
     for key, value in reveals.items():
         if key in doors.obj:
             doors.obj[key] = value
+    if corner_type == 'PIECUT' and fixed_doors:
+        # A corner already drawn keeps the shelves it had, none included.
+        solver_frameless.set_corner_shelf_count(root_obj, shelves or 0)
+    # These are the opening's to say from here on.
+    for key in ('Door Swing', solver_frameless.CORNER_SHELF_QTY_KEY):
+        if key in root_obj:
+            del root_obj[key]
     solver_frameless.recalculate_cabinet(root_obj)
     return bay.obj
 
@@ -2234,67 +2243,6 @@ class CornerCabinet(Cabinet):
         Default is no bays (no doors).
         """
         pass
-
-    def add_corner_doors(self):
-        """Add a single door to each front face of the pie-cut notch.
-
-        Left door covers the notch X-face (at Y=-rd, running in +X).
-        Right door covers the notch Y-face (at X=ld, running in -Y).
-        Both doors hinge from the notch corner.
-
-        Overlay edges:
-          Top/Bottom: full overlay over horizontal carcass panels
-          Outer: full overlay over adjacent side panel
-          Inner (corner): half gap between the two doors
-
-        The doors and their pulls are placed by the solver.
-        """
-        # Overlay properties
-        self.add_property('Front Thickness', 'DISTANCE', default_front_thickness())
-        self.add_property('Door to Cabinet Gap', 'DISTANCE', inch(.125))
-        self.add_property('Inset Front', 'CHECKBOX', False)
-        self.add_property('Inset Reveal', 'DISTANCE', inch(.125))
-        self.add_property('Half Overlay Top', 'CHECKBOX', False)
-        self.add_property('Half Overlay Bottom', 'CHECKBOX', False)
-        self.add_property('Half Overlay Outer', 'CHECKBOX', False)
-        self.add_property('Top Reveal', 'DISTANCE', inch(.125))
-        self.add_property('Bottom Reveal', 'DISTANCE', inch(0))
-        self.add_property('Outer Reveal', 'DISTANCE', inch(.0625))
-        self.add_property('Vertical Gap', 'DISTANCE', inch(.125))
-
-        # Overlay values, written by the solver from the prompts above
-        overlay_obj = self.add_empty('Corner Overlay Calc')
-        overlay_obj.home_builder.add_property("Overlay Top", 'DISTANCE', 0.0)
-        overlay_obj.home_builder.add_property("Overlay Bottom", 'DISTANCE', 0.0)
-        overlay_obj.home_builder.add_property("Overlay Outer", 'DISTANCE', 0.0)
-        overlay_obj[solver_frameless.PART_ROLE_KEY] = 'CORNER_OVERLAY'
-
-        # Door swing: determines which door gets a pull handle
-        self.add_property("Door Swing", 'COMBOBOX', 0, combobox_items=["Left", "Right"])
-
-        # --- Left door (notch X-face) ---
-        left_door = CabinetDoor()
-        left_door.door_pull_location = self.door_pull_location
-        left_door.create("Left Door")
-        left_door.obj.parent = self.obj
-        left_door.obj.rotation_euler.y = math.radians(-90)
-        left_door.obj.rotation_euler.z = math.radians(180)
-        left_door.obj[solver_frameless.PART_ROLE_KEY] = 'LEFT_DOOR'
-
-        # --- Right door (notch Y-face) ---
-        right_door = CabinetDoor()
-        right_door.door_pull_location = self.door_pull_location
-        right_door.create("Right Door")
-        right_door.obj.parent = self.obj
-        right_door.obj.rotation_euler.x = math.radians(90)
-        right_door.obj.rotation_euler.y = math.radians(-90)
-        right_door.set_input("Mirror Y", True)
-        right_door.obj[solver_frameless.PART_ROLE_KEY] = 'RIGHT_DOOR'
-
-    def add_diagonal_door(self):
-        """One door on the angled face of a diagonal corner, hinged left
-        or right; the solver places it."""
-        _add_angled_face_door(self)
 
     def _add_corner_leg_levelers(self):
         """Add leg leveler hardware at the four outer corners of the L."""
@@ -2452,11 +2400,8 @@ class PieCutCornerBaseCabinet(CornerCabinet):
         self.obj['CORNER_TYPE'] = 'PIECUT'
         self.obj['IS_CORNER_CABINET'] = True
         _add_pie_cut_cage_notch(self)
-        self.add_corner_doors()
-        # New pie-cut corners come with the catalog's shelf count.
-        self.obj[solver_frameless.CORNER_SHELF_QTY_KEY] = (
-            solver_frameless.table_shelf_quantity(self.depth, self.height))
-        solver_frameless.recalculate_cabinet(self.obj)
+        # The doors, and the catalog's shelf count behind them.
+        add_corner_opening(self.obj, swing=0)
 
     def add_corner_modifier(self, part):
         _add_pie_cut_part_notch(part)
@@ -2504,11 +2449,8 @@ class PieCutCornerTallCabinet(CornerCabinet):
         self.obj['CORNER_TYPE'] = 'PIECUT'
         self.obj['IS_CORNER_CABINET'] = True
         _add_pie_cut_cage_notch(self)
-        self.add_corner_doors()
-        # New pie-cut corners come with the catalog's shelf count.
-        self.obj[solver_frameless.CORNER_SHELF_QTY_KEY] = (
-            solver_frameless.table_shelf_quantity(self.depth, self.height))
-        solver_frameless.recalculate_cabinet(self.obj)
+        # The doors, and the catalog's shelf count behind them.
+        add_corner_opening(self.obj, swing=0)
 
     def add_corner_modifier(self, part):
         _add_pie_cut_part_notch(part)
@@ -2534,8 +2476,7 @@ class DiagonalCornerUpperCabinet(CornerCabinet):
         # An upper has no toe kick; the door reads these as zero.
         self.add_property('Toe Kick Height', 'DISTANCE', 0)
         self.add_property('Remove Bottom', 'CHECKBOX', False)
-        self.add_diagonal_door()
-        solver_frameless.recalculate_cabinet(self.obj)
+        add_corner_opening(self.obj, swing=0)
 
     def add_corner_modifier(self, part):
         chamfer = part.add_part_modifier('CPM_CHAMFER', 'Chamfer')
@@ -2559,15 +2500,12 @@ class PieCutCornerUpperCabinet(CornerCabinet):
         self.obj['CABINET_TYPE'] = 'UPPER'
         self.obj['CORNER_TYPE'] = 'PIECUT'
         self.obj['IS_CORNER_CABINET'] = True
-        # Add properties that add_corner_doors expects (upper has no toe kick)
+        # An upper has no toe kick; the corner reads these as zero.
         self.add_property('Toe Kick Height', 'DISTANCE', 0)
         self.add_property('Remove Bottom', 'CHECKBOX', False)
         _add_pie_cut_cage_notch(self)
-        self.add_corner_doors()
-        # New pie-cut corners come with the catalog's shelf count.
-        self.obj[solver_frameless.CORNER_SHELF_QTY_KEY] = (
-            solver_frameless.table_shelf_quantity(self.depth, self.height))
-        solver_frameless.recalculate_cabinet(self.obj)
+        # The doors, and the catalog's shelf count behind them.
+        add_corner_opening(self.obj, swing=0)
 
     def add_corner_modifier(self, part):
         _add_pie_cut_part_notch(part)

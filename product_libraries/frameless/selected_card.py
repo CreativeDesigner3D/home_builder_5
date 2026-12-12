@@ -800,6 +800,25 @@ def _pie_cut_corner(owner):
     return owner.id_data.get('CORNER_TYPE') == 'PIECUT'
 
 
+def _shelved_pie_cut(owner):
+    """A pie-cut corner that can hold adjustable shelves: one with fixed
+    doors, or with a shelf interior in its bay."""
+    from . import solver_frameless
+    root = owner.id_data
+    return _pie_cut_corner(owner) and (
+        not any(c.get('IS_FRAMELESS_BAY_CAGE') for c in root.children)
+        or bool(solver_frameless.corner_shelf_interiors(root)))
+
+
+def _corner_shelf_qty():
+    from ...operators import prop_proxy
+    from . import solver_frameless
+    return prop_proxy.computed(
+        lambda obj: solver_frameless.corner_shelf_count(obj),
+        lambda obj, value: solver_frameless.set_corner_shelf_count(obj, value),
+        type='INT', hard_min=0, hard_max=20)
+
+
 def _top_off_floor():
     from ...operators import prop_proxy
 
@@ -1127,8 +1146,7 @@ def _register_schemas():
         'left_depth': P.length('Left Depth'),
         'right_depth': P.length('Right Depth'),
         'corner_interior': _corner_interior(),
-        'corner_shelf_qty': P.number(solver_frameless.CORNER_SHELF_QTY_KEY,
-                                     0, hard_max=20),
+        'corner_shelf_qty': _corner_shelf_qty(),
         'material_thickness': P.length('Material Thickness', units.inch(0.75)),
         'leg_leveler_inset': P.length('Leg Leveler Inset'),
         'base_top_construction': P.index_enum(
@@ -1267,7 +1285,7 @@ def _cabinet_fields(root):
                 ('enum', 'corner_interior', "Interior",
                  {'when': _susan_corner}),
                 ('number', 'corner_shelf_qty', "Adjustable Shelves",
-                 {'when': _pie_cut_corner}),
+                 {'when': _shelved_pie_cut}),
             )}),
         ('group', 'fl_cab_construction', "Construction", {
             'icon': 'cab_construction', 'summary': _construction_summary,
