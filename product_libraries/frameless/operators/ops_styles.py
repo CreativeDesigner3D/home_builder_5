@@ -517,6 +517,7 @@ class hb_frameless_OT_duplicate_cabinet_style(bpy.types.Operator):
         # set to Custom paints with it.
         for prop in ('custom_material_name', 'custom_material_sku',
                      'custom_sheet_width', 'custom_sheet_length',
+                     'custom_two_sided',
                      'custom_material_image', 'custom_band_name',
                      'custom_band_sku', 'custom_band_unit',
                      'custom_band_roll_length', 'custom_material',

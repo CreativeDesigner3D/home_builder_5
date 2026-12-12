@@ -1926,6 +1926,14 @@ class Frameless_Cabinet_Style(PropertyGroup):
         min=0.0,
         update=update_custom_material,
     )  # type: ignore
+    custom_two_sided: BoolProperty(
+        name="Same Both Faces",
+        description="The custom sheet is made the same on both faces, so "
+                    "a finished part is that material right through. Off: "
+                    "its inside face takes the interior material",
+        default=True,
+        update=update_custom_material,
+    )  # type: ignore
     custom_material_image: StringProperty(
         name="Material Image",
         description="A picture of the material, shown on the cabinets "
@@ -2183,6 +2191,8 @@ class Frameless_Cabinet_Style(PropertyGroup):
     def exterior_two_sided(self):
         """True when the exterior is a board made the same both faces,
         so a part is that or the interior material right through."""
+        if self.sheet_material == CUSTOM_MATERIAL:
+            return bool(self.custom_two_sided)
         from . import sheet_faces
         return sheet_faces.is_two_sided(self.sheet_material)
 
@@ -2380,6 +2390,8 @@ class Frameless_Cabinet_Style(PropertyGroup):
             col.prop(self, "custom_material_sku", text="SKU")
             col.prop(self, "custom_sheet_width", text="Sheet Width")
             col.prop(self, "custom_sheet_length", text="Sheet Length")
+            if self.sheet_material == CUSTOM_MATERIAL:
+                col.prop(self, "custom_two_sided", text="Same Both Faces")
             col.prop(self, "custom_material_image", text="Picture")
         if self.uses_custom_band():
             col = box.column(align=True)

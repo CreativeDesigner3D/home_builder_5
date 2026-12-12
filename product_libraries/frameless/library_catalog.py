@@ -307,6 +307,8 @@ OPTION_PAGES = {
              {'when': lambda s: s.uses_custom_material()}),
             ('distance', 'custom_sheet_length', "Sheet Length",
              {'when': lambda s: s.uses_custom_material()}),
+            ('bool', 'custom_two_sided', "Same Both Faces",
+             {'when': lambda s: s.sheet_material == 'CUSTOM'}),
             ('file', 'custom_material_image', "Picture",
              {'when': lambda s: s.uses_custom_material()}),
             ('label', None, "Custom Edgebanding",
