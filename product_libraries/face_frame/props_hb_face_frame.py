@@ -7656,6 +7656,14 @@ def _update_cabinet_dim(self, context):
     types_face_frame.recalculate_face_frame_cabinet(obj)
 
 
+def _update_hinge_count(self, context):
+    """A door hangs on two hinges or more; 0 counts them by its height."""
+    if self.hinge_count == 1:
+        self.hinge_count = 2
+        return
+    _update_cabinet_dim(self, context)
+
+
 def _update_insert_half(self, context):
     """Place In changed on a drawer insert. An insert kept to one half
     needs the removable divider down the middle to hold it there, so
@@ -13609,6 +13617,62 @@ class Face_Frame_Opening_Props(PropertyGroup):
     ]
     hinge_side: EnumProperty(
         name="Hinge Side", items=HINGE_SIDE_ITEMS, default='RIGHT',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+
+    # Where the hinges sit on this opening's doors, for jobs that place
+    # them by hand (clear of a rollout, say). Read by the 3D hinges and
+    # the drawings made from them (common/door_hinges.positions).
+    hinge_layout: EnumProperty(
+        name="Hinge Positions",
+        description="Where the hinges sit on this opening's doors",
+        items=[('AUTO', "Standard", "Counted by the height of the door and "
+                                    "spaced evenly, 3\" in from each end"),
+               ('CUSTOM', "Custom", "Set how many and where")],
+        default='AUTO', update=_update_cabinet_dim,
+    )  # type: ignore
+    hinge_count: IntProperty(
+        name="Hinges per Door",
+        description="Hinges on each door; 0 goes by the height of the door",
+        default=0, min=0, max=7, update=_update_hinge_count,
+    )  # type: ignore
+    hinge_from_top: FloatProperty(
+        name="From Top",
+        description="Top of the door to the center of its top hinge",
+        default=units.inch(3.0), min=units.inch(1.0), unit='LENGTH',
+        precision=4, update=_update_cabinet_dim,
+    )  # type: ignore
+    hinge_from_bottom: FloatProperty(
+        name="From Bottom",
+        description="Bottom of the door to the center of its bottom hinge",
+        default=units.inch(3.0), min=units.inch(1.0), unit='LENGTH',
+        precision=4, update=_update_cabinet_dim,
+    )  # type: ignore
+    _HINGE_MIDDLE_TIP = ("Bottom of the door to the center of this hinge, "
+                         "counting up; 0 spaces it evenly")
+    hinge_middle_1: FloatProperty(
+        name="Middle Hinge", description=_HINGE_MIDDLE_TIP,
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    hinge_middle_2: FloatProperty(
+        name="Middle Hinge 2", description=_HINGE_MIDDLE_TIP,
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    hinge_middle_3: FloatProperty(
+        name="Middle Hinge 3", description=_HINGE_MIDDLE_TIP,
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    hinge_middle_4: FloatProperty(
+        name="Middle Hinge 4", description=_HINGE_MIDDLE_TIP,
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    hinge_middle_5: FloatProperty(
+        name="Middle Hinge 5", description=_HINGE_MIDDLE_TIP,
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
         update=_update_cabinet_dim,
     )  # type: ignore
 

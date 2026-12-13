@@ -16102,6 +16102,10 @@ class FaceFrameCabinet(GeoNodeCage):
         if not barrel and not door_hinges.is_concealed(hinge_name):
             return
         cab_props = self.obj.face_frame_cabinet
+        # Flip doors hinge along their width, where these don't apply.
+        custom = (door_hinges.custom_of(op_props)
+                  if op_props.hinge_side in ('LEFT', 'RIGHT', 'DOUBLE')
+                  else None)
         arms, hung = [], None
         for pivot, leaf in built_leaves:
             if leaf['role'] != PART_ROLE_DOOR:
@@ -16124,14 +16128,15 @@ class FaceFrameCabinet(GeoNodeCage):
                     if door.get('HB_DRAWER_LOOK_CARRIER'):
                         thick *= 2.0
                     door_hinges.fit_barrels(door, edge, True, length, width,
-                                            thick, -overlay, hinge_name)
+                                            thick, -overlay, hinge_name,
+                                            custom)
                 continue
             closed = (Matrix.Translation(Vector(leaf['pivot_position']))
                       @ Matrix.Translation(door.location)
                       @ door.rotation_euler.to_matrix().to_4x4())
             length, width, _t = leaf['part_dims']
             arms += door_hinges.fit(
-                door, edge, True, length, width, overlay, closed)
+                door, edge, True, length, width, overlay, closed, custom)
             hung = door
         door_hinges.place_arms(opening_obj, arms, hung,
                                door_hinges.FRAME_ARM_MESH)

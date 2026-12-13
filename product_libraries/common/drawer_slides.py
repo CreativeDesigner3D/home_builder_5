@@ -204,6 +204,7 @@ def place(parent, wanted, like):
             obj['hb_part_role'] = ROLE
             # Looked at, not picked: a click goes to the drawer.
             obj.hide_select = True
+        obj[door_hinges.NOT_DRAWN] = True
         obj.matrix_basis = matrix
 
 

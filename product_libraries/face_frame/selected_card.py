@@ -293,6 +293,20 @@ def _hinged(op):
     return op.front_type in ('DOOR', 'PULLOUT')
 
 
+def _hinges_placed(op):
+    """Doors hung on side hinges, whose positions can be set."""
+    return (op.front_type == 'DOOR' and op.door_mechanism == 'NONE'
+            and op.hinge_side in ('LEFT', 'RIGHT', 'DOUBLE'))
+
+
+def _custom_hinges(op):
+    return _hinges_placed(op) and op.hinge_layout == 'CUSTOM'
+
+
+def _middle_hinge(index):
+    return lambda op: _custom_hinges(op) and op.hinge_count >= index + 2
+
+
 def _drawer_look(op):
     return op.front_type in ('DOOR', 'DRAWER_FRONT')
 
@@ -1212,6 +1226,14 @@ def front_fields():
 
 def front_detail_fields():
     return (
+        ('enum', 'hinge_layout', "Hinge Positions", {'when': _hinges_placed}),
+        ('number', 'hinge_count', "Hinges per Door", {'when': _custom_hinges}),
+        ('distance', 'hinge_from_top', "From Top", {'when': _custom_hinges}),
+        ('distance', 'hinge_from_bottom', "From Bottom",
+         {'when': _custom_hinges}),
+    ) + tuple(
+        ('distance', 'hinge_middle_%d' % i, "Middle %d (from Bottom)" % i,
+         {'when': _middle_hinge(i)}) for i in range(1, 6)) + (
         ('bool', 'add_apron', "Add Apron", {'when': _is_door}),
         ('distance', 'apron_height', "Apron Height", {'when': _apron}),
         ('enum', 'drawer_look_divisions', "Drawer-Look", {'when': _drawer_look_ok}),

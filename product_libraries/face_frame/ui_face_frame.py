@@ -1646,6 +1646,17 @@ def draw_opening_properties(layout, opening_obj):
                     fcol.prop(op, 'component_shelf_clearance',
                               text="Clearance Above")
 
+        from .selected_card import _custom_hinges, _hinges_placed
+        if _hinges_placed(op):
+            fcol.prop(op, 'hinge_layout', text="Hinge Positions")
+        if _custom_hinges(op):
+            fcol.prop(op, 'hinge_count')
+            fcol.prop(op, 'hinge_from_top')
+            fcol.prop(op, 'hinge_from_bottom')
+            for i in range(1, op.hinge_count - 1):
+                fcol.prop(op, 'hinge_middle_%d' % i,
+                          text="Middle %d (from Bottom)" % i)
+
         # Chase fit (drawer / pullout only): how this opening's drawer
         # box responds to the cabinet's pipe chase. Hidden unless the
         # cabinet actually carries a chase.

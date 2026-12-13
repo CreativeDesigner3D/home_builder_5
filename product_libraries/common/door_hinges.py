@@ -244,12 +244,41 @@ def is_barrel(hinge_name):
     return 'barrel' in (hinge_name or '').lower()
 
 
-def positions(height):
-    """Hinge centers along the hinge edge."""
-    count = count_for(height)
-    margin = min(END_MARGIN, height / 4.0)
-    step = (height - margin * 2.0) / (count - 1)
-    return [margin + step * i for i in range(count)]
+MAX_MIDDLE = 5
+
+
+def positions(height, custom=None):
+    """Hinge centers along the hinge edge, from the bottom of the door.
+    `custom` is (count, from top, from bottom, [middle heights]): no count
+    goes by the height of the door, and a middle height left at 0 falls
+    evenly between its neighbours."""
+    if custom is None:
+        count, top, bottom, middle = 0, END_MARGIN, END_MARGIN, ()
+        top = bottom = min(END_MARGIN, height / 3.0)
+    else:
+        count, top, bottom, middle = custom
+        # The pair at the ends keep to their own half of a short door.
+        top, bottom = min(top, height / 2.0), min(bottom, height / 2.0)
+    count = count or count_for(height)
+    out = [bottom] + [None] * (count - 2) + [height - top]
+    for i, at in enumerate(middle[:count - 2], 1):
+        if bottom < at < height - top:
+            out[i] = at
+    for i in range(1, count - 1):
+        if out[i] is None:
+            after = next(k for k in range(i + 1, count)
+                         if out[k] is not None)
+            out[i] = out[i - 1] + (out[after] - out[i - 1]) / (after - i + 1)
+    return sorted(out)
+
+
+def custom_of(props):
+    """The hinge positions typed for an opening's doors, or None."""
+    if getattr(props, 'hinge_layout', 'AUTO') != 'CUSTOM':
+        return None
+    return (props.hinge_count, props.hinge_from_top, props.hinge_from_bottom,
+            [getattr(props, 'hinge_middle_%d' % (i + 1))
+             for i in range(MAX_MIDDLE)])
 
 
 def _tagged(parent):
@@ -259,6 +288,12 @@ def _tagged(parent):
 def clear(parent):
     for obj in _tagged(parent):
         bpy.data.objects.remove(obj, do_unlink=True)
+
+
+# What layout views leave out (hb_layouts.is_helper_object): hardware
+# behind the fronts would add its lines to a plan looking down into an
+# open cabinet, and to the gaps between doors.
+NOT_DRAWN = 'IS_RENDER_ONLY'
 
 
 def _place(parent, mesh_name, matrices, collections, material=None):
@@ -282,6 +317,11 @@ def _place(parent, mesh_name, matrices, collections, material=None):
             obj['hb_part_role'] = ROLE
             # Looked at, not picked: a click goes to the door.
             obj.hide_select = True
+        # A barrel is seen on the face of the door, so it is drawn.
+        if mesh_name not in BARREL_MESHES.values():
+            obj[NOT_DRAWN] = True
+        elif NOT_DRAWN in obj:
+            del obj[NOT_DRAWN]
         # A finish of its own, so every finish shares the one mesh.
         slot = obj.material_slots[0] if obj.material_slots else None
         if slot is not None:
@@ -291,7 +331,7 @@ def _place(parent, mesh_name, matrices, collections, material=None):
         obj.matrix_basis = matrix
 
 
-def _edge_frames(hinge, mirrored, length, width, from_edge):
+def _edge_frames(hinge, mirrored, length, width, from_edge, custom=None):
     """Door-local frames along the hinge edge, `from_edge` in from it.
     A door's X runs up its height and Z out of the cabinet; its width
     runs along -Y, or +Y when not `mirrored`. `hinge` is the edge by the
@@ -302,17 +342,18 @@ def _edge_frames(hinge, mirrored, length, width, from_edge):
     if hinge in ('TOP', 'BOTTOM'):
         into = Vector((-1.0 if hinge == 'TOP' else 1.0, 0.0, 0.0))
         x = length - from_edge if hinge == 'TOP' else from_edge
-        points = [Vector((x, w * p, 0.0)) for p in positions(width)]
+        points = [Vector((x, w * p, 0.0)) for p in positions(width, custom)]
     else:
         into = Vector((0.0, w if hinge == 'ORIGIN' else -w, 0.0))
         y = w * (from_edge if hinge == 'ORIGIN' else width - from_edge)
-        points = [Vector((p, y, 0.0)) for p in positions(length)]
+        points = [Vector((p, y, 0.0)) for p in positions(length, custom)]
     along = into.cross(out)
     rot = Matrix((along, into, out)).transposed().to_4x4()
     return [Matrix.Translation(p) @ rot for p in points]
 
 
-def fit(door, hinge, mirrored, length, width, overlay, closed=None):
+def fit(door, hinge, mirrored, length, width, overlay, closed=None,
+        custom=None):
     """Hinges for one door: cups on `door`, and, given where the door
     stands `closed` in what it hangs on, the arms there. `overlay` is how far the
     hinge edge laps the side (negative when the door is inset). Returns
@@ -322,14 +363,16 @@ def fit(door, hinge, mirrored, length, width, overlay, closed=None):
         bpy.context.scene.collection]
     cup = max(CUP_FROM_EDGE, overlay + CUP_PAST_SIDE)
     _place(door, CUP_MESH,
-           _edge_frames(hinge, mirrored, length, width, cup), collections)
+           _edge_frames(hinge, mirrored, length, width, cup, custom),
+           collections)
     if closed is None:
         return []
     return [closed @ m for m in _edge_frames(hinge, mirrored, length, width,
-                                             overlay)]
+                                             overlay, custom)]
 
 
-def fit_barrels(door, hinge, mirrored, length, width, face, gap, hinge_name):
+def fit_barrels(door, hinge, mirrored, length, width, face, gap, hinge_name,
+                custom=None):
     """Barrel hinges for one inset door, on its hinge edge at its `face`
     (how far the front of the door is from its back), over the middle of
     the `gap` between the door and what it hangs on."""
@@ -340,7 +383,7 @@ def fit_barrels(door, hinge, mirrored, length, width, face, gap, hinge_name):
     proud = Matrix.Translation((0.0, 0.0, face + BARREL_PROUD))
     _place(door, BARREL_MESHES['MINARET' if 'minaret' in name else 'BALL'],
            [m @ proud for m in _edge_frames(hinge, mirrored, length, width,
-                                            -gap / 2.0)],
+                                            -gap / 2.0, custom)],
            list(door.users_collection) or [bpy.context.scene.collection],
            material)
 
