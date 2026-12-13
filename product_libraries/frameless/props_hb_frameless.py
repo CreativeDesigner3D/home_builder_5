@@ -3755,6 +3755,7 @@ class Frameless_Scene_Props(PropertyGroup):
             style = props.cabinet_styles[props.active_cabinet_style_index]
             style.draw_cabinet_style_ui(layout, context)
         layout.prop(props, 'highlight_raw_edges')
+        layout.prop(props, 'show_hinges', text="Show Hinges in 3D")
 
     def ensure_default_door_style(self):
         """Ensure at least one door style exists."""
@@ -4091,7 +4092,6 @@ class Frameless_Scene_Props(PropertyGroup):
         sub.enabled = not props.center_pulls_on_drawer_front
         sub.prop(props, 'pull_vertical_location_drawers',
                  text="Drawer Vertical")
-        col.prop(props, 'show_hinges')
 
         row = layout.row()
         row.scale_y = 1.3
@@ -4316,7 +4316,7 @@ class Frameless_Scene_Props(PropertyGroup):
         row = layout.row()
         row.prop(self, 'drawer_box_system', text="Drawer Box")
         row = layout.row()
-        row.prop(self, 'show_drawer_slides')
+        row.prop(self, 'show_drawer_slides', text="Show Slides in 3D")
 
     def draw_countertop_ui(self, layout, context):
         """Draw the countertop options UI section."""

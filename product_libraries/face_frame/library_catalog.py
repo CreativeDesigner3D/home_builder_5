@@ -1267,7 +1267,6 @@ OPTION_PAGES = {
             ('distance', 'pull_vertical_location_tall', "Tall Vertical"),
             ('distance', 'pull_vertical_location_upper', "Upper Vertical"),
             ('bool', 'center_pulls_on_drawer_front', "Center Drawer Pulls"),
-            ('bool', 'show_hinges', "Show Hinges"),
             ('gap', None, None),
             ('actions', (("Install Pull Library",
                           'hb_face_frame.install_pull_library'),
@@ -1282,7 +1281,6 @@ OPTION_PAGES = {
         'scope': 'main',
         'fields': (
             ('bool', 'include_drawer_boxes', "Include Drawer Boxes"),
-            ('bool', 'show_drawer_slides', "Show Drawer Slides"),
             ('enum', 'drawer_box_sizing', "Sizing"),
             ('notes', lambda context: (
                 "Sides 3/16\", Bottom 9/16\", Top 5/16\" min",
@@ -1448,6 +1446,30 @@ _DRAWER_STYLE_FIELDS = (
 )
 
 
+# The switch that draws a style's hardware pick in 3D, under the pick.
+# One for the whole project, so it is on the library's own settings
+# rather than the style.
+_HARDWARE_SWITCHES = {
+    'finish_hinge': ('bool', 'show_hinges', "Show Hinges in 3D"),
+    'ss_drawer_slides': ('bool', 'show_drawer_slides', "Show Slides in 3D"),
+}
+
+
+def _front_hardware_blocks(context, kind, cs):
+    """The edge profile and hardware rows of a front tab, each pick with
+    its 3D switch right under it."""
+    from ...operators import options_panel
+    out = []
+    for field in (_DRAWER_STYLE_FIELDS if kind == 'DRAWER'
+                  else _DOOR_STYLE_FIELDS):
+        out.extend(options_panel.field_blocks(context, (field,), cs))
+        switch = _HARDWARE_SWITCHES.get(field[1])
+        if switch is not None:
+            out.extend(options_panel.field_blocks(
+                context, (switch,), _style_props(context)))
+    return out
+
+
 def _style_page_line_fields(kind):
     """The section's typed DOORS / DRAWERS lines for the Style Section
     page: a switch, the lines, and Add Line. Off, the page lists the
@@ -1512,9 +1534,7 @@ def _front_manager_tab(key):
         cs = _active_cabinet_style(context)
         if cs is not None:
             out.append(('gap', None))
-            out.extend(options_panel.field_blocks(
-                context, (_DRAWER_STYLE_FIELDS if kind == 'DRAWER'
-                          else _DOOR_STYLE_FIELDS), cs))
+            out.extend(_front_hardware_blocks(context, kind, cs))
         if cs is not None and kind == 'DRAWER':
             out.append(('gap', None))
             out.extend(options_panel.field_blocks(

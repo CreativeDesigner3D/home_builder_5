@@ -335,6 +335,7 @@ OPTION_PAGES = {
         # in a soft red. Drawn under the style's commands.
         'scene_fields': (
             ('bool', 'highlight_raw_edges', "Highlight Raw Edges"),
+            ('bool', 'show_hinges', "Show Hinges in 3D"),
         ),
     },
     'draw_door_styles_ui': {
@@ -400,8 +401,6 @@ OPTION_PAGES = {
             ('bool', 'center_pulls_on_drawer_front', "Center Drawer Pulls"),
             ('distance', 'pull_vertical_location_drawers', "Drawer Vertical",
              {'when': lambda p: not p.center_pulls_on_drawer_front}),
-            ('gap', None, None),
-            ('bool', 'show_hinges', "Show Hinges"),
         ),
         'actions': (
             (("Update Pulls", 'hb_frameless.update_all_pulls'),),
@@ -478,7 +477,7 @@ OPTION_PAGES = {
         'scope': 'scene',
         'fields': (
             ('bool', 'include_drawer_boxes', "Include Drawer Boxes"),
-            ('bool', 'show_drawer_slides', "Show Drawer Slides"),
+            ('bool', 'show_drawer_slides', "Show Slides in 3D"),
             ('enum', 'drawer_box_system', "Drawer Box"),
         ),
     },

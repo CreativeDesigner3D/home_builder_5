@@ -5031,6 +5031,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         row.label(text="DOORS")
         col = box.column(align=True)
         self._draw_toggle_field(col, "finish_hinge", "Hinge", "ss_hinge")
+        col.prop(get_style_props(context), "show_hinges",
+                 text="Show Hinges in 3D")
 
         box = main.box()
         row = box.row()
@@ -5038,6 +5040,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         row.label(text="DRAWERS")
         col = box.column(align=True)
         self._draw_toggle_field(col, "ss_drawer_slides", "Drawer Slides")
+        col.prop(get_style_props(context), "show_drawer_slides",
+                 text="Show Slides in 3D")
         self._draw_toggle_field(col, "ss_drawer_box_construction", "Box Construction")
         # Drawer-box brand logo (FILE_PATH image) -- plain file-picker row; the
         # Style Section page renders the logo in the DRAWERS section when set.
@@ -15662,7 +15666,6 @@ class Face_Frame_Scene_Props(PropertyGroup):
         col.prop(self, 'pull_vertical_location_tall', text="Tall Vertical")
         col.prop(self, 'pull_vertical_location_upper', text="Upper Vertical")
         col.prop(self, 'center_pulls_on_drawer_front', text="Center Drawer Pulls")
-        col.prop(self, 'show_hinges')
         row = col.row(align=True)
         row.prop(self, 'two_pulls_on_wide_drawers', text="Two Pulls From")
         sub = row.row(align=True)
@@ -15999,7 +16002,6 @@ class Face_Frame_Scene_Props(PropertyGroup):
 
         col = layout.column(align=True)
         col.prop(props, 'include_drawer_boxes', text="Include Drawer Boxes")
-        col.prop(props, 'show_drawer_slides')
         col.prop(props, 'drawer_box_sizing', text="Sizing")
 
         if props.drawer_box_sizing == 'BLUM_TANDEM':
