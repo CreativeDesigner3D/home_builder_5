@@ -356,6 +356,22 @@ def _from_above(view, z):
     return toward.z > 0.2
 
 
+def _bridged(scene, view, cut):
+    """The walls not cut themselves but joined at both ends to walls that
+    are (see BRIDGE_FACING)."""
+    out = set()
+    for obj, mid, y, left, right in _bridges_of(scene):
+        try:
+            if obj in cut or obj.name not in scene.objects:
+                continue
+        except ReferenceError:
+            continue
+        if ((left in cut or left in out) and (right in cut or right in out)
+                and abs(_facing(view, mid, y)) < BRIDGE_FACING):
+            out.add(obj)
+    return out
+
+
 def wanted(scene, view):
     """The objects the view hides: the cut walls (facing the view, or
     standing between it and a good part of a room) and what hangs on them,
@@ -374,16 +390,9 @@ def wanted(scene, view):
         if _facing(view, mid, outward) > FACING or _blocks(view, points, a, b, top):
             cut.add(obj)
             cut_levels.add(obj.get(hb_house.LEVEL_KEY, uid))
-    for obj, mid, y, left, right in _bridges_of(scene):
-        try:
-            if obj in cut or obj.name not in scene.objects:
-                continue
-        except ReferenceError:
-            continue
-        if (left in cut and right in cut
-                and abs(_facing(view, mid, y)) < BRIDGE_FACING):
-            cut.add(obj)
-            cut_levels.add(obj.get(hb_house.LEVEL_KEY, ''))
+    for obj in _bridged(scene, view, cut):
+        cut.add(obj)
+        cut_levels.add(obj.get(hb_house.LEVEL_KEY, ''))
     for obj in cut:
         hide.add(obj)
         hide.update(obj.children_recursive)
@@ -433,7 +442,7 @@ def apply(scene, view_layer, view):
             obj.hide_set(False, view_layer=view_layer)
             obj.pop(key, None)
             obj.pop(CUT_KEY, None)
-    _cut_instances(scene, view_layer, view)
+    _cut_instances(scene, view_layer, view, want)
 
 
 def restore(scene, view_layer=None):
@@ -546,19 +555,51 @@ def _own_points(scene, view_layer):
     return list(out.values())
 
 
-def _instance_cut(inst, held, view, points):
-    """What the view hides of an instance: what it would hide were the
-    instance's room the scene, and the walls standing between the view
-    and the floor the scene itself is looked at across."""
+def _own_cut(scene, view_layer, want):
+    """The scene's own walls among what the view hides: not those it
+    keeps hidden anyway (see _own_points)."""
+    out = set()
+    for obj in want:
+        if not obj.get('IS_WALL_BP') or view_layer.objects.get(obj.name) is not obj:
+            continue
+        if obj.hide_get(view_layer=view_layer) and not hid(obj, scene, view_layer):
+            continue
+        out.add(obj)
+    return out
+
+
+def _placed(inst):
+    """Where an instance puts what it shows."""
     from mathutils import Matrix
-    placed = inst.matrix_world @ Matrix.Translation(-source_of(inst).instance_offset)
+    return inst.matrix_world @ Matrix.Translation(-source_of(inst).instance_offset)
+
+
+def _in_place(placed):
+    """Whether an instance shows its walls where they stand, so they meet
+    the scene's own walls and those of other instances in place."""
+    return all(abs(v - (1.0 if i == j else 0.0)) < 1e-4
+               for i, row in enumerate(placed) for j, v in enumerate(row))
+
+
+def _local_view(placed, view):
+    """The view as seen from inside an instance, or None."""
     try:
         back = placed.inverted()
     except ValueError:
-        return set()
+        return None
     eye, toward = view
-    local = (back @ eye if eye is not None else None,
-             (back.to_3x3() @ toward).normalized())
+    return (back @ eye if eye is not None else None,
+            (back.to_3x3() @ toward).normalized())
+
+
+def _instance_cut(placed, held, view, points):
+    """What the view hides of an instance: what it would hide were the
+    instance's room the scene, and the walls standing between the view
+    and the floor the scene itself is looked at across."""
+    local = _local_view(placed, view)
+    if local is None:
+        return set()
+    back = placed.inverted()
     hide = wanted(held, local)
     here = [back @ p for p in points]
     for obj in held:
@@ -571,18 +612,52 @@ def _instance_cut(inst, held, view, points):
     return hide
 
 
-def _cut_instances(scene, view_layer, view):
+def _join_cuts(rooms, view, own):
+    """Cut the instances' walls joined at both ends to cut walls, when a
+    neighbour is in another room: one of the scene's own cut walls, or a
+    wall cut in another instance. rooms is [(placed, held, hide)]; what
+    hides is added to each."""
+    changed = True
+    while changed:
+        changed = False
+        # A wall cut where it stands is cut for every room it meets
+        shared = set(own)
+        for placed, _held, hide in rooms:
+            if _in_place(placed):
+                shared.update(o for o in hide if o.get('IS_WALL_BP'))
+        for placed, held, hide in rooms:
+            local = _local_view(placed, view)
+            if local is None:
+                continue
+            cut = {o for o in hide if o.get('IS_WALL_BP')}
+            if _in_place(placed):
+                cut |= shared - set(held)
+            for obj in _bridged(held, local, cut):
+                if obj not in hide:
+                    hide.add(obj)
+                    hide.update(obj.children_recursive)
+                    changed = True
+
+
+def _cut_instances(scene, view_layer, view, want=()):
     """Cut the rooms the scene shows through instances; with no view,
-    show them whole."""
+    show them whole. want is what the view hides of the scene itself."""
     found = _instances(scene)
     if not found:
         return
     points = _own_points(scene, view_layer) if view is not None else []
+    hides, rooms = {}, []
     for inst, shown in found:
-        hide = set()
         if view is not None and not inst.hide_get(view_layer=view_layer):
             held = _Held('instance ' + inst.name, shown)
-            hide = _instance_cut(inst, held, view, points)
+            placed = _placed(inst)
+            hide = _instance_cut(placed, held, view, points)
+            hides[inst.name] = hide
+            rooms.append((placed, held, hide))
+    if rooms:
+        _join_cuts(rooms, view, _own_cut(scene, view_layer, want))
+    for inst, shown in found:
+        hide = hides.get(inst.name, ())
         left = [o for o in shown if o not in hide]
         if len(left) == len(shown):
             show_source(inst)
@@ -627,8 +702,9 @@ def hide_for_render(scene, camera=None):
         return
     _rendering = True
     view = _camera_view(camera)
-    _cut_instances(scene, scene.view_layers[0], view)
-    for obj in wanted(scene, view):
+    want = wanted(scene, view)
+    _cut_instances(scene, scene.view_layers[0], view, want)
+    for obj in want:
         if not obj.hide_render and scene.objects.get(obj.name) is obj:
             obj.hide_render = True
             obj[RENDER_KEY] = True
