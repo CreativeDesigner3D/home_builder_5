@@ -1952,11 +1952,81 @@ def _cabinet_run(cab):
     return [t[2] for t in _cabinet_spans(cab)]
 
 
+def _over_corner_voids(cab, x0, x1, dims):
+    """(x0, x1, depth) of the run ending at x0 and x1 in cab's space,
+    carried over the dead space of an inside corner at either end: the
+    void a blind cabinet stands off the corner, or a voided corner. The
+    top on the wall the blind cabinet or voided corner is on runs into
+    the corner, and the one round the corner comes up to it, as Add
+    Countertops builds them."""
+    from ..frameless.operators import ops_countertop as ff_ct
+    from ...hb_types import GeoNodeWall, is_curved_wall
+    depth = dims[1]
+    wall_obj = cab.parent
+    if (wall_obj is None or not wall_obj.get('IS_WALL_BP')
+            or abs(cab.rotation_euler.z) > 0.1 or is_curved_wall(wall_obj)):
+        return x0, x1, depth
+    wall = GeoNodeWall(wall_obj)
+    length = wall.get_input('Length')
+    at = cab.location.x
+
+    def unit_at(obj, side):
+        """(object, along, out, depth, blind) of what leaves the corner
+        at this end of a wall empty, if it is as high as the run."""
+        found = ff_ct._blind_unit(obj, side)
+        if found is not None:
+            unit = (found[0], found[1], None, found[2], True)
+        else:
+            found = ff_ct._corner_unit(obj, side)
+            if found is None or not found[0].get('IS_VOIDED_CORNER'):
+                return None
+            unit = tuple(found) + (False,)
+        size = _cage_dims(unit[0])
+        if size is None or abs(size[2] - dims[2]) > _SLAB_RUN_TOL:
+            return None
+        return unit
+
+    for side in ('left', 'right'):
+        gap = at + x0 if side == 'left' else length - at - x1
+        if gap <= _SLAB_RUN_TOL:
+            continue
+        other = wall.get_connected_wall(side, include_loop_seam=True)
+        if other is None or is_curved_wall(other.obj):
+            continue
+        turn = (ff_ct._angled_corner_turn(other.obj, wall_obj)
+                if side == 'left'
+                else ff_ct._angled_corner_turn(wall_obj, other.obj))
+        if abs(turn - math.pi / 2.0) > math.radians(5.0):
+            continue
+        grow = 0.0
+        unit = unit_at(wall_obj, side)
+        if unit is not None:
+            # The void itself, or the voided corner the run butts.
+            reach = (float(unit[0].get('Blind Void', 0.0)) if unit[4]
+                     else unit[1])
+            if abs(gap - reach) <= ff_ct.CORNER_MEET_TOL:
+                grow = gap
+                depth = max(depth, unit[3])
+        else:
+            unit = unit_at(other.obj, 'right' if side == 'left' else 'left')
+            if unit is not None:
+                meets = (gap <= unit[3] + ff_ct.BLIND_FILLER_ROOM if unit[4]
+                         else abs(gap - unit[2]) <= ff_ct.CORNER_MEET_TOL)
+                if meets:
+                    grow = max(gap - unit[3], 0.0)
+        if side == 'left':
+            x0 -= grow
+        else:
+            x1 += grow
+    return x0, x1, depth
+
+
 def slab_target(hit_obj):
     """What a slab countertop dropped on hit_obj covers, as
     (frame, width, depth, label): frame is the world matrix of the back
     left corner of the top it sits on. A frameless cabinet brings the
-    run of cabinets it stands in with; a closet the whole starter, on
+    run of cabinets it stands in with, and the dead space of an inside
+    corner beside them; a closet the whole starter, on
     its own top if it has one. None when the hit is neither."""
     cab = _frameless_cabinet(hit_obj)
     if cab is not None:
@@ -1964,11 +2034,12 @@ def slab_target(hit_obj):
         dims = _cage_dims(cab)
         if not spans or dims is None:
             return None
-        x0, x1 = spans[0][0], spans[-1][1]
+        x0, x1, depth = _over_corner_voids(cab, spans[0][0], spans[-1][1],
+                                           dims)
         frame = cab.matrix_world @ Matrix.Translation((x0, 0.0, dims[2]))
         cabs = sum(1 for t in spans if t[2].get('IS_FRAMELESS_CABINET_CAGE'))
         label = ("%d cabinets" % cabs) if len(spans) > 1 else cab.name
-        return frame, x1 - x0, dims[1], label
+        return frame, x1 - x0, depth, label
     root = find_starter_root(hit_obj) if hit_obj is not None else None
     if root is not None:
         dims = _cage_dims(root)
