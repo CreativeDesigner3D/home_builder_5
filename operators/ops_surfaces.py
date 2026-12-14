@@ -1860,7 +1860,9 @@ class HOME_BUILDER_MT_countertop_commands(bpy.types.Menu):
                      'CHECKBOX_HLT' if bolted else 'CHECKBOX_DEHLT'),
                     ('hb_frameless.countertop_finished_back', "Finished Back",
                      'CHECKBOX_HLT' if back_done else 'CHECKBOX_DEHLT'),
-                    ('hb_frameless.countertop_parts', "Countertop Parts", 'PRESET')):
+                    ('hb_frameless.countertop_parts', "Countertop Parts", 'PRESET'),
+                    ('hb_frameless.countertop_to_product',
+                     "Convert to Countertop Product", 'MOD_BUILD')):
                 if _operator_exists(idname):
                     layout.operator(idname, text=text, icon=icon)
         layout.separator()

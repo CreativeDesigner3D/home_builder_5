@@ -1515,6 +1515,8 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
             existing = [o for o in context.scene.objects if o.get('IS_COUNTERTOP')]
             for obj in existing:
                 bpy.data.objects.remove(obj, do_unlink=True)
+            from .. import countertop_products
+            countertop_products.remove_converted(context.scene)
 
         runs = build_wall_runs(wall_cabinets)
         ct_count = 0
@@ -1603,6 +1605,8 @@ class hb_frameless_OT_remove_countertops(bpy.types.Operator):
             if obj.get('IS_COUNTERTOP'):
                 bpy.data.objects.remove(obj, do_unlink=True)
                 removed += 1
+        from .. import countertop_products
+        removed += countertop_products.remove_converted(context.scene)
 
         self.report({'INFO'}, f"Removed {removed} countertop(s)")
         return {'FINISHED'}
@@ -1841,6 +1845,50 @@ class hb_frameless_OT_countertop_parts(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_frameless_OT_countertop_to_product(bpy.types.Operator):
+    bl_idname = "hb_frameless.countertop_to_product"
+    bl_label = "Convert to Countertop Product"
+    bl_description = ("Make this laminate countertop, and the ones joined to "
+                      "it, the library's countertop product: parts with "
+                      "their own cut sizes, with the same size, splash, "
+                      "joints and draw bolts. Adding countertops again "
+                      "draws them over")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    whole_room: bpy.props.BoolProperty(
+        name="Whole Room",
+        description="Convert every laminate countertop in the room",
+        default=False, options={'SKIP_SAVE'})  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return (_laminate_top(context) is not None
+                or bool(countertop_common.laminate_tops(context.scene)))
+
+    def execute(self, context):
+        from .. import countertop_products
+        picked = _laminate_top(context)
+        tops = (countertop_common.laminate_tops(context.scene)
+                if self.whole_room or picked is None else [picked])
+        made, skipped = countertop_products.convert(context, tops)
+        if made:
+            for obj in context.selected_objects:
+                obj.select_set(False)
+            made[0].select_set(True)
+            context.view_layer.objects.active = made[0]
+        note = ""
+        if skipped:
+            reasons = sorted({why for _name, why in skipped})
+            note = f"{len(skipped)} left as drawn ({', '.join(reasons)})"
+        if not made:
+            self.report({'WARNING'}, "Nothing converted: " + note)
+            return {'CANCELLED'}
+        self.report({'WARNING'} if skipped else {'INFO'},
+                    f"{len(made)} countertop product(s) made"
+                    + (", " + note if note else ""))
+        return {'FINISHED'}
+
+
 classes = (
     hb_frameless_OT_add_countertops,
     hb_frameless_OT_remove_countertops,
@@ -1849,6 +1897,7 @@ classes = (
     hb_frameless_OT_countertop_finished_back,
     hb_frameless_OT_countertop_draw_bolts,
     hb_frameless_OT_countertop_parts,
+    hb_frameless_OT_countertop_to_product,
 )
 
 

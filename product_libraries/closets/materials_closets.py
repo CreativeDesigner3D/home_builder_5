@@ -831,6 +831,24 @@ def resolve_countertop_material(carcass=None):
     return load_material(name, COUNTERTOPS_BLEND) or carcass
 
 
+def slab_countertop_material(slab, carcass=None):
+    """The laminate a slab countertop is cut from. One set over base
+    cabinets takes the countertop Options' Material; with that As Picked
+    it keeps the one it was given, if any. Any other slab follows the
+    closets' countertop material."""
+    from . import types_closets
+    if slab.get(types_closets.PROP_SLAB_SEEDED):
+        name = getattr(bpy.context.scene.hb_frameless,
+                       'countertop_material', '')
+        if not name or name == 'KEEP':
+            name = slab.get(types_closets.PROP_SLAB_MATERIAL, '')
+        if name in get_countertop_material_names():
+            mat = load_material(name, COUNTERTOPS_BLEND)
+            if mat is not None:
+                return mat
+    return resolve_countertop_material(carcass)
+
+
 def door_panel_type(front_obj):
     """The panel a door shows: its own panel when one was set on it,
     else the room's panel type."""
@@ -1211,7 +1229,7 @@ def apply_to_part(obj, carcass_name=None):
     if types_closets.is_slab_countertop(obj):
         # A slab is the countertop laminate all the way round, and so
         # are its splashes - one board, banded in itself.
-        ctop = resolve_countertop_material(carcass)
+        ctop = slab_countertop_material(obj, carcass)
         edge = rotated_variant(ctop)
         for part_obj in [obj] + [c for c in obj.children
                                  if c.get('hb_part_role')

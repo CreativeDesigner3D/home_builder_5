@@ -108,7 +108,9 @@ def _strips(obj, run, deep):
     def end(side):
         if slab_joints.is_joined(obj, side):
             return 0.0
-        return -1.0 if obj.get('hb_ctop_%s_finished' % side) else clear
+        if obj.get('hb_ctop_%s_finished' % side):
+            return -1.0
+        return clear + float(obj.get(_types().PROP_SLAB_SCRIBE + side, 0.0))
 
     spec = {'front': sizes['front'], 'middle': sizes['middle'],
             'back': sizes['back'], 'back_gap': clear if on_wall else 0.0,

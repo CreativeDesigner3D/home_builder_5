@@ -413,6 +413,7 @@ def split(obj, x, scene=None):
     any other two; the slab keeps the left one. Returns the right one, or
     None when there is no room for a joint there."""
     from . import slab_buildup
+    from ..frameless.countertop_products import PROP_FROM_DRAWN
     types = _types()
     low, high = joint_range(obj)
     if not low - 1e-6 <= x <= high + 1e-6:
@@ -436,12 +437,14 @@ def split(obj, x, scene=None):
             if key in piece:
                 del piece[key]
     for key in (types.PROP_SLAB_THICKNESS, types.PROP_SLAB_SIDE_OVERHANG,
-                types.PROP_SLAB_SEEDED, slab_buildup.PROP_BUILDUP):
+                types.PROP_SLAB_SEEDED, types.PROP_SLAB_MATERIAL,
+                slab_buildup.PROP_BUILDUP, PROP_FROM_DRAWN):
         if key in obj:
             other[key] = obj[key]
     # What was worked out or noted for the right end goes with it.
     for prefix in (PROP_TRIM, PROP_JOINED, PROP_REACH,
-                   types.PROP_SLAB_RANGE_END, types.PROP_SLAB_WALL_END):
+                   types.PROP_SLAB_RANGE_END, types.PROP_SLAB_WALL_END,
+                   types.PROP_SLAB_SCRIBE):
         key = prefix + 'right'
         if key in obj:
             other[key] = obj[key]

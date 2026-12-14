@@ -645,6 +645,11 @@ def apply_countertop_material(tops=None):
 
 def update_countertop_material(self, context):
     apply_countertop_material()
+    from ..closets import materials_closets, types_closets
+    for obj in bpy.context.scene.objects:
+        if (types_closets.is_slab_countertop(obj)
+                and obj.get(types_closets.PROP_SLAB_SEEDED)):
+            materials_closets.apply_to_part(obj)
 
 
 def drawer_box_system_items(self, context):

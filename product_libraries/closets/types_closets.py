@@ -1710,6 +1710,12 @@ PROP_SLAB_SLOT = 'hb_slab_slot'
 # when placed; one with none follows the room's countertop thickness.
 PROP_SLAB_THICKNESS = 'hb_slab_thickness'
 SLAB_SPLASH_THICKNESS = inch(0.75)
+# How far an end that meets a wall runs on past its face, to be scribed
+# to it (+ "left" / "right"). The splashes stop at the wall's face.
+PROP_SLAB_SCRIBE = 'hb_slab_scribe_'
+# The laminate a slab was given of its own, worn while the countertop
+# Options leave each top the material picked for it.
+PROP_SLAB_MATERIAL = 'hb_slab_material'
 
 
 def is_slab_countertop(obj):
@@ -1764,6 +1770,10 @@ def layout_slab_countertop(obj):
     in_l, in_r = slab_joints.reaches(obj)
     left_done = sp.left_finished_end or slab_joints.is_joined(obj, 'left')
     right_done = sp.right_finished_end or slab_joints.is_joined(obj, 'right')
+    if not left_done:
+        in_l += float(obj.get(PROP_SLAB_SCRIBE + 'left', 0.0))
+    if not right_done:
+        in_r += float(obj.get(PROP_SLAB_SCRIBE + 'right', 0.0))
     oh_l, oh_r = sp.overhang_left - cut_l, sp.overhang_right - cut_r
     oh_f = sp.overhang_front
     shift = float(obj.get(PROP_SLAB_LEFT_SHIFT, 0.0))
@@ -1796,10 +1806,11 @@ def layout_slab_countertop(obj):
          (math.radians(-90), 0.0, 0.0), run - in_l - in_r,
          sp.backsplash_height, True),
         ('LEFT', splash and not left_done, "Left Backsplash",
-         (0.0, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
+         (in_l, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, False),
         ('RIGHT', splash and not right_done, "Right Backsplash",
-         (run, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
+         (run - in_r, -s_thk, thk),
+         (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, True),
     )
     have = {c.get(PROP_SLAB_SLOT): c for c in obj.children
