@@ -71,6 +71,25 @@ def fan_deck_number(style):
     return (getattr(style, 'ss_fan_deck_number', '') or '').strip()
 
 
+CUSTOM_SPECIAL_EFFECT = 'Custom Special Effect'
+
+
+def is_custom_effect(effect):
+    """True for a special effect that is whatever its description says
+    (wire brushing...), rather than one the catalog names."""
+    return getattr(effect, 'name', '') == CUSTOM_SPECIAL_EFFECT
+
+
+def special_effect_label(effect):
+    """What a special effect prints as: the typed description of a custom
+    one, else its catalog name."""
+    if is_custom_effect(effect):
+        typed = (getattr(effect, 'custom_description', '') or '').strip()
+        if typed:
+            return typed
+    return getattr(effect, 'name', '') or ''
+
+
 COLORS = {'*Standard (no upcharge stain)': 'Stain',
  'American Classic': 'Paint',
  'Andover Blue': 'Paint',

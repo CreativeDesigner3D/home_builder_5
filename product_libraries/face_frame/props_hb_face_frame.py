@@ -2193,6 +2193,13 @@ class Face_Frame_Special_Effect(PropertyGroup):
     optional finish reference: the name is appended to the effect's FINISH
     row on the Style Section page, the image is collected into the page's
     right-side references box (mirrors the per-finish refs on the style)."""
+    # What a Custom Special Effect is (e.g. Wire Brushing). The catalog
+    # name stays as picked; this prints in its place.
+    custom_description: StringProperty(
+        name="Effect Description",
+        description="What the custom effect is, to print in place of \"Custom Special Effect\"",
+        default="",
+    )  # type: ignore
     ref_name: StringProperty(
         name="Reference",
         description="Reference name for this special effect, shown on the Style Section finish row",
@@ -4980,6 +4987,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                             text="", icon='X', emboss=False)
             op.effect_name = effect.name
             op.style_index = style_index
+            if style_options.is_custom_effect(effect):
+                sfx.prop(effect, "custom_description", text="Description")
             if show_refs:
                 _draw_second_ref_image(sfx, effect, "ref_image")
 

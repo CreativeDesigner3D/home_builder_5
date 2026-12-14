@@ -532,6 +532,12 @@ def _cabinet_style_fields():
         from . import style_options
         return style_options.is_custom_finish(p.finish_color)
 
+    def custom_effect_fields(item):
+        from . import style_options
+        if not style_options.is_custom_effect(item):
+            return ()
+        return (('text', 'custom_description', "Effect Description"),)
+
     def fan_deck(p):
         from . import style_options
         return style_options.is_fan_deck(p)
@@ -593,8 +599,9 @@ def _cabinet_style_fields():
           'remove': ('hb_face_frame.remove_special_effect',
                      lambda i, item: {'effect_name': item.name}),
           'fields': lambda style, item: (
-              _ref_fields('ref_name', 'ref_image', "Effect")
-              if style.show_finish_references else ())}),
+              custom_effect_fields(item)
+              + (_ref_fields('ref_name', 'ref_image', "Effect")
+                 if style.show_finish_references else ()))}),
         ('pick', _special_effect_choices, "Add Special Effect"),
         # References are what a shop matches a finish to; most styles
         # have none, so their rows stay off until asked for.
