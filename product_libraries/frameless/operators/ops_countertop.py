@@ -160,6 +160,78 @@ def _meets_neighbor(wall, side, corner):
     return False
 
 
+# How far a run may stop short of a corner unit and still meet it.
+CORNER_MEET_TOL = units.inch(0.5)
+
+
+def _corner_unit(wall_obj, side):
+    """(unit, along, out, depth) for the pie-cut base cabinet or voided
+    base corner standing in the inside corner at ``side`` of this wall:
+    how far it runs along this wall and down the one round the corner,
+    and its depth on this wall. None when there is neither."""
+    length = hb_types.GeoNodeWall(wall_obj).get_input('Length')
+    for child in wall_obj.children:
+        if child.get('CABINET_TYPE') != 'BASE':
+            continue
+        if not (child.get('IS_VOIDED_CORNER')
+                or (child.get('IS_CORNER_CABINET')
+                    and child.get('CORNER_TYPE') == 'PIECUT')):
+            continue
+        turned = abs(child.rotation_euler.z + math.pi / 2.0) < 0.1
+        if not turned and abs(child.rotation_euler.z) > 0.1:
+            continue
+        if turned != (side == 'right'):
+            continue
+        off = length - child.location.x if turned else child.location.x
+        if abs(off) > CORNER_MEET_TOL:
+            continue
+        cage = hb_types.GeoNodeCage(child)
+        dim_x, dim_y = cage.get_input('Dim X'), cage.get_input('Dim Y')
+        if turned:
+            return child, dim_y, dim_x, float(child.get('Left Depth', dim_y))
+        return child, dim_x, dim_y, float(child.get('Right Depth', dim_y))
+    return None
+
+
+def _corner_gap(wall_obj, cabinets, side):
+    """How far the run of these cabinets, with the fillers and panels
+    closing it, stops from the ``side`` end of its wall."""
+    plain = [c for c in cabinets if not c.get('IS_CORNER_CABINET')]
+    if not plain:
+        return None
+    ranges = [get_cabinet_x_range(c) for c in plain]
+    height = hb_types.GeoNodeCage(plain[0]).get_input('Dim Z')
+    x0, x1, tall_left, tall_right = extend_run_ends(
+        wall_obj, plain, min(r[0] for r in ranges), max(r[1] for r in ranges),
+        height)
+    if side == 'left':
+        return None if tall_left else x0
+    if tall_right:
+        return None
+    return hb_types.GeoNodeWall(wall_obj).get_input('Length') - x1
+
+
+def corner_run_through(wall_obj, cabinets, side, next_wall, next_cabinets):
+    """Whether a laminate top runs on into the inside corner at ``side``
+    of its wall, for the top on the next wall to butt its front edge. So
+    it does over a pie-cut or voided corner standing in that corner when
+    both runs come up to it: one top turning the corner would have an
+    inside corner in its front edge, which can't go through the
+    edgebander."""
+    unit = _corner_unit(wall_obj, side)
+    if unit is None:
+        return False
+    child, along, out, _depth = unit
+    other = 'left' if side == 'right' else 'right'
+    gap = _corner_gap(next_wall, next_cabinets, other)
+    if gap is None or abs(gap - out) > CORNER_MEET_TOL:
+        return False
+    if child in cabinets:
+        return True
+    gap = _corner_gap(wall_obj, cabinets, side)
+    return gap is not None and abs(gap - along) <= CORNER_MEET_TOL
+
+
 def _corner_front(wall, corner, side, connected, end, far, front_y, overhang):
     """The front edge of a top at the end its corner cabinet stands at,
     from the wall end inward. ``end`` is that end of the top, ``far`` the
@@ -520,13 +592,16 @@ def range_beside(wall_obj, start_x, end_x):
     return left, right
 
 
-def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right_conn):
+def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right_conn,
+                           through_left=False, through_right=False):
     """Create a countertop for cabinets on a single wall.
 
     Handles:
     - Connected ends (wall-to-wall): no side overhang
     - Adjacent tall cabinets: no side overhang on that end
     - Corner cabinets: L-shaped countertop with deeper section at corner
+    - through_left / through_right: a straight top carried on into the
+      corner at that end (see corner_run_through)
     - Front-side and back-side cabinet placement
     """
     main_scene = hb_project.get_main_scene()
@@ -587,6 +662,13 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
     left_corner = cabinets_sorted[0] if cabinets_sorted[0].get('IS_CORNER_CABINET') else None
     right_corner = cabinets_sorted[-1] if cabinets_sorted[-1].get('IS_CORNER_CABINET') else None
 
+    # A top running on into a corner is straight over the corner unit, as
+    # deep as the deeper of it and the run.
+    if not is_back_side:
+        for side, through in (('left', through_left), ('right', through_right)):
+            if through:
+                std_depth = max(std_depth, _corner_unit(wall_obj, side)[3])
+
     # Fillers, end panels and applied ends at the run's ends are under
     # the top too; corner ends keep the corner cabinet's own L.
     if not is_back_side:
@@ -596,6 +678,11 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
             extend_right=right_corner is None)
         suppress_left = suppress_left or panel_tall_left
         suppress_right = suppress_right or panel_tall_right
+        if through_left:
+            start_x, left_corner = 0.0, None
+        if through_right:
+            end_x = hb_types.GeoNodeWall(wall_obj).get_input('Length')
+            right_corner = None
 
     # --- Build the countertop mesh ---
     if is_back_side:
@@ -1344,6 +1431,8 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
         props = hb_project.get_main_scene().hb_frameless
         for run in runs:
             run_tops = []
+            first = run[0][1][0]
+            run_is_back = abs(abs(first.rotation_euler.z) - math.pi) < 0.1
             for i, (wall_obj, cabinets) in enumerate(run):
                 has_left = i > 0
                 has_right = i < len(run) - 1
@@ -1354,7 +1443,20 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
                     # Suppress overhang on sides adjacent to a range
                     left_conn = has_left if gi == 0 else True
                     right_conn = has_right if gi == len(sub_groups) - 1 else True
-                    ct = create_wall_countertop(context, wall_obj, group, left_conn, right_conn)
+                    through = [False, False]
+                    if uses_laminate_rules(props) and not run_is_back:
+                        if gi == 0 and has_left:
+                            prev_wall, prev_cabs = run[i - 1]
+                            near = split_cabinets_at_ranges(prev_wall, prev_cabs)
+                            through[0] = bool(near) and corner_run_through(
+                                wall_obj, group, 'left', prev_wall, near[-1])
+                        if gi == len(sub_groups) - 1 and has_right:
+                            next_wall, next_cabs = run[i + 1]
+                            near = split_cabinets_at_ranges(next_wall, next_cabs)
+                            through[1] = bool(near) and corner_run_through(
+                                wall_obj, group, 'right', next_wall, near[0])
+                    ct = create_wall_countertop(context, wall_obj, group, left_conn, right_conn,
+                                                *through)
                     if ct:
                         ct_count += 1
                         wall_tops.append(ct)
