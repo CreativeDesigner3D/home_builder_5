@@ -561,6 +561,8 @@ OPTION_PAGES = {
                                  else None), "Edge"),
             ('distance', 'countertop_max_length', "Max Length",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
+            ('bool', 'countertop_draw_bolts', "Draw Bolts",
+             {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('enum', 'countertop_corner_style', "Corners",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('distance', 'countertop_corner_radius', "Corner Radius",

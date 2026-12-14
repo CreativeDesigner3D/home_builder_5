@@ -109,6 +109,9 @@ PIECE_GAP = 1e-4
 JOINTS_KEY = 'ct_joints'
 DRAWBOLTS_KEY = 'ct_drawbolts'
 LAMINATE_KEY = 'ct_laminate'
+# Every drawbolt pocket cut in the underside (local x, y, angle), its own
+# joints' and those of a top butting it: what the mesh was last cut with.
+BOLT_POCKETS_KEY = 'ct_bolt_pockets'
 
 # Degrees of arc per segment of a rounded corner.
 ARC_STEP_DEG = 7.5
@@ -805,11 +808,12 @@ def ensure_outline(obj):
     return True
 
 
-def rebuild(obj):
+def rebuild(obj, follow=True):
     """Rewrite the slab's mesh from its stored outline. True if built.
 
     Writes into the existing mesh datablock, so the material the top is
-    already wearing survives being reshaped.
+    already wearing survives being reshaped. With ``follow``, tops whose
+    drawbolt pockets this changes (one it butts, say) are recut too.
     """
     points = built_outline(obj)
     if len(points) < 3:
@@ -860,7 +864,10 @@ def rebuild(obj):
     bm.free()
     obj.data.update()
     cut_for_sinks(obj)
+    cut_for_bolts(obj)
     apply_world_uvs(obj)
+    if follow and obj.get(LAMINATE_KEY):
+        sync_bolts()
     return True
 
 
@@ -993,17 +1000,200 @@ def drawbolt_offsets(depth):
     return [o * _DB_IN for o in offs]
 
 
-def drawbolts(obj):
+# The pocket a drawbolt is let into the underside with: a round hole
+# either side of the joint and a slot between them for the bolt.
+BOLT_HOLE_RADIUS = 0.6875 * _DB_IN
+BOLT_HOLE_OFFSET = 1.375 * _DB_IN       # joint to the hole's center
+BOLT_SLOT_HALF = 0.1875 * _DB_IN
+BOLT_DEPTH = 0.875 * _DB_IN
+
+
+def bolts_on(obj):
+    """Whether the joints of a laminate top are drawn up with drawbolts;
+    they are unless it was switched off."""
+    return bool(_dict(obj.get(LAMINATE_KEY)).get('draw_bolts', True))
+
+
+def laminate_tops(scene=None):
+    scene = scene or bpy.context.scene
+    return [o for o in scene.objects if o.get('IS_COUNTERTOP')
+            and o.type == 'MESH' and o.get(LAMINATE_KEY)]
+
+
+def _tops_beside(obj):
+    """The other laminate tops in the top's own room, whichever room is
+    open (a drawing of the top is built with its page open)."""
+    scenes = obj.users_scene
+    scene = (bpy.context.scene if bpy.context.scene in scenes or not scenes
+             else scenes[0])
+    return [o for o in laminate_tops(scene) if o is not obj]
+
+
+def _across(points, x):
+    """(x, y) of the drawbolts across a joint at ``x``."""
+    span = y_span_at(points, x)
+    if span is None:
+        return []
+    return [(x, span[0] + off) for off in drawbolt_offsets(span[1] - span[0])]
+
+
+def field_bolts(obj):
     """(x, y) of every drawbolt across the top's field joints, local."""
+    if not bolts_on(obj):
+        return []
     points = built_outline(obj)
+    return [p for x in joints_of(obj) for p in _across(points, x)]
+
+
+def _butt_ends(obj):
+    """(bolts, direction) of each end that butts another top: the bolts'
+    local (x, y) and +1 / -1 for the way the end faces."""
+    lam = _dict(obj.get(LAMINATE_KEY))
+    points = built_outline(obj)
+    if len(points) < 3:
+        return []
+    xs = [x for x, _y in points]
+    return [(_across(points, x), sign)
+            for side, x, sign in (('left', min(xs), -1.0),
+                                  ('right', max(xs), 1.0))
+            if lam.get(side) == 'JOIN']
+
+
+def _inside(points, x, y):
+    found = False
+    for i, (x1, y1) in enumerate(points):
+        x0, y0 = points[i - 1]
+        if (y0 > y) != (y1 > y) and x < x0 + (x1 - x0) * (y - y0) / (y1 - y0):
+            found = not found
+    return found
+
+
+def _landed(top, bolts, sign, other):
+    """The bolts of ``top``'s end that reach into ``other``'s edge, as
+    (x, y, angle) in ``other``'s space."""
+    to_other = world_matrix(other).inverted() @ world_matrix(top)
+    under = to_other @ Vector((0.0, 0.0, float(top.get(TOP_KEY, 0.0))))
+    if abs(under.z - float(other.get(TOP_KEY, 0.0))) > 0.125 * _DB_IN:
+        return []
+    points = built_outline(other)
+    if len(points) < 3:
+        return []
+    way = to_other.to_3x3() @ Vector((sign, 0.0, 0.0))
+    reach, back = BOLT_HOLE_OFFSET, 0.5 * _DB_IN
     out = []
-    for x in joints_of(obj):
-        span = y_span_at(points, x)
-        if span is None:
-            continue
-        out.extend((x, span[0] + off)
-                   for off in drawbolt_offsets(span[1] - span[0]))
+    for x, y in bolts:
+        p = to_other @ Vector((x, y, 0.0))
+        if (_inside(points, p.x + way.x * reach, p.y + way.y * reach)
+                and not _inside(points, p.x - way.x * back,
+                                p.y - way.y * back)):
+            out.append((p.x, p.y, math.atan2(way.y, way.x)))
     return out
+
+
+def end_bolts(obj):
+    """(x, y) of the drawbolts where the top's ends butt another top.
+    Switching them off on either top leaves the joint without."""
+    ends = _butt_ends(obj) if bolts_on(obj) else []
+    if not ends:
+        return []
+    off = [o for o in _tops_beside(obj) if not bolts_on(o)]
+    return [p for bolts, sign in ends
+            if not any(_landed(obj, bolts, sign, o) for o in off)
+            for p in bolts]
+
+
+def mate_bolts(obj):
+    """(x, y, angle) of the drawbolts other tops bring to this one's
+    edge, local: the other half of each is let into this top."""
+    if not obj.get(LAMINATE_KEY) or not bolts_on(obj):
+        return []
+    return [p for other in _tops_beside(obj) if bolts_on(other)
+            for bolts, sign in _butt_ends(other)
+            for p in _landed(other, bolts, sign, obj)]
+
+
+def drawbolts(obj):
+    """(x, y) of every drawbolt across the top's own joints, local:
+    its field joints and the ends that butt another top."""
+    return field_bolts(obj) + end_bolts(obj)
+
+
+def bolt_pockets(obj):
+    """(x, y, angle) of every pocket in the top's underside."""
+    return [(x, y, 0.0) for x, y in drawbolts(obj)] + mate_bolts(obj)
+
+
+def _pocket_outline(x, y, angle):
+    """One drawbolt pocket seen from above, counterclockwise."""
+    steps = 16
+    open_at = math.asin(BOLT_SLOT_HALF / BOLT_HOLE_RADIUS)
+    pts = []
+    for cx, start in ((BOLT_HOLE_OFFSET, math.pi + open_at),
+                      (-BOLT_HOLE_OFFSET, open_at)):
+        sweep = 2.0 * math.pi - 2.0 * open_at
+        for i in range(steps + 1):
+            a = start + sweep * i / steps
+            pts.append((cx + BOLT_HOLE_RADIUS * math.cos(a),
+                        BOLT_HOLE_RADIUS * math.sin(a)))
+    c, s = math.cos(angle), math.sin(angle)
+    return [(x + px * c - py * s, y + px * s + py * c) for px, py in pts]
+
+
+def _flat_pockets(pockets):
+    return [round(v, 5) for p in pockets for v in p]
+
+
+def cut_for_bolts(obj):
+    """Let the drawbolt pockets into the top's underside."""
+    pockets = bolt_pockets(obj)
+    if not pockets:
+        if BOLT_POCKETS_KEY in obj:
+            del obj[BOLT_POCKETS_KEY]
+        return 0
+    obj[BOLT_POCKETS_KEY] = _flat_pockets(pockets)
+    under = float(obj.get(TOP_KEY, 0.0))
+    depth = min(BOLT_DEPTH, float(obj.get(THICKNESS_KEY, 0.0)) * 0.75)
+    bm = bmesh.new()
+    for pocket in pockets:
+        _add_slab(bm, _pocket_outline(*pocket), under - 0.25 * _DB_IN,
+                  under + depth)
+    cut_mesh = bpy.data.meshes.new('Drawbolt Pockets')
+    bm.to_mesh(cut_mesh)
+    bm.free()
+    # Cut on a stand-in wearing the same mesh, so a hidden top and any
+    # cuts made by hand on the top itself are left as they are.
+    scene = bpy.context.scene
+    cutter = bpy.data.objects.new('Drawbolt Pockets', cut_mesh)
+    stand_in = bpy.data.objects.new('Drawbolt Cut', obj.data)
+    try:
+        for o in (cutter, stand_in):
+            scene.collection.objects.link(o)
+        mod = stand_in.modifiers.new('Drawbolts', 'BOOLEAN')
+        mod.operation = 'DIFFERENCE'
+        mod.object = cutter
+        mod.solver = 'EXACT'
+        bm = bmesh.new()
+        bm.from_object(stand_in, bpy.context.evaluated_depsgraph_get())
+        if bm.faces:
+            bm.to_mesh(obj.data)
+            obj.data.update()
+        bm.free()
+    finally:
+        bpy.data.objects.remove(stand_in, do_unlink=True)
+        bpy.data.objects.remove(cutter, do_unlink=True)
+        bpy.data.meshes.remove(cut_mesh)
+    return len(pockets)
+
+
+def sync_bolts(scene=None):
+    """Recut every laminate top whose drawbolt pockets no longer match
+    the tops around it."""
+    for top in laminate_tops(scene):
+        want = _flat_pockets(bolt_pockets(top))
+        have = list(top.get(BOLT_POCKETS_KEY) or [])
+        if len(want) != len(have) or any(
+                abs(a - b) > 1e-4 for a, b in zip(want, have)):
+            rebuild(top, follow=False)
 
 
 def auto_joints(x0, x1, max_length, seams=(), keepouts=(), clear=0.0,

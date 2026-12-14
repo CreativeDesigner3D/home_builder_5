@@ -167,9 +167,17 @@ def notes(obj):
     lam = cc._dict(obj.get(cc.LAMINATE_KEY))
     lines = []
     joints = cc.joints_of(obj)
-    bolts = len(obj.get(cc.DRAWBOLTS_KEY) or []) // 2
     if joints:
-        lines.append(f"{len(joints)} field joint(s), {bolts} drawbolt(s)")
+        bolts = len(cc.field_bolts(obj))
+        lines.append(f"{len(joints)} field joint(s), "
+                     + (f"{bolts} drawbolt(s)" if bolts else "no drawbolts"))
+    ends = len(cc.end_bolts(obj))
+    if ends:
+        lines.append(f"{ends} drawbolt(s) where it butts the next top")
+    mates = len(cc.mate_bolts(obj))
+    if mates:
+        lines.append(f"{mates} drawbolt pocket(s) along its edge for the "
+                     "top that butts it")
     extra = [inches(float(lam.get(k, 0.0))) for k in ('extra_left', 'extra_right')
              if float(lam.get(k, 0.0)) > 0.0]
     if extra:

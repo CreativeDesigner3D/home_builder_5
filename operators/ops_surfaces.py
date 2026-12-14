@@ -1821,6 +1821,9 @@ class HOME_BUILDER_OT_delete_countertop(bpy.types.Operator):
         count = len(targets)
         for obj in targets:
             bpy.data.objects.remove(obj, do_unlink=True)
+        # A top left behind loses the bolts it shared with these.
+        from ..product_libraries.common import countertop_common
+        countertop_common.sync_bolts(context.scene)
         self.report({'INFO'}, f"Deleted {count} countertop(s)")
         return {'FINISHED'}
 
@@ -1850,8 +1853,11 @@ class HOME_BUILDER_MT_countertop_commands(bpy.types.Menu):
             layout.operator(cut, text="Cut Hole (Select 2)", icon='MOD_BOOLEAN')
         if obj and obj.get('ct_laminate'):
             back_done = obj['ct_laminate'].get('back') == 'FINISHED'
+            bolted = obj['ct_laminate'].get('draw_bolts', True)
             for idname, text, icon in (
                     ('hb_frameless.countertop_joints', "Field Joints", 'MOD_EDGESPLIT'),
+                    ('hb_frameless.countertop_draw_bolts', "Draw Bolts",
+                     'CHECKBOX_HLT' if bolted else 'CHECKBOX_DEHLT'),
                     ('hb_frameless.countertop_finished_back', "Finished Back",
                      'CHECKBOX_HLT' if back_done else 'CHECKBOX_DEHLT'),
                     ('hb_frameless.countertop_parts', "Countertop Parts", 'PRESET')):

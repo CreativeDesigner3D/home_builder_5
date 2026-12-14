@@ -3618,6 +3618,14 @@ class Frameless_Scene_Props(PropertyGroup):
                     "Joints on the countertop's right-click menu",
         default=units.inch(144.0), min=units.inch(12.0), unit='LENGTH',
         precision=4)  # type: ignore
+    countertop_draw_bolts: BoolProperty(
+        name="Draw Bolts",
+        description="Draw the joints of new laminate countertops up with "
+                    "draw bolts: across field joints and where one "
+                    "countertop butts another, with the pockets in the "
+                    "underside of both. Draw Bolts on a countertop's "
+                    "right-click menu switches one already built",
+        default=True)  # type: ignore
     countertop_corner_style: EnumProperty(
         name="Corners",
         description="The front corners of a laminate countertop's "
@@ -4350,6 +4358,7 @@ class Frameless_Scene_Props(PropertyGroup):
             row.label(text="3mm Banding")
         if props.countertop_construction != 'STANDARD':
             col.prop(props, 'countertop_max_length', text="Max Length")
+            col.prop(props, 'countertop_draw_bolts', text="Draw Bolts")
             col.prop(props, 'countertop_corner_style', text="Corners")
             if corner_is_radius(props):
                 col.prop(props, 'countertop_corner_radius',

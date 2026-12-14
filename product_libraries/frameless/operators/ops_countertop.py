@@ -920,11 +920,14 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
                       'JOIN': 0.0}.get(kind, -1.0))
         walls.append({'WALL': scribe, 'CORNER': 0.0}.get(kind, -1.0))
         radii.append(radius if kind == 'FINISHED' else 0.0)
+    old = countertop_common._dict(obj.get(countertop_common.LAMINATE_KEY))
     obj[countertop_common.LAMINATE_KEY] = {
         'construction': props.countertop_construction, 'edge': edge,
         'left': ends[0][0], 'right': ends[1][0],
         'scribe_left': ends[0][1], 'scribe_right': ends[1][1],
-        'extra_left': extra[0], 'extra_right': extra[1], 'back': back}
+        'extra_left': extra[0], 'extra_right': extra[1], 'back': back,
+        # A top keeps its own switch; a new one takes the room's.
+        'draw_bolts': bool(old.get('draw_bolts', props.countertop_draw_bolts))}
     if props.countertop_construction == 'BUILT_UP':
         spec = dict(BUILDUP_STRIP, deck=BUILDUP_DECK, back_gap=gap,
                     left=inset[0], right=inset[1],
@@ -1677,6 +1680,31 @@ class hb_frameless_OT_countertop_finished_back(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_frameless_OT_countertop_draw_bolts(bpy.types.Operator):
+    bl_idname = "hb_frameless.countertop_draw_bolts"
+    bl_label = "Draw Bolts"
+    bl_description = ("Draw this laminate countertop's joints up with draw "
+                      "bolts: across its field joints and where it meets "
+                      "another countertop, with the pockets in the underside "
+                      "of both. Click again to leave them out")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return _laminate_top(context) is not None
+
+    def execute(self, context):
+        obj = _laminate_top(context)
+        lam = countertop_common._dict(obj.get(countertop_common.LAMINATE_KEY))
+        lam['draw_bolts'] = not countertop_common.bolts_on(obj)
+        obj[countertop_common.LAMINATE_KEY] = lam
+        countertop_common.ensure_outline(obj)
+        countertop_common.rebuild(obj)
+        self.report({'INFO'}, "Draw bolts on" if lam['draw_bolts']
+                    else "Draw bolts off")
+        return {'FINISHED'}
+
+
 class hb_frameless_OT_countertop_parts(bpy.types.Operator):
     bl_idname = "hb_frameless.countertop_parts"
     bl_label = "Countertop Parts"
@@ -1722,6 +1750,7 @@ classes = (
     hb_frameless_OT_countertop_boolean_cut,
     hb_frameless_OT_countertop_joints,
     hb_frameless_OT_countertop_finished_back,
+    hb_frameless_OT_countertop_draw_bolts,
     hb_frameless_OT_countertop_parts,
 )
 
