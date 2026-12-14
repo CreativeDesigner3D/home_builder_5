@@ -37,6 +37,32 @@ class HB_MT_call_menu_wrapper(bpy.types.Menu):
             layout.menu_contents(obj["MENU_ID"])
 
 
+def _activate_boxed_dimension(context):
+    """Make one of the selected dimensions active when the right-click
+    menu would not be theirs.
+
+    A box select leaves the active object as it was, so the menu came
+    from something picked earlier, or was Blender's own. An active object
+    that is itself selected and has a menu (or is a note) keeps it. In a
+    room the selection must be annotations only: a box around cabinets
+    and their dimensions is not a pick of the dimensions."""
+    selected = context.selected_objects
+    dims = [o for o in selected if o.get('IS_DIMENSION')]
+    if not dims:
+        return
+    from . import generic_page
+    active = context.object
+    if active is not None and active in selected and generic_page.menu_id(active):
+        return
+    if (not context.scene.get('IS_LAYOUT_VIEW')
+            and not all(o.get('IS_2D_ANNOTATION') for o in selected)):
+        return
+    # A plain dimension before one whose menu adds commands of its own.
+    plain = [o for o in dims
+             if o.get('MENU_ID') == 'HOME_BUILDER_MT_dimension_commands']
+    context.view_layer.objects.active = (plain or dims)[0]
+
+
 class HB_GENERAL_OT_menu(bpy.types.Operator):
     """Pops the context menu for the active HB5 asset.
 
@@ -56,6 +82,7 @@ class HB_GENERAL_OT_menu(bpy.types.Operator):
     bl_options = {'UNDO'}
 
     def invoke(self, context, event):
+        _activate_boxed_dimension(context)
         obj = context.object
         menu_id = ""
         if obj and obj.get('IS_OBSTACLE') and not obj.get("MENU_ID"):
