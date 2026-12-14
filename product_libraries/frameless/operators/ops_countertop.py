@@ -230,6 +230,34 @@ def _corner_gap(wall_obj, cabinets, side):
     return hb_types.GeoNodeWall(wall_obj).get_input('Length') - x1
 
 
+def _blind_through(wall_obj, cabinets, side, next_wall, next_cabinets):
+    """Whether the top over a blind cabinet at the ``side`` end of these
+    cabinets runs on into the corner: it does when the next run comes up
+    in front of the blind end. None when there is no blind cabinet."""
+    blind = _blind_unit(wall_obj, side)
+    if blind is None or blind[0] not in cabinets:
+        return None
+    gap = _corner_gap(next_wall, next_cabinets,
+                      'left' if side == 'right' else 'right')
+    # The run may stop short of the blind cabinet's front by the space
+    # its filler would take.
+    return gap is not None and gap <= blind[2] + BLIND_FILLER_ROOM
+
+
+def blind_run_through(wall_obj, cabinets, side, next_wall, next_cabinets):
+    """corner_run_through for the standard tops, which turn every other
+    corner in one piece: only a blind cabinet in a square corner."""
+    turn = (_angled_corner_turn(wall_obj, next_wall) if side == 'right'
+            else _angled_corner_turn(next_wall, wall_obj))
+    if abs(turn - math.pi / 2.0) > math.radians(5.0):
+        return False
+    if (hb_types.is_curved_wall(wall_obj)
+            or hb_types.is_curved_wall(next_wall)):
+        return False
+    return bool(_blind_through(wall_obj, cabinets, side, next_wall,
+                               next_cabinets))
+
+
 def corner_run_through(wall_obj, cabinets, side, next_wall, next_cabinets):
     """Whether a laminate top runs on into the inside corner at ``side``
     of its wall, for the top on the next wall to butt its front edge. So
@@ -239,16 +267,14 @@ def corner_run_through(wall_obj, cabinets, side, next_wall, next_cabinets):
     edgebander. A blind cabinet's top runs in the same way, over the void
     between the cabinet and the corner, when the next run comes up in
     front of its blind end."""
-    other = 'left' if side == 'right' else 'right'
-    blind = _blind_unit(wall_obj, side)
-    if blind is not None and blind[0] in cabinets:
-        gap = _corner_gap(next_wall, next_cabinets, other)
-        # The run may stop short of the blind cabinet's front by the
-        # space its filler would take.
-        return gap is not None and gap <= blind[2] + BLIND_FILLER_ROOM
+    through = _blind_through(wall_obj, cabinets, side, next_wall,
+                             next_cabinets)
+    if through is not None:
+        return through
     unit = _corner_unit(wall_obj, side)
     if unit is None:
         return False
+    other = 'left' if side == 'right' else 'right'
     child, along, out, _depth = unit
     gap = _corner_gap(next_wall, next_cabinets, other)
     if gap is None or abs(gap - out) > CORNER_MEET_TOL:
@@ -1081,6 +1107,39 @@ def join_corner_tops(props, run):
             _into_corner(props, b, 0)
 
 
+def _end_verts(obj, side):
+    """The mesh corners at a plain top's left (0) or right (1) end."""
+    verts = obj.data.vertices
+    xs = [v.co.x for v in verts]
+    end = max(xs) if side else min(xs)
+    return [v for v in verts if abs(v.co.x - end) < 1e-5]
+
+
+def butt_blind_corners(run, into_corner):
+    """Standard tops at a blind corner: the top on the next wall stops at
+    the front edge of the one running into the corner.
+
+    ``run`` is [(wall, [tops left to right])]; ``into_corner`` holds
+    (wall index, side) for every top that runs in."""
+    for i in range(len(run) - 1):
+        tops_a, tops_b = run[i][1], run[i + 1][1]
+        if not tops_a or not tops_b:
+            continue
+        if (i, 'right') in into_corner:
+            top, side, other, end = tops_a[-1], 1, tops_b[0], 0
+        elif (i + 1, 'left') in into_corner:
+            top, side, other, end = tops_b[0], 0, tops_a[-1], 1
+        else:
+            continue
+        front = min(_end_verts(top, side), key=lambda v: v.co.y).co
+        x = (countertop_common.world_matrix(other).inverted()
+             @ countertop_common.world_matrix(top) @ front).x
+        for v in _end_verts(other, end):
+            v.co.x = x
+        other.data.update()
+        countertop_common.apply_world_uvs(other)
+
+
 def cutout_ranges(obj):
     """(x0, x1) in the top's own space of every sink or cooktop cutout
     under it."""
@@ -1463,6 +1522,7 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
         props = hb_project.get_main_scene().hb_frameless
         for run in runs:
             run_tops = []
+            into_corner = set()
             first = run[0][1][0]
             run_is_back = abs(abs(first.rotation_euler.z) - math.pi) < 0.1
             for i, (wall_obj, cabinets) in enumerate(run):
@@ -1476,22 +1536,28 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
                     left_conn = has_left if gi == 0 else True
                     right_conn = has_right if gi == len(sub_groups) - 1 else True
                     through = [False, False]
-                    if uses_laminate_rules(props) and not run_is_back:
+                    runs_in = (corner_run_through if uses_laminate_rules(props)
+                               else blind_run_through)
+                    if not run_is_back:
                         if gi == 0 and has_left:
                             prev_wall, prev_cabs = run[i - 1]
                             near = split_cabinets_at_ranges(prev_wall, prev_cabs)
-                            through[0] = bool(near) and corner_run_through(
+                            through[0] = bool(near) and runs_in(
                                 wall_obj, group, 'left', prev_wall, near[-1])
                         if gi == len(sub_groups) - 1 and has_right:
                             next_wall, next_cabs = run[i + 1]
                             near = split_cabinets_at_ranges(next_wall, next_cabs)
-                            through[1] = bool(near) and corner_run_through(
+                            through[1] = bool(near) and runs_in(
                                 wall_obj, group, 'right', next_wall, near[0])
                     ct = create_wall_countertop(context, wall_obj, group, left_conn, right_conn,
                                                 *through)
                     if ct:
                         ct_count += 1
                         wall_tops.append(ct)
+                        if through[0]:
+                            into_corner.add((i, 'left'))
+                        if through[1]:
+                            into_corner.add((i, 'right'))
                 run_tops.append((wall_obj, wall_tops))
             miter_angled_corners(run_tops)
             if uses_laminate_rules(props):
@@ -1500,6 +1566,8 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
                     for ct in tops:
                         if ct.get(countertop_common.LAMINATE_KEY):
                             place_field_joints(ct, props)
+            else:
+                butt_blind_corners(run_tops, into_corner)
 
         # Cage group countertops
         for group_obj, cabinets in cage_groups:
