@@ -162,6 +162,25 @@ def _meets_neighbor(wall, side, corner):
 
 # How far a run may stop short of a corner unit and still meet it.
 CORNER_MEET_TOL = units.inch(0.5)
+# How far the run in front of a blind cabinet may stand off its front.
+BLIND_FILLER_ROOM = units.inch(6.0)
+
+
+def _blind_unit(wall_obj, side):
+    """(cabinet, along, depth) for the blind base cabinet whose blind end
+    is toward the inside corner at ``side`` of this wall: how far it
+    reaches from the corner, the void it stands off it included."""
+    length = hb_types.GeoNodeWall(wall_obj).get_input('Length')
+    for child in _base_cabinets_on(wall_obj):
+        if (not child.get('IS_BLIND_CORNER')
+                or str(child.get('Blind Side', '')).lower() != side
+                or abs(child.rotation_euler.z) > 0.1):
+            continue
+        x0, x1 = get_cabinet_x_range(child)
+        off, along = (x0, x1) if side == 'left' else (length - x1, length - x0)
+        if abs(off - float(child.get('Blind Void', 0.0))) <= CORNER_MEET_TOL:
+            return child, along, get_cabinet_depth(child)
+    return None
 
 
 def _corner_unit(wall_obj, side):
@@ -217,12 +236,20 @@ def corner_run_through(wall_obj, cabinets, side, next_wall, next_cabinets):
     it does over a pie-cut or voided corner standing in that corner when
     both runs come up to it: one top turning the corner would have an
     inside corner in its front edge, which can't go through the
-    edgebander."""
+    edgebander. A blind cabinet's top runs in the same way, over the void
+    between the cabinet and the corner, when the next run comes up in
+    front of its blind end."""
+    other = 'left' if side == 'right' else 'right'
+    blind = _blind_unit(wall_obj, side)
+    if blind is not None and blind[0] in cabinets:
+        gap = _corner_gap(next_wall, next_cabinets, other)
+        # The run may stop short of the blind cabinet's front by the
+        # space its filler would take.
+        return gap is not None and gap <= blind[2] + BLIND_FILLER_ROOM
     unit = _corner_unit(wall_obj, side)
     if unit is None:
         return False
     child, along, out, _depth = unit
-    other = 'left' if side == 'right' else 'right'
     gap = _corner_gap(next_wall, next_cabinets, other)
     if gap is None or abs(gap - out) > CORNER_MEET_TOL:
         return False
@@ -667,7 +694,9 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
     if not is_back_side:
         for side, through in (('left', through_left), ('right', through_right)):
             if through:
-                std_depth = max(std_depth, _corner_unit(wall_obj, side)[3])
+                unit = (_corner_unit(wall_obj, side)
+                        or _blind_unit(wall_obj, side))
+                std_depth = max(std_depth, unit[-1])
 
     # Fillers, end panels and applied ends at the run's ends are under
     # the top too; corner ends keep the corner cabinet's own L.
