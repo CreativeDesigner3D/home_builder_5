@@ -313,6 +313,123 @@ def _cut(top, pockets):
     obj[PROP_POCKETS] = flat
 
 
+def opening_spans(obj, scene=None):
+    """The (x0, x1) reach of each sink and cooktop opening along a slab,
+    measured from its left end as it stands."""
+    from ... import hb_types
+    from ..common import appliance_geo
+    scene = scene or bpy.context.scene
+    part = hb_types.GeoNodeCutpart(obj)
+    run, deep, thk = (part.get_input(n)
+                      for n in ('Length', 'Width', 'Thickness'))
+    world = _common().world_matrix
+    to_slab = world(obj).inverted()
+    out = []
+    for sink in appliance_geo._counter_appliances(scene):
+        to_top = to_slab @ world(sink)
+        for x0, x1, y0, y1, z0, z1 in appliance_geo.sink_cutout_boxes(sink):
+            pts = [to_top @ Vector((x, y, z))
+                   for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+            lo = [min(p[i] for p in pts) for i in range(3)]
+            hi = [max(p[i] for p in pts) for i in range(3)]
+            if (lo[0] < run and hi[0] > 0.0 and lo[1] < 0.0 and hi[1] > -deep
+                    and lo[2] < thk and hi[2] > 0.0):
+                out.append((lo[0], hi[0]))
+    return out
+
+
+def butt_spans(obj, scene=None):
+    """The (x0, x1) reach along a slab of each other one butting its
+    front edge, measured from its left end as it stands."""
+    tops = _tops(scene or bpy.context.scene)
+    _ends, joints = _find(tops)
+    left = trims(obj)[0]
+    out = []
+    for kind, a, side, b in joints:
+        if kind != 'BUTT' or b.obj != obj:
+            continue
+        to_b = b.inverse @ a.frame
+        xs = [(to_b @ Vector((a.end_x(side), y, 0.0))).x - left
+              for y in (0.0, -a.depth)]
+        out.append((min(xs), max(xs)))
+    return out
+
+
+def blocked_at(obj, x, scene=None):
+    """Why a field joint can't stand ``x`` from a slab's left end, or ''."""
+    if any(x0 < x < x1 for x0, x1 in opening_spans(obj, scene)):
+        return "The joint would run through a sink or cooktop opening"
+    if any(x0 - _TOUCH < x < x1 + _TOUCH
+           for x0, x1 in butt_spans(obj, scene)):
+        return "Another countertop joins the front edge there"
+    return ""
+
+
+def joint_range(obj):
+    """The least and most a field joint can stand from the left end of a
+    slab as it stands: over what it covers, not in an overhang."""
+    sp = obj.hb_closet_slab
+    start = sp.overhang_left - trims(obj)[0]
+    return start + _MIN_LEFT, start + sp.width - _MIN_LEFT
+
+
+# Settings that belong to one end of a slab.
+_END_SETTINGS = ('overhang_{0}', '{0}_finished_end', 'edge_{0}',
+                 'edge_splash_{0}')
+
+
+def split(obj, x, scene=None):
+    """Cut a slab in two at a field joint ``x`` from its left end as it
+    stands. Each piece is a countertop of its own, joined end to end like
+    any other two; the slab keeps the left one. Returns the right one, or
+    None when there is no room for a joint there."""
+    types = _types()
+    low, high = joint_range(obj)
+    if not low - 1e-6 <= x <= high + 1e-6:
+        return None
+    sp = obj.hb_closet_slab
+    covered = x - (sp.overhang_left - trims(obj)[0])
+    frame = (_common().world_matrix(obj).normalized()
+             @ Matrix.Translation((x, 0.0, 0.0)))
+    other = types.add_slab_countertop(obj.name.split('.')[0])
+    osp = other.hb_closet_slab
+    # Written past the update callbacks; both are laid out below.
+    for prop in sp.bl_rna.properties:
+        key = prop.identifier
+        if key not in ('rna_type', 'name') and key in sp:
+            osp[key] = sp[key]
+    osp['width'] = sp.width - covered
+    sp['width'] = covered
+    for piece, side in ((osp, 'left'), (sp, 'right')):
+        for setting in _END_SETTINGS:
+            key = setting.format(side)
+            if key in piece:
+                del piece[key]
+    for key in (types.PROP_SLAB_THICKNESS, types.PROP_SLAB_SIDE_OVERHANG,
+                types.PROP_SLAB_SEEDED):
+        if key in obj:
+            other[key] = obj[key]
+    # What was worked out or noted for the right end goes with it.
+    for prefix in (PROP_TRIM, PROP_JOINED, PROP_REACH,
+                   types.PROP_SLAB_RANGE_END, types.PROP_SLAB_WALL_END):
+        key = prefix + 'right'
+        if key in obj:
+            other[key] = obj[key]
+            del obj[key]
+
+    if obj.parent is not None:
+        other.parent = obj.parent
+        other.matrix_parent_inverse = obj.matrix_parent_inverse.copy()
+    other.matrix_world = frame
+    other[types.PROP_SLAB_LEFT_SHIFT] = 0.0
+    bpy.context.view_layer.update()
+    types.layout_slab_countertop(obj)
+    types.layout_slab_countertop(other)
+    bpy.context.view_layer.update()
+    sync(scene)
+    return other
+
+
 def sync(scene=None):
     """Work out the joints of a room's slabs and lay out again each one
     whose ends they change."""

@@ -486,6 +486,9 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
         if slab is not None:
             layout.operator("hb_closets.slab_countertop_prompts",
                             text="Countertop Properties...", icon='WINDOW')
+            if slab.get(types_closets.PROP_SLAB_SEEDED):
+                layout.operator("hb_closets.slab_field_joint",
+                                text="Add Field Joint...", icon='MOD_BOOLEAN')
             layout.operator("hb_closets.delete_slab_countertop",
                             text="Delete Product", icon='X')
             layout.separator()

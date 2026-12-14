@@ -7839,6 +7839,66 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
                 else props.closet_countertop_material), icon='MATERIAL')
 
 
+class hb_closets_OT_slab_field_joint(bpy.types.Operator):
+    """Cut this countertop in two with a field joint, drawn up with draw
+    bolts. Each piece is then a countertop of its own"""
+    bl_idname = "hb_closets.slab_field_joint"
+    bl_label = "Add Field Joint"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    position: bpy.props.FloatProperty(
+        name="From Left",
+        description="Distance from the countertop's left end to the joint",
+        min=0.0, unit='LENGTH', precision=4)  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        slab = _slab_of(context.active_object)
+        return (slab is not None
+                and bool(slab.get(types_closets.PROP_SLAB_SEEDED)))
+
+    def invoke(self, context, event):
+        slab = _slab_of(context.active_object)
+        low, high = slab_joints.joint_range(slab)
+        if high <= low:
+            self.report({'WARNING'},
+                        "This countertop is too short for a field joint")
+            return {'CANCELLED'}
+        length = hb_types.GeoNodeCutpart(slab).get_input('Length')
+        self.position = min(max(length / 2.0, low), high)
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, context):
+        slab = _slab_of(context.active_object)
+        layout = self.layout
+        if slab is None:
+            return
+        unit_settings = context.scene.unit_settings
+        length = hb_types.GeoNodeCutpart(slab).get_input('Length')
+        layout.label(text="Top length: " + units.unit_to_string(
+            unit_settings, length))
+        layout.prop(self, 'position')
+        layout.label(text="Pieces: %s and %s" % (
+            units.unit_to_string(unit_settings, self.position),
+            units.unit_to_string(unit_settings,
+                                 max(length - self.position, 0.0))))
+        blocked = slab_joints.blocked_at(slab, self.position, context.scene)
+        if blocked:
+            layout.label(text=blocked, icon='ERROR')
+
+    def execute(self, context):
+        slab = _slab_of(context.active_object)
+        blocked = slab_joints.blocked_at(slab, self.position, context.scene)
+        if blocked:
+            self.report({'WARNING'}, blocked)
+            return {'CANCELLED'}
+        if slab_joints.split(slab, self.position, context.scene) is None:
+            self.report({'WARNING'},
+                        "The joint has to fall within the countertop")
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
 class hb_closets_OT_delete_slab_countertop(bpy.types.Operator):
     """Delete this countertop and its splashes"""
     bl_idname = "hb_closets.delete_slab_countertop"
@@ -12895,6 +12955,7 @@ classes = (
     hb_closets_OT_l_divider_prompts,
     hb_closets_OT_remove_l_divider,
     hb_closets_OT_slab_countertop_prompts,
+    hb_closets_OT_slab_field_joint,
     hb_closets_OT_delete_slab_countertop,
     hb_closets_OT_bay_countertop_prompts,
     hb_closets_OT_delete_bay_countertop,
