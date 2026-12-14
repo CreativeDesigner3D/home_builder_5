@@ -1757,7 +1757,15 @@ def layout_slab_countertop(obj):
     # one cut from the closet material is a shelf, like the top.
     s_thk = (thk if scene_props.use_closet_material_for_countertops
              else SLAB_SPLASH_THICKNESS)
-    oh_l, oh_r, oh_f = sp.overhang_left, sp.overhang_right, sp.overhang_front
+    # An end in a joint with another slab is cut to it, with no side
+    # splash and no finished edge.
+    from . import slab_joints
+    cut_l, cut_r = slab_joints.trims(obj)
+    in_l, in_r = slab_joints.reaches(obj)
+    left_done = sp.left_finished_end or slab_joints.is_joined(obj, 'left')
+    right_done = sp.right_finished_end or slab_joints.is_joined(obj, 'right')
+    oh_l, oh_r = sp.overhang_left - cut_l, sp.overhang_right - cut_r
+    oh_f = sp.overhang_front
     shift = float(obj.get(PROP_SLAB_LEFT_SHIFT, 0.0))
     if abs(shift - oh_l) > 1e-9:
         x_axis = obj.matrix_world.to_3x3() @ Vector((1.0, 0.0, 0.0))
@@ -1775,19 +1783,22 @@ def layout_slab_countertop(obj):
     top.set_input('Length', run)
     top.set_input('Width', deep)
     top.set_input('Thickness', thk)
-    obj['hb_ctop_left_finished'] = 1 if sp.left_finished_end else 0
-    obj['hb_ctop_right_finished'] = 1 if sp.right_finished_end else 0
+    obj['hb_ctop_left_finished'] = int(
+        left_done and not slab_joints.is_joined(obj, 'left'))
+    obj['hb_ctop_right_finished'] = int(
+        right_done and not slab_joints.is_joined(obj, 'right'))
     obj['hb_ctop_corner_radius'] = 0.0
     splash = sp.include_backsplash
     reach = max(deep - s_thk, 0.001)
     specs = (
         # slot, show, label, location, rotation, length, width, mirror z
-        ('REAR', splash, "Backsplash", (0.0, 0.0, thk),
-         (math.radians(-90), 0.0, 0.0), run, sp.backsplash_height, True),
-        ('LEFT', splash and not sp.left_finished_end, "Left Backsplash",
+        ('REAR', splash, "Backsplash", (in_l, 0.0, thk),
+         (math.radians(-90), 0.0, 0.0), run - in_l - in_r,
+         sp.backsplash_height, True),
+        ('LEFT', splash and not left_done, "Left Backsplash",
          (0.0, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, False),
-        ('RIGHT', splash and not sp.right_finished_end, "Right Backsplash",
+        ('RIGHT', splash and not right_done, "Right Backsplash",
          (run, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, True),
     )
@@ -2103,6 +2114,7 @@ def _seed_slab_options(obj, cabinets):
     sp['overhang_front'] = front
     sp['include_backsplash'] = props.countertop_splash != 'NONE'
     sp['backsplash_height'] = props.countertop_splash_height
+    sp['draw_bolts'] = props.countertop_draw_bolts
     obj[PROP_SLAB_THICKNESS] = props.countertop_thickness
     obj[PROP_SLAB_SIDE_OVERHANG] = props.countertop_overhang_sides
     obj[PROP_SLAB_SEEDED] = 1

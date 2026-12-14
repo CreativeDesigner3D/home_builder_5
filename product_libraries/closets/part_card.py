@@ -265,6 +265,8 @@ def _top_fields(top_obj, sized):
          {'when': lambda o: o.include_backsplash}),
     ]
     if sized:
+        if top_obj.get(types_closets.PROP_SLAB_SEEDED):
+            fields.append(('bool', 'draw_bolts', "Draw Bolts"))
         fields += _slab_edge_fields()
     return tuple(fields)
 

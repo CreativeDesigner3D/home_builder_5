@@ -768,12 +768,34 @@ def restore(context, handle, start):
         apply_delta(context, handle, start, 0.0)
 
 
+def _slab_joints():
+    from ...closets import slab_joints
+    return slab_joints
+
+
+def _settle_slabs(handle):
+    """The countertops a handle owns take the size their joints cut them
+    to, so a drag measures from what is on screen."""
+    for key in ('cab', 'left', 'right'):
+        obj = (bpy.data.objects.get(handle[key])
+               if isinstance(handle.get(key), str) else None)
+        if obj is not None and _is_slab(obj):
+            _slab_joints().settle(obj)
+
+
 def resize_in_run(context, obj, width):
     """Set a cabinet's width the way Grab would: a butted neighbor takes
     up the change (the right one first, then the left), so the run keeps
     its length. A free end stretches only into open space. Whatever the
     neighbors and open space can't absorb is applied to the right end
     on its own, as a plain width edit always was. Returns True."""
+    with _slab_joints().held(context.scene):
+        return _resize_in_run(context, obj, width)
+
+
+def _resize_in_run(context, obj, width):
+    if _is_slab(obj):
+        _slab_joints().settle(obj)
     change = width - _dims(obj)[0]
     # Right side first, then the left. The run is re-read between the two,
     # since the first step moves things. sign: the drag on that handle
@@ -787,6 +809,7 @@ def resize_in_run(context, obj, width):
                   if h['kind'] == kind and h.get(key) == obj.name), None)
         if h is None:
             continue
+        _settle_slabs(h)
         d = apply_delta(context, h, start_state(h), change * sign)
         change -= d * sign
     if abs(change) > 1e-6:
@@ -1099,6 +1122,7 @@ class hb_frameless_OT_grab(bpy.types.Operator):
 
     def _cleanup(self, context):
         _live_grabs.discard(self)
+        self._let_slabs_go(context)
         from ....operators.viewport_hud import unregister_active_modal
         unregister_active_modal(self)
         if self._draw_handle is not None:
@@ -1130,6 +1154,7 @@ class hb_frameless_OT_grab(bpy.types.Operator):
     # ---- undo ----
 
     def forget_scene_refs(self):
+        self._let_slabs_go(None)
         self._handles = []
         self._hover = None
         self._drag = None
@@ -1197,7 +1222,26 @@ class hb_frameless_OT_grab(bpy.types.Operator):
         hit = ray_o + ray_d * t
         return (hit - plane_p).dot(axis)
 
+    def _hold_slabs(self, h):
+        """Countertop joints stay put through a drag and are worked out
+        again when it ends."""
+        obj = bpy.data.objects.get(h.get('cab') or h.get('left') or '')
+        if obj is None or not _is_slab(obj):
+            return
+        _slab_joints().hold()
+        self._slabs_held = True
+        if h['kind'] != 'MOVE':
+            _settle_slabs(h)
+
+    def _let_slabs_go(self, context):
+        if getattr(self, '_slabs_held', False):
+            self._slabs_held = False
+            _slab_joints().release(context and context.scene,
+                                   resync=context is not None)
+
     def _start_drag(self, context, event, h):
+        self._let_slabs_go(context)
+        self._hold_slabs(h)
         self._drag = h
         self._drag_frame = dict(h['frame'] or h)
         self._drag_start = start_state(h)
@@ -1206,6 +1250,7 @@ class hb_frameless_OT_grab(bpy.types.Operator):
         self._drag_origin = self._run_param(context, event)
         if self._drag_origin is None:
             self._drag = None
+            self._let_slabs_go(context)
         self._move_targets = (
             move_targets(context.scene, h['cab'],
                          (self._drag_start or {}).get('group'))
@@ -1288,7 +1333,8 @@ class hb_frameless_OT_grab(bpy.types.Operator):
             return
         if not commit:
             restore(context, h, start)
-        elif abs(self._drag_d) > 1e-6:
+        self._let_slabs_go(context)
+        if commit and abs(self._drag_d) > 1e-6:
             try:
                 bpy.ops.ed.undo_push(message="Grab")
             except Exception:

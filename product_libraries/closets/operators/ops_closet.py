@@ -26,6 +26,7 @@ from .. import const_closets as const
 from .. import types_closets
 from ...common import door_labels as DL
 from .. import drawer_boxes_closets
+from .. import slab_joints
 from .. import materials_closets
 from .. import drop_dims_closets
 
@@ -7744,6 +7745,7 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
                 materials_closets.apply_to_part(obj)
             # Down now: open it over the sinks and cooktops it covers.
             types_closets.layout_slab_countertop(obj)
+            slab_joints.sync(context.scene)
             for other in context.selected_objects:
                 other.select_set(False)
             obj.select_set(True)
@@ -7804,6 +7806,8 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
         row.label(text="Finished End:")
         row.prop(sp, 'left_finished_end', text="Left")
         row.prop(sp, 'right_finished_end', text="Right")
+        if obj.get(types_closets.PROP_SLAB_SEEDED):
+            box.prop(sp, 'draw_bolts')
         box = layout.box()
         box.prop(sp, 'include_backsplash', text="Backsplash")
         row = box.row()
@@ -7847,6 +7851,8 @@ class hb_closets_OT_delete_slab_countertop(bpy.types.Operator):
 
     def execute(self, context):
         types_closets._remove_part_tree(_slab_of(context.active_object))
+        # A countertop it was joined to gets its end back.
+        slab_joints.sync(context.scene)
         return {'FINISHED'}
 
 

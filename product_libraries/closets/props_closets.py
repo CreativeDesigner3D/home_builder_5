@@ -253,6 +253,8 @@ def _update_room_solve(self, context):
     for obj in scene.objects:
         if types_closets.is_slab_countertop(obj):
             types_closets.layout_slab_countertop(obj)
+    from . import slab_joints
+    slab_joints.sync(scene)
 
 
 def _update_lock_shelf_color(self, context):
@@ -702,6 +704,13 @@ class Closet_Bay_Countertop_Props(PropertyGroup):
 def _update_slab(self, context):
     from . import types_closets
     types_closets.layout_slab_countertop(self.id_data)
+    _update_slab_joints(self, context)
+
+
+def _update_slab_joints(self, context):
+    from . import slab_joints
+    if not self.id_data.get('hb_preview'):
+        slab_joints.sync()
 
 
 def _slab_end_update(side):
@@ -775,6 +784,12 @@ class Closet_Slab_Countertop_Props(PropertyGroup):
         description="How far the backsplash stands above the countertop",
         default=const.BACKSPLASH_HEIGHT, min=0.0, unit='LENGTH',
         precision=4, update=_update_slab)  # type: ignore
+    draw_bolts: BoolProperty(
+        name="Draw Bolts",
+        description="Draw this countertop up with draw bolts where it "
+                    "meets another one, with the pockets in the underside "
+                    "of both. Off on either leaves them out of that joint",
+        default=True, update=_update_slab_joints)  # type: ignore
     # Each edge banded or not by hand; Automatic bands it if it shows.
     edge_front: EnumProperty(
         name="Front Edge", items=_SLAB_EDGE_ITEMS,
