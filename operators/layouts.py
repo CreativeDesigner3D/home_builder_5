@@ -160,6 +160,12 @@ def calculate_ortho_scale(paper_size, scale_str, landscape=True):
     return real_height_meters
 
 
+# Functions called with a layout scene after its camera has been re-sized
+# for a new drawing scale, paper size or orientation. Other add-ons that
+# hang their own objects on the page camera can append to this.
+layout_scale_listeners = []
+
+
 def update_layout_scale(self, context):
     """Callback when layout scale changes - updates camera ortho_scale."""
     # The scene that owns the property, not the active one: a script can
@@ -201,6 +207,12 @@ def update_layout_scale(self, context):
     
     # Recalculate annotation sizes for new scale
     recalculate_annotation_sizes_for_scene(scene)
+
+    for listener in list(layout_scale_listeners):
+        try:
+            listener(scene)
+        except Exception as exc:
+            print(f"Layout scale listener failed: {exc}")
 
 
 def paper_to_world(paper_inches, scale_str):
