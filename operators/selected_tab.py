@@ -136,6 +136,8 @@ def _obstacle_summary(o):
 OBSTACLE_FIELDS = (
     ('group', 'selected_obstacle', "Selected Obstacle", {'summary': _obstacle_summary, 'fields': (
         ('text', 'obstacle_name', "Name"),
+        ('text', 'name_line_2', "Line 2"),
+        ('text', 'name_line_3', "Line 3"),
         ('distance', 'width', "Width"),
         ('distance', 'height', "Height"),
         ('distance', 'depth', "Depth"),

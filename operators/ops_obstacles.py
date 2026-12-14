@@ -984,6 +984,22 @@ def apply_obstacle(obj, s):
             obj['OBSTACLE_ANCHOR_X'] = s.anchor_x
 
 
+# Lines 2 and 3 of an obstacle's name on drawings; the object's own name
+# is line 1.
+OBSTACLE_NAME_LINES = ('OBSTACLE_NAME_LINE_2', 'OBSTACLE_NAME_LINE_3')
+
+
+def set_name_line(obj, index, text):
+    """Store one of an obstacle's extra name lines; empty removes it."""
+    key = OBSTACLE_NAME_LINES[index]
+    text = text.strip()
+    if text:
+        if obj.get(key) != text:
+            obj[key] = text
+    elif key in obj:
+        del obj[key]
+
+
 class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
     bl_idname = "home_builder_obstacles.edit_obstacle"
     bl_label = "Obstacle Properties"
@@ -994,6 +1010,13 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
         name="Name",
         description="What the obstacle is. Drawings label it with this "
                     "name")  # type: ignore
+    name_line_2: bpy.props.StringProperty(
+        name="Line 2",
+        description="Second line of the name on drawings. Leave empty for "
+                    "a one-line name")  # type: ignore
+    name_line_3: bpy.props.StringProperty(
+        name="Line 3",
+        description="Third line of the name on drawings")  # type: ignore
     width: bpy.props.FloatProperty(name="Width", default=0.07, min=0.001, unit='LENGTH')  # type: ignore
     height: bpy.props.FloatProperty(name="Height", default=0.1143, min=0.001, unit='LENGTH')  # type: ignore
     depth: bpy.props.FloatProperty(name="Depth", default=0.05, min=0.001, unit='LENGTH')  # type: ignore
@@ -1063,6 +1086,8 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
         self.live = False
         self.target_name = obj.name
         self.obstacle_name = obj.name
+        self.name_line_2 = obj.get(OBSTACLE_NAME_LINES[0], "")
+        self.name_line_3 = obj.get(OBSTACLE_NAME_LINES[1], "")
         self.width, self.height, self.depth = _obstacle_size(obj)
         self.obstacle_type = obj.get('OBSTACLE_TYPE', 'CUSTOM_RECT')
         self.blocks_placement = bool(obj.get(OBSTACLE_BLOCKS_TAG))
@@ -1133,6 +1158,8 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
             return {'CANCELLED'}
         if self.obstacle_name and self.obstacle_name != obj.name:
             obj.name = self.obstacle_name
+        set_name_line(obj, 0, self.name_line_2)
+        set_name_line(obj, 1, self.name_line_3)
         self.apply(context)
         return {'FINISHED'}
 
@@ -1146,7 +1173,10 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
     def draw(self, context):
         layout = self.layout
         obj = context.active_object
-        layout.prop(self, "obstacle_name")
+        col = layout.column(align=True)
+        col.prop(self, "obstacle_name")
+        col.prop(self, "name_line_2")
+        col.prop(self, "name_line_3")
         col = layout.column(align=True)
         col.prop(self, "width")
         col.prop(self, "height")

@@ -378,6 +378,18 @@ def _name_set(self, value):
         self.id_data.name = value
 
 
+def _line_get(index):
+    def get(self):
+        return self.id_data.get(_ops().OBSTACLE_NAME_LINES[index], "")
+    return get
+
+
+def _line_set(index):
+    def set(self, value):
+        _ops().set_name_line(self.id_data, index, value)
+    return set
+
+
 def _blocks_get(self):
     return bool(self.id_data.get(_ops().OBSTACLE_BLOCKS_TAG))
 
@@ -391,6 +403,10 @@ def _blocks_set(self, value):
 class HB_Obstacle(PropertyGroup):
     obstacle_name: StringProperty(name="Name", description="What the obstacle is. Drawings label it with this name",
                                   get=_name_get, set=_name_set)  # type: ignore
+    name_line_2: StringProperty(name="Line 2", description="Second line of the name on drawings. Leave empty for a one-line name",
+                                get=_line_get(0), set=_line_set(0))  # type: ignore
+    name_line_3: StringProperty(name="Line 3", description="Third line of the name on drawings",
+                                get=_line_get(1), set=_line_set(1))  # type: ignore
     width: FloatProperty(name="Width", unit='LENGTH', precision=4, min=units.inch(0.25),
                          get=_state_get('width'), set=_state_set('width'))  # type: ignore
     height: FloatProperty(name="Height", unit='LENGTH', precision=4, min=units.inch(0.25),
