@@ -10192,6 +10192,14 @@ def _fit_width(root, bay, cage, acc_def, band):
     rattling around in an opening too wide for it is as wrong as one
     that will not fit."""
     want = accessory_wanted_width(cage, acc_def)
+    if acc_def.min_width > 0.0 and not acc_def.is_sized \
+            and not acc_def.bands:
+        # Made for any opening from its minimum up, so only one that is
+        # too narrow has to change.
+        have = _cage_dim_x(cage.parent)
+        if have + 0.0005 >= acc_def.min_width:
+            return 0.0
+        want = acc_def.min_width
     if want <= 0.0:
         return 0.0
     pt = bpy.context.scene.hb_closets.panel_thickness
