@@ -243,6 +243,10 @@ def _top_fields(top_obj, sized):
     """A countertop's fields: a slab is sized by hand, one over a run's
     bays takes its size from them."""
     fields = []
+    if sized and top_obj.get(types_closets.PROP_SLAB_SEEDED):
+        fields += [('enum', 'construction', "Construction"),
+                   ('enum', 'laminate_edge', "Laminate Edge",
+                    {'when': lambda o: o.construction == 'BUILT_UP'})]
     if sized:
         fields += [('distance', 'width', "Width"),
                    ('distance', 'depth', "Depth")]

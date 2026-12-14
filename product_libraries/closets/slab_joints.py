@@ -219,9 +219,11 @@ def _find(tops):
 
 def _reach(top):
     """How far a butting end is cut over to reach under the banding of
-    this top's front edge; nothing under one left raw."""
+    this top's front edge; nothing under one left raw or self edged."""
     from ..frameless.operators.ops_countertop import BANDED_BUTT_EXTRA
-    raw = top.obj.hb_closet_slab.edge_front == 'OFF'
+    from . import slab_buildup
+    raw = (top.obj.hb_closet_slab.edge_front == 'OFF'
+           or slab_buildup.is_self_edge(top.obj))
     return 0.0 if raw else BANDED_BUTT_EXTRA
 
 
@@ -258,13 +260,14 @@ def _pockets(tops, ends, joints):
     return out
 
 
-def _cut(top, pockets):
-    """Let the pockets into a slab as a live boolean, so its size and cut
-    list stay the whole board's."""
-    obj = top.obj
-    cutter = next((c for c in obj.children if c.get(POCKET_FLAG)), None)
-    mod = obj.modifiers.get(_POCKET_MOD)
-    if not pockets:
+def set_cutter(obj, flag, mod_name, key_prop, key, build):
+    """Cut into a slab with a live boolean, so its size and cut list stay
+    the whole board's. ``key`` is the numbers the cut is made from, so an
+    unchanged one is left alone, and None takes the cut off; ``build``
+    fills a bmesh with the body to take out."""
+    cutter = next((c for c in obj.children if c.get(flag)), None)
+    mod = obj.modifiers.get(mod_name)
+    if not key:
         if mod is not None:
             obj.modifiers.remove(mod)
         if cutter is not None:
@@ -272,13 +275,11 @@ def _cut(top, pockets):
             bpy.data.objects.remove(cutter, do_unlink=True)
             if not mesh.users:
                 bpy.data.meshes.remove(mesh)
-        if PROP_POCKETS in obj:
-            del obj[PROP_POCKETS]
+        if key_prop in obj:
+            del obj[key_prop]
         return
-    common = _common()
-    flat = [round(v, 5) for p in pockets for v in p] + [
-        round(top.thickness, 5)]
-    have = list(obj.get(PROP_POCKETS) or [])
+    flat = [round(float(v), 5) for v in key]
+    have = list(obj.get(key_prop) or [])
     if (cutter is not None and mod is not None and mod.object is cutter
             and len(have) == len(flat)
             and all(abs(p - q) < 1e-5 for p, q in zip(have, flat))):
@@ -286,31 +287,59 @@ def _cut(top, pockets):
     if cutter is None:
         from ... import hb_utils
         from ..common import appliance_geo
-        cutter = hb_utils.new_object(_POCKET_MOD,
-                                     bpy.data.meshes.new(_POCKET_MOD))
+        cutter = hb_utils.new_object(mod_name, bpy.data.meshes.new(mod_name))
         cutter.parent = obj
-        cutter[POCKET_FLAG] = True
+        cutter[flag] = True
         cutter.display_type = 'WIRE'
         cutter.hide_viewport = True
         cutter.hide_render = True
         appliance_geo._link_like_cage(cutter, obj)
     elif cutter.data.users > 1:
-        # A duplicated slab shares its pockets' mesh with the original.
+        # A duplicated slab shares its cutter's mesh with the original.
         cutter.data = cutter.data.copy()
-    depth = min(common.BOLT_DEPTH, top.thickness * 0.75)
     bm = bmesh.new()
-    for pocket in pockets:
-        common._add_slab(bm, common._pocket_outline(*pocket), -inch(0.25),
-                         depth)
+    build(bm)
     bm.to_mesh(cutter.data)
     bm.free()
     cutter.data.update()
     if mod is None:
-        mod = obj.modifiers.new(_POCKET_MOD, 'BOOLEAN')
+        mod = obj.modifiers.new(mod_name, 'BOOLEAN')
         mod.operation = 'DIFFERENCE'
         mod.solver = 'EXACT'
     mod.object = cutter
-    obj[PROP_POCKETS] = flat
+    obj[key_prop] = flat
+
+
+def _cut(top, pockets):
+    """Let the drawbolt pockets into a slab."""
+    common = _common()
+    depth = min(common.BOLT_DEPTH, top.thickness * 0.75)
+
+    def build(bm):
+        for pocket in pockets:
+            common._add_slab(bm, common._pocket_outline(*pocket),
+                             -inch(0.25), depth)
+
+    key = ([v for p in pockets for v in p] + [top.thickness]
+           if pockets else None)
+    set_cutter(top.obj, POCKET_FLAG, _POCKET_MOD, PROP_POCKETS, key, build)
+
+
+def joined_to(obj, scene=None):
+    """A slab and every other one its joints tie it to."""
+    found, todo = [obj], [obj.name]
+    scene = scene or bpy.context.scene
+    _ends, joints = _find(_tops(scene))
+    while todo:
+        name = todo.pop()
+        for _kind, a, _side, b in joints:
+            pair = (a.obj, b.obj)
+            if name in (pair[0].name, pair[1].name):
+                for other in pair:
+                    if other not in found:
+                        found.append(other)
+                        todo.append(other.name)
+    return found
 
 
 def opening_spans(obj, scene=None):
@@ -383,6 +412,7 @@ def split(obj, x, scene=None):
     stands. Each piece is a countertop of its own, joined end to end like
     any other two; the slab keeps the left one. Returns the right one, or
     None when there is no room for a joint there."""
+    from . import slab_buildup
     types = _types()
     low, high = joint_range(obj)
     if not low - 1e-6 <= x <= high + 1e-6:
@@ -406,7 +436,7 @@ def split(obj, x, scene=None):
             if key in piece:
                 del piece[key]
     for key in (types.PROP_SLAB_THICKNESS, types.PROP_SLAB_SIDE_OVERHANG,
-                types.PROP_SLAB_SEEDED):
+                types.PROP_SLAB_SEEDED, slab_buildup.PROP_BUILDUP):
         if key in obj:
             other[key] = obj[key]
     # What was worked out or noted for the right end goes with it.

@@ -7786,6 +7786,10 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
         sp = obj.hb_closet_slab
         unit_settings = context.scene.unit_settings
         box = layout.box()
+        if obj.get(types_closets.PROP_SLAB_SEEDED):
+            box.prop(sp, 'construction')
+            if sp.construction == 'BUILT_UP':
+                box.prop(sp, 'laminate_edge')
         row = box.row(align=True)
         row.prop(sp, 'width')
         row.prop(sp, 'depth')

@@ -713,6 +713,12 @@ def _update_slab_joints(self, context):
         slab_joints.sync()
 
 
+def _update_slab_build(self, context):
+    from . import slab_buildup
+    slab_buildup.change(self.id_data)
+    _update_slab_joints(self, context)
+
+
 def _slab_end_update(side):
     """A slab end marked finished (or not): an exposed end gets the end
     overhang and no side splash, a covered one neither overhang nor
@@ -790,6 +796,28 @@ class Closet_Slab_Countertop_Props(PropertyGroup):
                     "meets another one, with the pockets in the underside "
                     "of both. Off on either leaves them out of that joint",
         default=True, update=_update_slab_joints)  # type: ignore
+    # Only offered on a slab placed with the countertop Options.
+    construction: EnumProperty(
+        name="Construction",
+        description="How the countertop is built. Countertops joined to "
+                    "this one change with it",
+        items=[
+            ('SLAB', "Laminate Slab", "Laminate on a 1-1/8\" core with "
+             "a backer, 1-1/4\" overall"),
+            ('BUILT_UP', "Built-Up", "3/4\" deck on 3/4\" build-up "
+             "strips, laminated after, 1-1/2\" overall"),
+        ],
+        default='SLAB', update=_update_slab_build)  # type: ignore
+    laminate_edge: EnumProperty(
+        name="Laminate Edge",
+        description="How a built-up countertop's front and finished ends "
+                    "are edged",
+        items=[
+            ('SELF', "Laminate Self Edge", "Laminate over the edges, "
+             "trimmed flush"),
+            ('PVC_3MM', "3mm Banding", "3mm edgebanding matching the top"),
+        ],
+        default='PVC_3MM', update=_update_slab_build)  # type: ignore
     # Each edge banded or not by hand; Automatic bands it if it shows.
     edge_front: EnumProperty(
         name="Front Edge", items=_SLAB_EDGE_ITEMS,

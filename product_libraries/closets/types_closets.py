@@ -1828,9 +1828,12 @@ def layout_slab_countertop(obj):
         _set_part_hidden(child, not show or width <= 0.0)
     from . import materials_closets
     materials_closets.apply_to_part(obj)
-    # Opened for the sinks under it once it is down, not while carried.
+    # Built up, and opened for the sinks under it, once it is down, not
+    # while carried.
     if not obj.get('hb_preview'):
+        from . import slab_buildup
         from ..common import appliance_geo
+        slab_buildup.sync(obj)
         appliance_geo.sync_slab_openings(obj)
 
 
@@ -2189,6 +2192,8 @@ def _seed_slab_options(obj, cabinets):
     obj[PROP_SLAB_THICKNESS] = props.countertop_thickness
     obj[PROP_SLAB_SIDE_OVERHANG] = props.countertop_overhang_sides
     obj[PROP_SLAB_SEEDED] = 1
+    from . import slab_buildup
+    slab_buildup.seed(obj)
 
 
 def set_slab_on_wall(obj, wall_obj, x, width, thickness, on_front,
@@ -2246,6 +2251,10 @@ def seed_slab_from_options(obj, hit_obj):
                         PROP_SLAB_SEEDED):
                 if key in obj:
                     del obj[key]
+            from . import slab_buildup
+            sp['construction'] = 0
+            sp['laminate_edge'] = 1
+            slab_buildup.release(obj)
         return
     try:
         run = [o for o in _cabinet_run(cab)
