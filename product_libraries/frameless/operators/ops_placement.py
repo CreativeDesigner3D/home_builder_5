@@ -3372,7 +3372,8 @@ class hb_frameless_OT_draw_cabinet(bpy.types.Operator):
     def execute(self, context):
         if self.cabinet_name == 'Slab Countertop':
             # A closet library part: the same top in both libraries.
-            bpy.ops.hb_closets.place_slab_countertop('INVOKE_DEFAULT')
+            bpy.ops.hb_closets.place_slab_countertop('INVOKE_DEFAULT',
+                                                     snap_to_wall=True)
             return {'FINISHED'}
         # Map appliance names to types
         appliance_map = APPLIANCE_NAMES

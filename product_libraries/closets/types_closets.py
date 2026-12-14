@@ -2067,6 +2067,82 @@ PROP_SLAB_SEEDED = 'hb_slab_from_options'
 PROP_SLAB_SIDE_OVERHANG = 'hb_slab_side_overhang'
 
 
+# An end a slab snapped to a bare wall was given finished because it
+# stands free, so one carried on elsewhere gives it up.
+PROP_SLAB_WALL_END = 'hb_slab_wall_end_'
+# How far doors stand in front of a base cabinet, for a top with no
+# cabinet under it to measure.
+_SLAB_FRONT_PROUD = inch(0.875)
+
+
+def slab_wall_level():
+    """(underside height, depth) of a slab on a bare wall: the room's base
+    cabinet height, or the counter height less the top when that is in
+    use, and the base cabinet depth."""
+    from ... import hb_project
+    props = bpy.context.scene.hb_frameless
+    main = hb_project.get_main_scene().hb_frameless
+    level = props.base_cabinet_height
+    if main.use_counter_height:
+        under = main.counter_height - main.countertop_thickness
+        if under > 0.0:
+            level = under
+    return level, props.base_cabinet_depth
+
+
+def _seed_slab_options(obj, cabinets):
+    """Give a slab the countertop Options, its front overhang measured
+    over these cabinets (none on a bare wall)."""
+    from ... import hb_project
+    from ..frameless.operators import ops_countertop as ff_ct
+    props = hb_project.get_main_scene().hb_frameless
+    front = ff_ct.front_overhang(props, cabinets)
+    if not cabinets and ff_ct.uses_laminate_rules(props):
+        front += _SLAB_FRONT_PROUD
+    sp = obj.hb_closet_slab
+    sp['overhang_front'] = front
+    sp['include_backsplash'] = props.countertop_splash != 'NONE'
+    sp['backsplash_height'] = props.countertop_splash_height
+    obj[PROP_SLAB_THICKNESS] = props.countertop_thickness
+    obj[PROP_SLAB_SIDE_OVERHANG] = props.countertop_overhang_sides
+    obj[PROP_SLAB_SEEDED] = 1
+
+
+def set_slab_on_wall(obj, wall_obj, x, width, thickness, on_front,
+                     left_open, right_open):
+    """Stand a slab on a bare wall, ``width`` along it from ``x``, at the
+    base cabinet height and with the countertop Options. An open end (left
+    and right as seen facing the top) has nothing standing against it: it
+    is finished, flush at the width given."""
+    _seed_slab_range_ends(obj, None)
+    _seed_slab_options(obj, [])
+    sp = obj.hb_closet_slab
+    for key, is_open in (('left', left_open), ('right', right_open)):
+        sp[key + '_finished_end'] = is_open
+        sp['overhang_' + key] = 0.0
+        obj[PROP_SLAB_WALL_END + key] = 1
+    level, depth = slab_wall_level()
+    if on_front:
+        local = Matrix.Translation((x, 0.0, level))
+    else:
+        local = (Matrix.Translation((x + width, thickness, level))
+                 @ Matrix.Rotation(math.pi, 4, 'Z'))
+    set_slab_on(obj, (wall_obj.matrix_world @ local, width, depth,
+                      wall_obj.name))
+
+
+def release_slab_wall_ends(obj):
+    """Put back the ends set_slab_on_wall finished, for a slab carried
+    off the wall again."""
+    sp = obj.hb_closet_slab
+    for key in ('left', 'right'):
+        flag = PROP_SLAB_WALL_END + key
+        if flag in obj:
+            sp[key + '_finished_end'] = False
+            sp['overhang_' + key] = 0.0
+            del obj[flag]
+
+
 def seed_slab_from_options(obj, hit_obj):
     """While a slab is carried over base cabinets it takes the countertop
     Options - thickness, front and side overhangs (a laminate top's
@@ -2076,6 +2152,7 @@ def seed_slab_from_options(obj, hit_obj):
     update callbacks: set_slab_on lays it out next."""
     sp = obj.hb_closet_slab
     cab = _frameless_cabinet(hit_obj)
+    release_slab_wall_ends(obj)
     _seed_slab_range_ends(obj, cab)
     if cab is None:
         if obj.get(PROP_SLAB_SEEDED):
@@ -2088,20 +2165,11 @@ def seed_slab_from_options(obj, hit_obj):
                     del obj[key]
         return
     try:
-        from ... import hb_project
-        from ..frameless.operators import ops_countertop as ff_ct
-        props = hb_project.get_main_scene().hb_frameless
         run = [o for o in _cabinet_run(cab)
                if o.get('IS_FRAMELESS_CABINET_CAGE')]
-        front = ff_ct.front_overhang(props, run or [cab])
+        _seed_slab_options(obj, run or [cab])
     except Exception:
         return
-    sp['overhang_front'] = front
-    sp['include_backsplash'] = props.countertop_splash != 'NONE'
-    sp['backsplash_height'] = props.countertop_splash_height
-    obj[PROP_SLAB_THICKNESS] = props.countertop_thickness
-    obj[PROP_SLAB_SIDE_OVERHANG] = props.countertop_overhang_sides
-    obj[PROP_SLAB_SEEDED] = 1
 
 
 def _range_beside_run(cab):

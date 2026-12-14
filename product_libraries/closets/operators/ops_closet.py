@@ -17,7 +17,8 @@ import os
 from mathutils import Matrix, Vector
 
 from .... import hb_types, hb_placement, hb_snap, units
-from ...frameless.operators.ops_placement import toggle_cabinet_color
+from ...frameless.operators.ops_placement import (toggle_cabinet_color,
+                                                  WallObjectPlacementMixin)
 # Shared wall detection (raycast + nearest-wall floor fallback). Lives in
 # face_frame today; promote to hb_placement if a third library needs it.
 from ...face_frame.operators.ops_placement import _detect_wall
@@ -7387,19 +7388,32 @@ def _slab_of(obj):
 
 
 class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
-                                         hb_placement.PlacementMixin):
+                                         WallObjectPlacementMixin):
     """Place a 1 1/8" slab countertop.
 
     Hover a run of cabinets or a closet and the top sits on it, as wide
-    and deep as what it covers plus its overhangs; anywhere else it is
+    and deep as what it covers plus its overhangs. With snap_to_wall, a
+    bare wall takes it at base cabinet height, filling the space under
+    the cursor until a width or an offset is typed; anywhere else it is
     put down at its own size where the cursor is. Click places it,
     Right-click or Esc cancels."""
     bl_idname = "hb_closets.place_slab_countertop"
     bl_label = "Place Slab Countertop"
     bl_options = {'UNDO'}
 
+    snap_to_wall: bpy.props.BoolProperty(
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
     _slab = None
     _note = ""
+    place_on_front = True
+    # Typed while on a wall; the offsets are from the ends of the space
+    # the top is in. None: it fills that space.
+    _width = None
+    _left = None
+    _right = None
+    _gap = (0.0, 0.0)
+    _cursor_x = 0.0
 
     def invoke(self, context, event):
         self.init_placement(context)
@@ -7412,8 +7426,205 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
         self._note = "Move over cabinets or a closet to place the top"
         hb_placement.draw_header_text(context, self._note)
         context.window.cursor_set('CROSSHAIR')
+        self.add_placement_dim_handler(context)
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
+
+    # ---- On a bare wall ----------------------------------------------------
+
+    def blocks_placement(self, obj):
+        # Other tops are met by _wall_gap: they have no height or width
+        # of the kind the gap search reads.
+        return (not types_closets.is_slab_countertop(obj)
+                and super().blocks_placement(obj))
+
+    def get_placed_object(self):
+        return self._slab
+
+    def get_placed_object_width(self):
+        return self._slab.hb_closet_slab.width
+
+    def _wall_side_cabinet(self, wall_obj, x, thickness):
+        """The base cabinet standing under x on this side of the wall, or
+        None: the wall over a run means that run."""
+        level, _depth = types_closets.slab_wall_level()
+        for child in wall_obj.children:
+            if (not child.get('IS_FRAMELESS_CABINET_CAGE')
+                    or child.get('IS_CORNER_CABINET')
+                    or (child.location.y < thickness / 2.0)
+                    != self.place_on_front):
+                continue
+            dims = types_closets._cage_dims(child)
+            if (dims is None or child.location.z > units.inch(6.0)
+                    or abs(child.location.z + dims[2] - level)
+                    > units.inch(6.0)):
+                continue
+            x0 = child.location.x - (0.0 if self.place_on_front
+                                     else dims[0])
+            if x0 <= x <= x0 + dims[0]:
+                return child
+        return None
+
+    def _wall_gap(self, wall_obj, x, thickness, z0, z1, tops=True):
+        """(start, end) of the space along the wall around x, clear of
+        what stands between these heights and of other tops."""
+        _level, depth = types_closets.slab_wall_level()
+        lo, hi, _snap = self.find_placement_gap_by_side(
+            wall_obj, x, 0.0, self.place_on_front, thickness,
+            object_z_start=z0, object_height=z1 - z0, object_depth=depth)
+        if lo is None:
+            return None
+        for child in wall_obj.children if tops else ():
+            if (not types_closets.is_slab_countertop(child)
+                    or (child.location.y < thickness / 2.0)
+                    != self.place_on_front):
+                continue
+            long = hb_types.GeoNodeCutpart(child).get_input('Length')
+            c0 = child.location.x - (0.0 if self.place_on_front else long)
+            if c0 + long / 2.0 <= x:
+                lo = max(lo, c0 + long)
+            else:
+                hi = min(hi, c0)
+        return lo, hi
+
+    def _find_wall(self):
+        """The bare wall under the cursor, its side and where along it.
+        True when the top goes on it."""
+        wall_obj = self.hit_object
+        if (not self.snap_to_wall or wall_obj is None
+                or not wall_obj.get('IS_WALL_BP')
+                or self.hit_location is None):
+            return False
+        wall = hb_types.GeoNodeWall(wall_obj)
+        if not wall.has_modifier():
+            return False
+        thickness = wall.get_input('Thickness')
+        local = (wall_obj.matrix_world.inverted()
+                 @ Vector(self.hit_location))
+        front = local.y < thickness / 2.0
+        if wall_obj != self.selected_wall or front != self.place_on_front:
+            self._width = self._left = self._right = None
+        self.selected_wall = wall_obj
+        self.place_on_front = front
+        self.wall_length = wall.get_input('Length')
+        self._cursor_x = min(max(local.x, 0.0), self.wall_length)
+        return True
+
+    def _pose_on_wall(self, context):
+        """Size and stand the top on the wall it is over, from the space
+        there and what has been typed."""
+        wall_obj = self.selected_wall
+        wall = hb_types.GeoNodeWall(wall_obj)
+        thickness = wall.get_input('Thickness')
+        level, _depth = types_closets.slab_wall_level()
+        # Anything from the floor up to the top is in its way.
+        high = level + units.inch(1.0)
+        gap = self._wall_gap(wall_obj, self._cursor_x, thickness, 0.0, high)
+        # A corner taken up by the next wall's cabinets: the space beside
+        # it, when there is one close by.
+        for step in (8.0, -8.0, 16.0, -16.0, 24.0, -24.0):
+            if gap is None or gap[1] - gap[0] >= units.inch(1.0):
+                break
+            x = self._cursor_x + units.inch(step)
+            if (0.0 < x < self.wall_length and self._wall_side_cabinet(
+                    wall_obj, x, thickness) is None):
+                gap = self._wall_gap(wall_obj, x, thickness, 0.0, high)
+        if gap is None or gap[1] - gap[0] < units.inch(1.0):
+            return False
+        lo, hi = gap
+        self._gap = gap
+        start = lo + (self._left or 0.0)
+        end = hi - (self._right or 0.0)
+        width = self._width if self._width else end - start
+        width = max(width, units.inch(1.0))
+        if self._left is not None or not self._width:
+            x = start
+        elif self._right is not None:
+            x = end - width
+        else:
+            x = self._cursor_x - width / 2.0
+            if abs(x + width / 2.0 - (lo + hi) / 2.0) < units.inch(4.0):
+                x = (lo + hi - width) / 2.0
+            elif x - lo < units.inch(4.0):
+                x = lo
+            elif hi - (x + width) < units.inch(4.0):
+                x = hi - width
+            else:
+                x = hb_snap.snap_value_to_grid(x)
+        self.placement_x = x
+        # An end meets something only if that rises past the top: a wall
+        # or a tall cabinet, not a base cabinet or a range beside it.
+        over = self._wall_gap(wall_obj, x + width / 2.0, thickness,
+                              high + units.inch(2.0), high + units.inch(3.0),
+                              tops=False)
+        tol = units.inch(1.0 / 16.0)
+        opens = []
+        for pos, stop, at_end, side in (
+                (x, over[0], x < tol, 'left'),
+                (x + width, over[1], x + width > self.wall_length - tol,
+                 'right')):
+            met = abs(pos - stop) < tol
+            if met and at_end:
+                met = self._wall_end_is_inside_corner(
+                    wall, side, self.place_on_front)
+            opens.append(not met)
+        if not self.place_on_front:
+            opens.reverse()
+        types_closets.set_slab_on_wall(self._slab, wall_obj, x, width,
+                                       thickness, self.place_on_front,
+                                       *opens)
+        self._wall_dims(context, thickness)
+        self._note = "Countertop on the wall  -  Width: %s  -  %s" % (
+            types_closets._in_str(width),
+            "type a width, or an arrow key for a left / right offset")
+        if self.placement_state == hb_placement.PlacementState.TYPING:
+            left, right = (hb_placement.TypingTarget.OFFSET_X,
+                           hb_placement.TypingTarget.OFFSET_RIGHT)
+            if not self.place_on_front:
+                left, right = right, left
+            self._note = "%s: %s" % (
+                {left: "Left offset", right: "Right offset"}.get(
+                    self.typing_target, "Width"), self.typed_value)
+        return True
+
+    def _wall_dims(self, context, thickness):
+        """The width and the offsets to either side, over the top."""
+        wm = self.selected_wall.matrix_world
+        level, _depth = types_closets.slab_wall_level()
+        y = (-units.inch(2.0) if self.place_on_front
+             else thickness + units.inch(2.0))
+        x0 = self.placement_x
+        x1 = x0 + self._slab.hb_closet_slab.width
+        specs = []
+        for a, b, up in ((x0, x1, 8.0), (self._gap[0], x0, 12.0),
+                         (x1, self._gap[1], 12.0)):
+            if b - a < units.inch(0.5):
+                continue
+            z = level + units.inch(up)
+            specs.append(hb_placement.PlacementDimSpec(
+                wm @ Vector((a, y, z)), wm @ Vector((b, y, z)),
+                units.unit_to_string(context.scene.unit_settings, b - a)))
+        self._placement_dim_specs = specs
+
+    def _take_typed(self):
+        value = self.parse_typed_distance()
+        if value is None or value < 0.0:
+            return
+        if self.typing_target == hb_placement.TypingTarget.OFFSET_X:
+            self._left = value
+        elif self.typing_target == hb_placement.TypingTarget.OFFSET_RIGHT:
+            self._right = value
+        elif value > 0.0:
+            self._width = value
+
+    def on_typed_value_changed(self):
+        self._take_typed()
+        self._pose_on_wall(bpy.context)
+
+    def apply_typed_value(self):
+        self._take_typed()
+        self.stop_typing()
+        self._pose_on_wall(bpy.context)
 
     def _parts(self):
         obj = self._slab
@@ -7436,6 +7647,18 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
     def _follow(self, context, event):
         self._snap(context, event)
         obj = self._slab
+        on_wall = self._find_wall()
+        if on_wall:
+            thickness = hb_types.GeoNodeWall(
+                self.selected_wall).get_input('Thickness')
+            over = self._wall_side_cabinet(self.selected_wall,
+                                           self._cursor_x, thickness)
+            if over is not None:
+                self.hit_object = over
+            elif self._pose_on_wall(context):
+                return
+        self.selected_wall = None
+        self._placement_dim_specs = []
         target = types_closets.slab_target(self.hit_object)
         if target is not None:
             types_closets.seed_slab_from_options(obj, self.hit_object)
@@ -7447,6 +7670,9 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
                                       + sp.overhang_right),
                 types_closets._in_str(sp.depth + sp.overhang_front))
         elif self.hit_location is not None:
+            if types_closets.PROP_SLAB_WALL_END + 'left' in obj:
+                types_closets.release_slab_wall_ends(obj)
+                types_closets.layout_slab_countertop(obj)
             obj.matrix_world = Matrix.Translation(self.hit_location)
             obj[types_closets.PROP_SLAB_LEFT_SHIFT] = 0.0
             self._note = ("Slab Countertop on its own  -  move over "
@@ -7455,6 +7681,7 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
             self._note = "Move over cabinets or a closet to place the top"
 
     def _end(self, context):
+        self.remove_placement_dim_handler()
         hb_placement.clear_header_text(context)
         context.window.cursor_set('DEFAULT')
 
@@ -7476,16 +7703,31 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
         if event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE',
                           'WHEELDOWNMOUSE'}:
             return {'PASS_THROUGH'}
+        typing = (self.placement_state
+                  == hb_placement.PlacementState.TYPING)
         if event.type == 'MOUSEMOVE':
-            self._follow(context, event)
+            # Held still while a size is typed.
+            if not typing:
+                self._follow(context, event)
+                hb_placement.draw_header_text(context, self._note)
+            return {'RUNNING_MODAL'}
+        if (self.selected_wall is not None and event.type != 'H'
+                and self.handle_typing_event(event)):
+            self._pose_on_wall(context)
             hb_placement.draw_header_text(context, self._note)
             return {'RUNNING_MODAL'}
         if event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
             self._drop()
             self._end(context)
             return {'CANCELLED'}
-        if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
-            self._follow(context, event)
+        enter = (event.type in {'RET', 'NUMPAD_ENTER'}
+                 and self.selected_wall is not None)
+        if ((event.type == 'LEFTMOUSE' or enter)
+                and event.value == 'PRESS'):
+            if typing:
+                self.apply_typed_value()
+            elif not enter:
+                self._follow(context, event)
             if self.hit_location is None:
                 self.report({'WARNING'}, "Move over the room to place it")
                 return {'RUNNING_MODAL'}
