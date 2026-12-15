@@ -160,6 +160,45 @@ def _end_bay_rails(cab_obj, side):
     return top, bottom
 
 
+def _removed_rail_front_start(cab_obj, side):
+    """How far above the bay bottom the lowest front beside a LEFT /
+    RIGHT applied panel starts, when the end bay's bottom rail has been
+    removed: the opening then runs to the bay bottom, so the front is
+    placed by its own bottom overlay and not by a rail. None when the
+    rail is there, or when an open / appliance opening at the bottom
+    leaves no front to line up with."""
+    if side not in ('LEFT', 'RIGHT'):
+        return None
+    bays = sorted(
+        [c for c in cab_obj.children
+         if c.get(types_face_frame.TAG_BAY_CAGE)],
+        key=lambda b: b.face_frame_bay.bay_index)
+    if not bays:
+        return None
+    index = 0 if side == 'LEFT' else len(bays) - 1
+    if not bays[index].face_frame_bay.remove_bottom:
+        return None
+    from . import solver_face_frame as solver
+    layout = solver.FaceFrameLayout(cab_obj)
+    if index >= len(layout.bays):
+        return None
+    leaves = solver.bay_openings(layout, index)['leaves']
+    if not leaves:
+        return None
+    low = min(leaf['cage_z'] for leaf in leaves)
+    row = [leaf for leaf in leaves if leaf['cage_z'] - low < 1e-5]
+    # The opening at the panel's end of the row.
+    row.sort(key=lambda leaf: leaf['cage_x'], reverse=(side == 'RIGHT'))
+    opening = bpy.data.objects.get(row[0]['obj_name'])
+    if opening is None:
+        return None
+    op = opening.face_frame_opening
+    if op.front_type in solver._FRONTLESS_FRONT_TYPES:
+        return None
+    return -solver.front_overlay(
+        row[0], cab_obj.face_frame_cabinet, op, 'bottom')
+
+
 def _match_cabinet_widths(cab, side, rails=None):
     """Rails match cabinet face frame; stiles come from _stile_widths
     so the facing stile is reduced by face_frame_thickness like the
@@ -177,13 +216,15 @@ def _match_cabinet_widths(cab, side, rails=None):
     }
 
 
-def _match_5_piece_door(cab, door_style, side, rails=None):
+def _match_5_piece_door(cab, door_style, side, rails=None, front_start=None):
     """5-piece PANELED sizing rule.
 
     Rails: the cabinet's rail is partly covered by door overlay;
     adding the door's own rail width back reconstructs the visible
     rail in panel-only form. Same logic for the bottom rail, plus
     the toe-kick band for Base/Tall.
+    ``front_start`` (see _removed_rail_front_start) replaces the
+    cabinet-rail part where the front has no bottom rail.
 
     Stiles: the panel reads as a door leaf on the cabinet side, sized
     from the DOOR style's stile width (cabinet face-frame stiles vary
@@ -201,10 +242,9 @@ def _match_5_piece_door(cab, door_style, side, rails=None):
     cab_top, cab_bottom = rails or (cab.top_rail_width,
                                     cab.bottom_rail_width)
     top_rail = cab_top - cab.default_top_overlay + rail
-    bottom_rail = (
-        cab_bottom - cab.default_bottom_overlay
-        + rail + _toe_kick_band(cab, side)
-    )
+    if front_start is None:
+        front_start = cab_bottom - cab.default_bottom_overlay
+    bottom_rail = front_start + rail + _toe_kick_band(cab, side)
     stile = door_style.stile_width
     fft = cab.face_frame_thickness
     if side == 'LEFT':
@@ -240,7 +280,9 @@ def resolve_panel_sizing(cab_obj, side, panel_condition):
         if door_style is None or door_style.door_type != '5_PIECE':
             sizes = _match_cabinet_widths(cab, side, rails)
         else:
-            sizes = _match_5_piece_door(cab, door_style, side, rails)
+            sizes = _match_5_piece_door(
+                cab, door_style, side, rails,
+                _removed_rail_front_start(cab_obj, side))
     # The back panel has no cabinet face frame at its ends to align to,
     # so its left/right stiles match the mid stiles - a uniform stile
     # width reads cleanly across the whole back. LEFT/RIGHT panels keep
