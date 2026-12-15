@@ -1138,7 +1138,7 @@ def blocks(context, item):
     out.append(('actions', tuple(row)))
     out.append(('actions', (
         _act("Pigeonholes...", 'hb_face_frame.add_interior_pigeonholes',
-             {'target_name': owner.name, 'INVOKE': True}),)))
+             {'target_name': owner.name}),)))
     out.append(('gap', None))
     out.append(_footer_row(opening))
     return out

@@ -2615,6 +2615,9 @@ def _paint_picture(shader, font_id, s, mx, my, rect, parts, w, h, name,
 
 
 def _run(op_id, **kwargs):
+    # A button always opens its command's dialog; only a pick list's
+    # entries need to ask for it.
+    kwargs.pop('INVOKE', None)
     mod, name = op_id.split('.', 1)
     try:
         getattr(getattr(bpy.ops, mod), name)('INVOKE_DEFAULT', **kwargs)
