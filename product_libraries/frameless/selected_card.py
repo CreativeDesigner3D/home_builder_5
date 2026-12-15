@@ -1870,6 +1870,10 @@ def _interior_summary(interior):
 
 # ---- Actions ----------------------------------------------------------------
 
+# Takes every picked cabinet and product, each with its parts.
+DELETE_OP = 'hb_frameless.delete_cabinet'
+
+
 def _act(label, op_id, kwargs=None, icon=None):
     return (label, op_id, dict(kwargs or {}), None, 1.0, icon)
 
@@ -1903,10 +1907,14 @@ def _quick(out, picked, title=None, owner=None):
     out.extend(options_panel.field_blocks(bpy.context, fold, owner))
 
 
-def _footer(out, prompts_op):
+def _footer(out, prompts_op, delete=False):
+    """All Actions, the pick's Properties dialog and, on the page of a
+    whole cabinet or product, Delete: in the open, not in a fold."""
     row = [("All Actions", 'home_builder.all_actions', None, None)]
     if prompts_op:
         row.append(("Properties…", prompts_op, None, None))
+    if delete:
+        row.append(("Delete", DELETE_OP, None, None))
     if out and out[-1] != ('gap', None):
         out.append(('gap', None))
     out.append(('actions', tuple(row)))
@@ -1994,7 +2002,7 @@ def _cabinet_page(context, out, root):
     if not _several('cabinet'):
         from . import page_dialogs
         out.extend(page_dialogs.cabinet_blocks(context, root))
-    _footer(out, 'hb_frameless.cabinet_prompts')
+    _footer(out, 'hb_frameless.cabinet_prompts', delete=True)
 
 
 def _has_splitter(owner):
@@ -2441,9 +2449,9 @@ def _product_page(context, out, root):
         out.extend(material_blocks(context, part_obj))
         out.extend(edge_blocks(context, part_obj))
     _quick(out, _menu_actions(context, root,
-                              skip=('hb_frameless.product_prompts',)
+                              skip=('hb_frameless.product_prompts', DELETE_OP)
                               + page_dialogs.ON_PAGE))
-    _footer(out, None)
+    _footer(out, None, delete=True)
 
 
 # ---- Scope: which level of the cabinet the page is on ----------------------
