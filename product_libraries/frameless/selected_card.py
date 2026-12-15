@@ -67,6 +67,18 @@ def _owning(obj, tag):
     return None
 
 
+def _product_root(obj):
+    """The cabinet or product `obj` belongs to. A loose misc part is a
+    product of its own, with no cage over it."""
+    misc = _owning(obj, 'IS_FRAMELESS_MISC_PART')
+    return misc if misc is not None else hb_utils.get_cabinet_bp(obj)
+
+
+def _is_product(root):
+    return ('IS_FRAMELESS_PRODUCT_CAGE' in root
+            or 'IS_FRAMELESS_MISC_PART' in root)
+
+
 def _under(obj, root):
     o = obj.parent if obj is not None else None
     while o is not None:
@@ -113,10 +125,10 @@ def find(context):
     obj = context.active_object
     if obj is None or not obj.select_get():
         return None
-    root = hb_utils.get_cabinet_bp(obj)
+    root = _product_root(obj)
     if root is None:
         return None
-    if 'IS_FRAMELESS_PRODUCT_CAGE' in root:
+    if _is_product(root):
         return ('product', root, None, None, None)
     if obj == root:
         return ('cabinet', root, None, None, None)
@@ -157,10 +169,10 @@ _picked = {'cabinet': [], 'opening': [], 'product': [], 'drawer': []}
 def _gather(context):
     roots, openings, products, drawers = [], [], [], []
     for obj in context.selected_objects:
-        root = hb_utils.get_cabinet_bp(obj)
+        root = _product_root(obj)
         if root is None:
             continue
-        if 'IS_FRAMELESS_PRODUCT_CAGE' in root:
+        if _is_product(root):
             if root not in products:
                 products.append(root)
             continue
@@ -203,6 +215,8 @@ def _peers(owner):
         return ()
     key = path[len(prop_proxy.PATH_PREFIX):]
     kind = _peer_kind(key)
+    if key.startswith(STYLE_PREFIX) and obj in _picked['product']:
+        kind = 'product'        # products carry the Style row too
     if kind is None:
         return ()
     objs = _picked.get(kind, ())
@@ -1872,6 +1886,7 @@ def _interior_summary(interior):
 
 # Takes every picked cabinet and product, each with its parts.
 DELETE_OP = 'hb_frameless.delete_cabinet'
+DELETE_PRODUCT_OP = 'hb_frameless.delete_product'
 
 
 def _act(label, op_id, kwargs=None, icon=None):
@@ -1909,12 +1924,14 @@ def _quick(out, picked, title=None, owner=None):
 
 def _footer(out, prompts_op, delete=False):
     """All Actions, the pick's Properties dialog and, on the page of a
-    whole cabinet or product, Delete: in the open, not in a fold."""
+    whole cabinet or product, Delete (the operator, or True for the
+    cabinet one): in the open, not in a fold."""
     row = [("All Actions", 'home_builder.all_actions', None, None)]
     if prompts_op:
         row.append(("Properties…", prompts_op, None, None))
     if delete:
-        row.append(("Delete", DELETE_OP, None, None))
+        row.append(("Delete", DELETE_OP if delete is True else delete,
+                    None, None))
     if out and out[-1] != ('gap', None):
         out.append(('gap', None))
     out.append(('actions', tuple(row)))
@@ -2428,6 +2445,8 @@ def _product_page(context, out, root):
         # a Support Frame) wears the face frame cabinet styles.
         from ..face_frame import selected_card as ff_card
         out.extend(ff_card.style_blocks(context, root, 'hb_style_section'))
+    else:
+        out.extend(style_blocks(context, root))
     schema = (MISC_PART_SCHEMA if root.get('IS_FRAMELESS_MISC_PART')
               else PRODUCT_SCHEMA)
     label = _type_label(root)
@@ -2445,13 +2464,16 @@ def _product_page(context, out, root):
     # One part of the product picked (a filler's face, a toe skin, a
     # ceiling closure board): its edges can be set one by one.
     part_obj = context.active_object
-    if part_obj is not None and part_obj is not root:
+    if part_obj is not None and part_obj != root:
         out.extend(material_blocks(context, part_obj))
         out.extend(edge_blocks(context, part_obj))
+    # A misc part has no cage for the cabinet delete to take.
+    delete_op = (DELETE_PRODUCT_OP if root.get('IS_FRAMELESS_MISC_PART')
+                 else DELETE_OP)
     _quick(out, _menu_actions(context, root,
-                              skip=('hb_frameless.product_prompts', DELETE_OP)
+                              skip=('hb_frameless.product_prompts', delete_op)
                               + page_dialogs.ON_PAGE))
-    _footer(out, None, delete=True)
+    _footer(out, None, delete=delete_op)
 
 
 # ---- Scope: which level of the cabinet the page is on ----------------------
