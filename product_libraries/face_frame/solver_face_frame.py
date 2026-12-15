@@ -2329,7 +2329,8 @@ def loose_kick_back_y(layout):
 # an exposed end, and the back corners too where the back is exposed (an
 # island). The ladder pulls in behind the feet - setback and end insets
 # grow to at least the foot's footprint - so the feet stand proud of the
-# kick. The foot fills the kick height.
+# kick. A typed inset, or a side against a wall or another cabinet, is
+# left as it is. The foot fills the kick height.
 #
 # Two per-cabinet options change that: the corners can be picked by hand
 # (bun_foot_corner_mode CUSTOM - any corner, including back corners
@@ -2368,8 +2369,8 @@ def bun_foot_corners(cab, mode=None):
 
 
 def _init_bun_feet(layout, cab):
-    """Resolve which corners carry a foot and widen the ladder insets to
-    clear them. Straight cabinets only; corner cabinets build a plain
+    """Resolve which corners carry a foot and widen the ladder insets
+    nobody typed to clear them. Straight cabinets only; corner cabinets build a plain
     recessed ladder."""
     layout.bun_foot_style = getattr(cab, 'bun_foot_style',
                                     bun_foot.DEFAULT_STYLE)
@@ -2387,17 +2388,33 @@ def _init_bun_feet(layout, cab):
     corners = bun_foot_corners(cab)
     layout.bun_foot_corners = corners
     w, d = layout.bun_foot_width, layout.bun_foot_depth
-    if 'FRONT_LEFT' in corners or 'BACK_LEFT' in corners:
-        layout.kick_inset_left = max(
-            layout.kick_inset_left,
-            layout.tks, w + layout.bun_foot_offset_left)
-    if 'FRONT_RIGHT' in corners or 'BACK_RIGHT' in corners:
-        layout.kick_inset_right = max(
-            layout.kick_inset_right,
-            layout.tks, w + layout.bun_foot_offset_right)
-    if 'BACK_LEFT' in corners or 'BACK_RIGHT' in corners:
-        layout.kick_inset_back = max(layout.kick_inset_back,
-                                     d + layout.bun_foot_offset_back)
+
+    def open_side(side, inset):
+        # A typed inset is used as it is, and so is a side nobody sees (a
+        # wall, the next cabinet). Only an exposed side left at 0 pulls
+        # in by itself.
+        return (inset <= 0.0
+                and getattr(cab, side + '_exposure', 'EXPOSED') == 'EXPOSED')
+
+    clear_left = w + layout.bun_foot_offset_left
+    clear_right = w + layout.bun_foot_offset_right
+    clear_back = d + layout.bun_foot_offset_back
+    if (('FRONT_LEFT' in corners or 'BACK_LEFT' in corners)
+            and open_side('left', layout.kick_inset_left)):
+        layout.kick_inset_left = max(layout.tks, clear_left)
+    if (('FRONT_RIGHT' in corners or 'BACK_RIGHT' in corners)
+            and open_side('right', layout.kick_inset_right)):
+        layout.kick_inset_right = max(layout.tks, clear_right)
+    if (('BACK_LEFT' in corners or 'BACK_RIGHT' in corners)
+            and open_side('back', layout.kick_inset_back)):
+        layout.kick_inset_back = clear_back
+    # The setback keeps the kick behind the front feet. A back foot needs
+    # one of its two sides to clear it: where neither does, the back
+    # stops at the foot.
+    if (('BACK_LEFT' in corners and layout.kick_inset_left < clear_left - 1e-5)
+            or ('BACK_RIGHT' in corners
+                and layout.kick_inset_right < clear_right - 1e-5)):
+        layout.kick_inset_back = max(layout.kick_inset_back, clear_back)
 
 
 def has_bun_foot(layout, corner):
