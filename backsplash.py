@@ -31,6 +31,7 @@ import bpy
 from mathutils import Vector
 
 from . import hb_types
+from .product_libraries.common import countertop_common
 
 TAG = 'IS_BACKSPLASH'
 RENDER_ONLY_TAG = 'IS_RENDER_ONLY'
@@ -171,10 +172,15 @@ def _countertop_top(wall, x0, x1):
     """
     best = None
     for child in wall.children:
-        if not child.get('IS_COUNTERTOP') or child.type != 'MESH':
+        if not countertop_common.is_countertop(child):
             continue
         mat = child.matrix_local
         corners = [mat @ Vector(c) for c in child.bound_box]
+        # A countertop product's own splashes are parts standing on it.
+        for part in child.children:
+            if part.get('hb_slab_slot') and not part.hide_viewport:
+                corners += [mat @ part.matrix_local @ Vector(c)
+                            for c in part.bound_box]
         cx0 = min(c.x for c in corners)
         cx1 = max(c.x for c in corners)
         if cx1 < x0 + TOL or cx0 > x1 - TOL:

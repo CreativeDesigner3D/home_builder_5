@@ -18,6 +18,7 @@ from mathutils import Matrix, Vector
 from .. import hb_pdf, hb_types
 
 from ..operators import elevation_mode as em
+from ..product_libraries.common import countertop_common as cc
 from . import draft
 from .drawing import Drawing
 from . import scope, views
@@ -652,7 +653,7 @@ def _room_parts(context):
                                       W(x + way, 0.0), depth, row))
                 row += 1
     for obj in scope.objects(scene):
-        if obj.get('IS_COUNTERTOP') and obj.type == 'MESH':
+        if cc.is_countertop(obj):
             out['tops'].append(world_hull(obj))
         elif _free_product(obj, on_walls):
             poly = world_hull(obj)
@@ -792,7 +793,8 @@ def _top_view(context, scene, F, objs, names, k, box):
     off; None when there is nothing to see."""
     from . import iso
     tops = {o.name for o in scope.objects(scene)
-            if o.get('IS_COUNTERTOP') or o.get('IS_2D_ANNOTATION')}
+            if o.get('IS_COUNTERTOP') or cc.is_slab_product(o)
+            or o.get('IS_2D_ANNOTATION')}
     names = {n for n in names if n in bpy.data.objects and n not in tops
              and not any(a.name in tops
                          for a in _ancestors(bpy.data.objects[n]))}
@@ -1051,7 +1053,7 @@ def resolve_island(context, view, _width, _height):
 
     tops = [o for root in side.children
             for o in [root] + list(root.children_recursive)
-            if o.get('IS_COUNTERTOP') and o.type == 'MESH']
+            if cc.is_countertop(o)]
     out.stroke_color(draft.GREY)
     out.line_width(0.35)
     for top in tops:

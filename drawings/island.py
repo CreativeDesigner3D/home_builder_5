@@ -15,6 +15,7 @@ from mathutils import Matrix, Vector
 
 from .. import hb_types
 from ..operators import elevation_mode as em
+from ..product_libraries.common import countertop_common as cc
 from . import scope
 
 SIDES = ('FRONT', 'BACK', 'LEFT', 'RIGHT')
@@ -186,9 +187,13 @@ def _tops(scene, group, G, box):
     Gi = G.inverted_safe()
     out = []
     for obj in scope.objects(scene):
-        if obj.parent is not None or not obj.get('IS_COUNTERTOP'):
+        if obj.parent is not None or not cc.is_countertop(obj):
             continue
-        c = Gi @ obj.matrix_world.translation
+        at = obj.matrix_world.translation
+        if cc.is_slab_product(obj):     # its origin is a back corner
+            at = obj.matrix_world @ (sum(
+                (Vector(p) for p in obj.bound_box), Vector()) / 8.0)
+        c = Gi @ at
         if x0 - 0.3 <= c.x <= x1 + 0.3 and y0 - 0.3 <= c.y <= y1 + 0.3:
             out.append(obj)
     return out

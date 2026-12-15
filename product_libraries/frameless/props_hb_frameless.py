@@ -997,6 +997,30 @@ def _follow_base_height(scene, old_height, new_height,
             else:
                 v.co.z = new_height + new_thickness
         obj.data.update()
+    _slabs_follow_base_height(scene, old_height, new_height,
+                              old_thickness, new_thickness)
+
+
+def _slabs_follow_base_height(scene, old_height, new_height,
+                              old_thickness, new_thickness):
+    """Countertop products resting on the old base height move with it
+    and take the new thickness, like the drawn tops."""
+    from ..closets import slab_joints, types_closets
+    from ..common import countertop_common
+    tol = _BASE_HEIGHT_TOLERANCE
+    slabs = [o for o in scene.objects if countertop_common.is_slab_product(o)
+             and abs(o.location.z - old_height) <= tol
+             and abs(float(o.get(types_closets.PROP_SLAB_THICKNESS, 0.0))
+                     - old_thickness) <= tol]
+    if not slabs:
+        return
+    with slab_joints.held(scene):
+        for obj in slabs:
+            obj.location.z = new_height
+            obj[types_closets.PROP_SLAB_THICKNESS] = new_thickness
+        bpy.context.view_layer.update()
+        for obj in slabs:
+            types_closets.layout_slab_countertop(obj)
 
 
 def update_material_thickness_default(self, context):

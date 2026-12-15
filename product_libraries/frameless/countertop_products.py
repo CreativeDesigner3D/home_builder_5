@@ -7,7 +7,8 @@ tops with that product, piece for piece: the same footprint, thickness,
 splashes, scribes, edge, build-up, field joints and draw bolts.
 
 Only a plain rectangular top has a product to become. One that is another
-shape, has shaped corners or a hole cut by hand stays drawn, and so does
+shape, has corners other than the countertop Options' or a hole cut by
+hand stays drawn, and so does
 every top joined to it, so a joint never has a drawn half and a part half.
 """
 import bpy
@@ -23,6 +24,29 @@ _TOL = units.inch(0.01)
 _LEVEL = units.inch(0.25)
 
 
+def _standard_corners(obj, rect):
+    """Whether a top's corners are the ones the countertop Options give
+    it, which is what the product's will be: the Options' radius at each
+    finished end, front and open back, and square anywhere else."""
+    from .operators import ops_countertop
+    from ... import hb_project
+    lam = cc._dict(obj.get(cc.LAMINATE_KEY))
+    radius = ops_countertop.corner_radius(
+        hb_project.get_main_scene().hb_frameless)
+    for (x, y), corner in zip(cc.outline_of(obj), cc.corners_of(obj)):
+        side = 'left' if abs(x - rect[0]) < 1e-6 else 'right'
+        rounds = (radius > 0.0 and lam.get(side) == 'FINISHED'
+                  and (abs(y - rect[2]) < 1e-6
+                       or lam.get('back') == 'FINISHED'))
+        if not rounds:
+            if corner[0] != cc.CORNER_SHARP:
+                return False
+        elif (corner[0] != cc.CORNER_RADIUS
+                or any(abs(v - radius) > _TOL for v in corner[1:3])):
+            return False
+    return True
+
+
 def _blocked(obj):
     """Why a drawn top can't become a product, or None when it can."""
     if not obj.get(cc.LAMINATE_KEY):
@@ -31,7 +55,7 @@ def _blocked(obj):
     rect = cc.design_rect(obj)
     if rect is None:
         return "not a plain rectangle"
-    if any(c[0] != cc.CORNER_SHARP for c in cc.corners_of(obj)):
+    if not _standard_corners(obj, rect):
         return "shaped corners"
     if any(m.type == 'BOOLEAN' for m in obj.modifiers):
         return "a hole cut by hand"

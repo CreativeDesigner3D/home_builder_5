@@ -1014,6 +1014,20 @@ def bolts_on(obj):
     return bool(_dict(obj.get(LAMINATE_KEY)).get('draw_bolts', True))
 
 
+def is_slab_product(obj):
+    """Whether obj is a slab countertop built with the countertop Options:
+    a part with a cut size, not a drawn mesh."""
+    return bool(obj.get('hb_loose_kind') == 'COUNTERTOP'
+                and obj.get('hb_slab_from_options')
+                and not obj.get('hb_preview'))
+
+
+def is_countertop(obj):
+    """Whether obj is a countertop over cabinets, drawn or a product."""
+    return (bool(obj.get('IS_COUNTERTOP')) and obj.type == 'MESH'
+            or is_slab_product(obj))
+
+
 def laminate_tops(scene=None):
     scene = scene or bpy.context.scene
     return [o for o in scene.objects if o.get('IS_COUNTERTOP')
