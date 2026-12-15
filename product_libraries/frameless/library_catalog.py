@@ -419,6 +419,10 @@ OPTION_PAGES = {
             ('bool', 'auto_finished_ends', "Automatic Finished Ends"),
             ('enum', 'default_finished_end', "Finished End",
              {'when': lambda p: p.auto_finished_ends}),
+            ('bool', 'applied_end_to_floor', "Applied Finished End To Floor",
+             {'when': lambda p: (p.auto_finished_ends
+                                 and p.default_finished_end
+                                 in ('SLAB', '5PIECE'))}),
             ('enum', 'default_finished_back', "Finished Back",
              {'when': lambda p: p.auto_finished_ends}),
             ('bool', 'applied_back_to_floor', "Applied Back To Floor",

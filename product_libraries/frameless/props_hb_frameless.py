@@ -1418,21 +1418,29 @@ def update_auto_finished_ends(self, context):
     exposure.recalc_scene(context.scene, context)
 
 
-def update_applied_back_to_floor(self, context):
-    """Applied backs the room looks after follow the setting; one set by
-    hand keeps its own."""
+def _panels_to_floor(scene, sides, to_floor):
+    """Applied panels on ``sides`` the room looks after follow the
+    setting; one set by hand keeps its own."""
     from . import exposure, solver_frameless
-    to_floor = bool(self.applied_back_to_floor)
-    for obj in context.scene.objects:
-        if not obj.get('IS_APPLIED_END_BACK'):
-            continue
-        cabinet = obj.parent
-        if cabinet is None or exposure.is_manual(cabinet, 'BACK'):
+    # Snapshot first: a recalc can add or remove parts.
+    for obj in list(scene.objects):
+        side = next((s for s in sides if obj.get('IS_APPLIED_END_' + s)), None)
+        cabinet = obj.parent if side is not None else None
+        if cabinet is None or exposure.is_manual(cabinet, side):
             continue
         if bool(obj.get(solver_frameless.PANEL_TO_FLOOR_KEY, True)) == to_floor:
             continue
         obj[solver_frameless.PANEL_TO_FLOOR_KEY] = to_floor
         solver_frameless.recalculate_cabinet(cabinet)
+
+
+def update_applied_back_to_floor(self, context):
+    _panels_to_floor(context.scene, ('BACK',), bool(self.applied_back_to_floor))
+
+
+def update_applied_end_to_floor(self, context):
+    _panels_to_floor(context.scene, ('LEFT', 'RIGHT'),
+                     bool(self.applied_end_to_floor))
 
 
 def update_show_machining(self,context):
@@ -3305,6 +3313,14 @@ class Frameless_Scene_Props(PropertyGroup):
         default='FINISHED',
         update=update_auto_finished_ends)# type: ignore
 
+    applied_end_to_floor: BoolProperty(
+        name="Applied Finished End To Floor",
+        description="An applied finished end runs down to the floor and "
+                    "covers the end of the toe kick. Off, it stops at the "
+                    "bottom of the cabinet, leaving the toe kick open",
+        default=True,
+        update=update_applied_end_to_floor)# type: ignore
+
     default_finished_back: EnumProperty(
         name="Default Finished Back",
         description="What a back that shows is given: one no wall and no "
@@ -4068,6 +4084,9 @@ class Frameless_Scene_Props(PropertyGroup):
         row.prop(self,'auto_finished_ends',text="Automatic on Ends That Show")
         row = size_box.row()
         row.prop(self,'default_finished_end',text="Default")
+        if self.default_finished_end in ('SLAB', '5PIECE'):
+            row = size_box.row()
+            row.prop(self,'applied_end_to_floor',text="Applied Finished End To Floor")
         row = size_box.row()
         row.prop(self,'default_finished_back',text="Backs That Show")
         if self.default_finished_back in ('SLAB', '5PIECE'):

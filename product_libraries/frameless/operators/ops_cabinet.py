@@ -807,7 +807,7 @@ class hb_frameless_OT_applied_end_prompts(bpy.types.Operator):
 
     to_floor: bpy.props.BoolProperty(
         name="Panel to Floor", default=True,
-        description="An applied back runs down to the floor; off, it stops at the toe kick") # type: ignore
+        description="The panel runs down to the floor; off, it stops at the toe kick") # type: ignore
 
     panel_name: bpy.props.StringProperty(options={'HIDDEN'}) # type: ignore
 
@@ -839,8 +839,7 @@ class hb_frameless_OT_applied_end_prompts(bpy.types.Operator):
         panel[solver_frameless.END_FRONT_EXTENSION_KEY] = self.front_extension
         panel[solver_frameless.END_BACK_EXTENSION_KEY] = self.back_extension
         panel[solver_frameless.END_HEIGHT_KEY] = self.height
-        if panel.get('IS_APPLIED_END_BACK'):
-            panel[solver_frameless.PANEL_TO_FLOOR_KEY] = bool(self.to_floor)
+        panel[solver_frameless.PANEL_TO_FLOOR_KEY] = bool(self.to_floor)
         solver_frameless.recalculate_cabinet(panel)
         return True
 
@@ -851,10 +850,10 @@ class hb_frameless_OT_applied_end_prompts(bpy.types.Operator):
     def draw(self, context):
         col = self.layout.column(align=True)
         col.prop(self, 'thickness')
+        col.prop(self, 'to_floor')
         panel = bpy.data.objects.get(self.panel_name)
         if panel is not None and panel.get('IS_APPLIED_END_BACK'):
             # A back spans the cabinet; it only chooses where it stops.
-            col.prop(self, 'to_floor')
             return
         col.prop(self, 'front_extension')
         col.prop(self, 'back_extension')

@@ -84,7 +84,8 @@ APPLIED_END_TAGS = (
 # A slab end runs past the carcass front to sit flush with the fronts:
 # the door gap plus the front thickness.
 APPLIED_END_EXTENSION = inch(0.875)
-# A five-piece end either runs to the floor or stops at the toe kick.
+# An applied end or back either runs to the floor or stops at the toe
+# kick, leaving the toe space open.
 PANEL_TO_FLOOR_KEY = 'Panel To Floor'
 # A slab end's own sizes, when it carries them: how far it runs past the
 # carcass front (APPLIED_END_EXTENSION when unset) and past the back, and
@@ -381,9 +382,10 @@ def _solve_applied_ends(root, parts, p, dim_x, dim_y, dim_z):
             y = wrap
             width = dim_y - inch(0.75) + wrap
         else:
-            z = 0.0
+            # To the floor unless it is told to stop at the toe kick.
+            z = 0.0 if bool(part.get(PANEL_TO_FLOOR_KEY, True)) else p.tkh
             height = float(part.get(END_HEIGHT_KEY, 0.0) or 0.0)
-            length = height if height > 0.0 else dim_z
+            length = height if height > 0.0 else dim_z - z
             front = float(part.get(END_FRONT_EXTENSION_KEY,
                                    APPLIED_END_EXTENSION))
             # Runs back past the cabinet from its back face: as far as
