@@ -18048,6 +18048,25 @@ class FaceFrameCabinet(GeoNodeCage):
             return
         self._redistribute_interior_node(root, rect)
 
+    @staticmethod
+    def _even_spaces(node, axis):
+        """(spaces, parts between them) that `node` adds to a row of equal
+        spaces along `axis`: one space, or a nested split's own row."""
+        if not node.get(TAG_INTERIOR_SPLIT_NODE):
+            return 1, 0.0
+        sp = node.face_frame_interior_split
+        kids = [c for c in node.children
+                if c.get(TAG_INTERIOR_REGION)
+                or c.get(TAG_INTERIOR_SPLIT_NODE)]
+        if not sp.even_spacing or sp.axis != axis or len(kids) != 2:
+            return 1, 0.0
+        spaces, parts = 0, sp.effective_thickness()
+        for kid in kids:
+            n, t = FaceFrameCabinet._even_spaces(kid, axis)
+            spaces += n
+            parts += t
+        return spaces, parts
+
     def _redistribute_interior_node(self, node, rect):
         """If node is a split, share remainder among its unlocked
         children and recurse. Leaves end the recursion. Writes happen
@@ -18083,13 +18102,20 @@ class FaceFrameCabinet(GeoNodeCage):
 
         remainder = max(0.0, parent_dim - div_t - locked_total)
         share = remainder / len(unlocked) if unlocked else 0.0
+        shares = [share] * len(unlocked)
+        if sp.even_spacing and len(unlocked) == 2:
+            counts = [self._even_spaces(c, sp.axis) for c in unlocked]
+            room = remainder - sum(t for _n, t in counts)
+            if room > 0.0:
+                space = room / sum(n for n, _t in counts)
+                shares = [n * space + t for n, t in counts]
 
         # Reuse _DISTRIBUTING_WIDTHS as the system-write guard so the
         # interior-size update callback knows these writes are not
         # user edits and skips the auto-lock.
         _DISTRIBUTING_WIDTHS.add(id(self.obj))
         try:
-            for c in unlocked:
+            for c, share in zip(unlocked, shares):
                 if c.get(TAG_INTERIOR_REGION):
                     c.face_frame_interior_region.size = share
                 else:

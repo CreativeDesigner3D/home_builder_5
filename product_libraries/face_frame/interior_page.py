@@ -1105,6 +1105,9 @@ def blocks(context, item):
         row.append(_split_cmd("Remove %s" % split_label(parent), owner,
                               remove=True, icon='delete'))
     out.append(('actions', tuple(row)))
+    out.append(('actions', (
+        _act("Pigeonholes...", 'hb_face_frame.add_interior_pigeonholes',
+             {'target_name': owner.name, 'INVOKE': True}),)))
     out.append(('gap', None))
     out.append(_footer_row(opening))
     return out

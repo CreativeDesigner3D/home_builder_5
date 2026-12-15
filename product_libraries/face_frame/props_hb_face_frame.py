@@ -14184,6 +14184,14 @@ class Face_Frame_Interior_Split_Props(PropertyGroup):
         default=True, update=_update_cabinet_dim,
     )  # type: ignore
 
+    even_spacing: BoolProperty(
+        name="Even Spacing",
+        description="Part of a row of equal spaces: the spaces on both "
+                    "sides of this split share its room evenly, however "
+                    "many each side holds",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+
     def effective_thickness(self):
         """Gap the split leaves between its two regions: the divider
         thickness while the part is built, 0 while it is turned off."""

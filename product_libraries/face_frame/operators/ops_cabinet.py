@@ -4412,7 +4412,18 @@ def _copy_interior_items(src, dst):
                 db.height = sb.height
 
 
-def _split_active_region(target, axis):
+def _new_split_thickness(target, axis):
+    """What a new split's part starts at: a division takes the cabinet's
+    Division Thickness, a fixed shelf is 3/4"."""
+    root = types_face_frame.find_cabinet_root(target)
+    if axis == 'V' and root is not None:
+        thickness = root.face_frame_cabinet.division_thickness
+        if thickness > 0.0:
+            return thickness
+    return inch(0.75)
+
+
+def _split_active_region(target, axis, thickness=None):
     """Insert a new split node + two child leaves at the position of
     `target`. axis = 'V' (vertical divider) or 'H' (horizontal divider).
     Handles both target=opening (flat -> tree) and target=existing leaf
@@ -4429,7 +4440,8 @@ def _split_active_region(target, axis):
     rect = _read_cage_dims(target)
     parent_dim = (rect['cage_dim_x'] if axis == 'V'
                   else rect['cage_dim_z'])
-    div_t = inch(0.75)
+    div_t = (_new_split_thickness(target, axis) if thickness is None
+             else thickness)
     half = max(0.0, (parent_dim - div_t) / 2.0)
 
     root = types_face_frame.find_cabinet_root(target)
@@ -4612,6 +4624,148 @@ class hb_face_frame_OT_add_interior_fixed_shelf(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# The least clear opening a pigeonhole may have, either way.
+MIN_PIGEONHOLE = inch(1.0)
+
+
+class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
+    """Fill an opening or region with a grid of equal spaces. The grid is
+    made of ordinary interior splits, so any part of it can be edited
+    afterwards."""
+    bl_idname = "hb_face_frame.add_interior_pigeonholes"
+    bl_label = "Pigeonholes"
+    bl_description = (
+        "Fill the selected opening or region with rows and columns of "
+        "equal spaces. The shelves already in it are removed"
+    )
+    bl_options = {'UNDO'}
+
+    target_name: bpy.props.StringProperty(
+        name="Target Name", default="",
+        options={'SKIP_SAVE'},
+    )  # type: ignore
+    columns: bpy.props.IntProperty(
+        name="Columns", description="Openings side by side",
+        default=3, min=1, max=24,
+    )  # type: ignore
+    rows: bpy.props.IntProperty(
+        name="Rows", description="Openings from bottom to top",
+        default=3, min=1, max=24,
+    )  # type: ignore
+    run_through: bpy.props.EnumProperty(
+        name="Run Through",
+        description="Which parts run the full way; the others are cut "
+                    "between them",
+        items=(('SHELVES', "Shelves", "Shelves run the full width, with "
+                                      "dividers between them"),
+               ('DIVIDERS', "Dividers", "Dividers run the full height, with "
+                                        "shelves between them")),
+        default='SHELVES',
+    )  # type: ignore
+    thickness: bpy.props.FloatProperty(
+        name="Part Thickness",
+        description="Thickness of the shelves and dividers",
+        default=inch(0.5), min=inch(0.125), soft_max=inch(1.5),
+        unit='LENGTH', precision=4,
+    )  # type: ignore
+
+    def _spaces(self, target):
+        """(width, height) each space comes out at."""
+        rect = _read_cage_dims(target)
+        return ((rect['cage_dim_x'] - (self.columns - 1) * self.thickness)
+                / self.columns,
+                (rect['cage_dim_z'] - (self.rows - 1) * self.thickness)
+                / self.rows)
+
+    def _problem(self, target):
+        if target is None or not (
+                target.get(types_face_frame.TAG_OPENING_CAGE)
+                or target.get(types_face_frame.TAG_INTERIOR_REGION)):
+            return "Select an opening or interior region first"
+        if (target.get(types_face_frame.TAG_OPENING_CAGE)
+                and any(c.get(types_face_frame.TAG_INTERIOR_SPLIT_NODE)
+                        or c.get(types_face_frame.TAG_INTERIOR_REGION)
+                        for c in target.children)):
+            return ("Opening already has interior splits - "
+                    "select a region to fill")
+        if self.columns * self.rows < 2:
+            return "Use at least two columns or two rows"
+        if min(self._spaces(target)) < MIN_PIGEONHOLE:
+            return "Too many to fit: the spaces would be under 1 inch"
+        return ""
+
+    def invoke(self, context, event):
+        target = _resolve_interior_target(self, context)
+        root = (types_face_frame.find_cabinet_root(target)
+                if target is not None else None)
+        if root is None:
+            self.report({'WARNING'},
+                        "Select an opening or interior region first")
+            return {'CANCELLED'}
+        # Hold on to the target: the active object can go stale while the
+        # dialog is up.
+        self.target_name = target.name
+        self.thickness = root.face_frame_cabinet.division_thickness
+        return context.window_manager.invoke_props_dialog(self, width=300)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.prop(self, 'columns')
+        layout.prop(self, 'rows')
+        layout.prop(self, 'run_through', expand=True)
+        layout.prop(self, 'thickness')
+        target = _resolve_interior_target(self, context)
+        problem = self._problem(target)
+        if problem:
+            layout.label(text=problem, icon='ERROR')
+            return
+        size = [bpy.utils.units.to_string(
+            context.scene.unit_settings.system, 'LENGTH', value, precision=4)
+            for value in self._spaces(target)]
+        layout.label(text="Each space: %s wide x %s high" % tuple(size))
+
+    def execute(self, context):
+        target = _resolve_interior_target(self, context)
+        problem = self._problem(target)
+        if problem:
+            self.report({'WARNING'}, problem)
+            return {'CANCELLED'}
+        root = types_face_frame.find_cabinet_root(target)
+        with types_face_frame.suspend_recalc():
+            items = _interior_items_target(target).interior_items
+            for i in range(len(items) - 1, -1, -1):
+                if items[i].kind in ('ADJUSTABLE_SHELF', 'HALF_DEPTH_SHELF',
+                                     'QUARTER_DEPTH_SHELF', 'GLASS_SHELF'):
+                    items.remove(i)
+            first = ('H', self.rows), ('V', self.columns)
+            if self.run_through == 'DIVIDERS':
+                first = first[::-1]
+            (axis, count), (cross_axis, cross_count) = first
+            for lane in self._row_of(target, axis, count):
+                self._row_of(lane, cross_axis, cross_count)
+        if root is not None:
+            types_face_frame.recalculate_face_frame_cabinet(root)
+        return {'FINISHED'}
+
+    def _row_of(self, target, axis, count):
+        """Split `target` into `count` equal spaces; returns them, lowest
+        or leftmost first."""
+        out = []
+        for _i in range(count - 1):
+            split = _split_active_region(target, axis, self.thickness)
+            split.face_frame_interior_split.even_spacing = True
+            kids = sorted(
+                (c for c in split.children
+                 if c.get(types_face_frame.TAG_INTERIOR_REGION)),
+                key=lambda c: c.get('hb_interior_child_index', 0))
+            out.append(kids[0])
+            target = kids[1]
+        out.append(target)
+        return out
+
+
 def _collect_subtree_items_into(node, dest_collection):
     """Recursively walk the interior subtree rooted at `node` and copy
     every leaf's interior_items into `dest_collection`. Doesn't modify
@@ -4784,6 +4938,13 @@ class hb_face_frame_OT_show_interior_add_menu(bpy.types.Operator):
             op = layout.operator(
                 "hb_face_frame.add_interior_fixed_shelf",
                 text="Fixed Shelf", icon='SNAP_FACE',
+            )
+            op.target_name = target_name
+            row = layout.row()
+            row.operator_context = 'INVOKE_DEFAULT'
+            op = row.operator(
+                "hb_face_frame.add_interior_pigeonholes",
+                text="Pigeonholes...", icon='MESH_GRID',
             )
             op.target_name = target_name
 
@@ -9183,6 +9344,7 @@ classes = (
     hb_face_frame_OT_remove_rollout_box,
     hb_face_frame_OT_add_interior_division,
     hb_face_frame_OT_add_interior_fixed_shelf,
+    hb_face_frame_OT_add_interior_pigeonholes,
     hb_face_frame_OT_remove_interior_split,
     hb_face_frame_OT_show_interior_add_menu,
     hb_face_frame_OT_change_opening,
