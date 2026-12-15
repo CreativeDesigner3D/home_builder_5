@@ -98,6 +98,21 @@ def _face_frame():
 # Item seeding
 # ---------------------------------------------------------------------------
 
+SEED_PENDING_KEY = 'hb_rollout_seed_pending'
+
+
+def _seed_rollouts(interior_obj, item, dim_z):
+    """As many standard boxes as fit the opening."""
+    _solver_ff, types_ff = _face_frame()
+    types_ff.seed_rollout_boxes(item, dim_z)
+    _sync_rollout_heights(interior_obj, item)
+    # A bought box can be taller than the standard one counted.
+    while (len(item.rollout_boxes) > 1
+           and types_ff.rollout_stack_height(
+               item, [b.height for b in item.rollout_boxes]) > dim_z):
+        item.rollout_boxes.remove(len(item.rollout_boxes) - 1)
+
+
 def add_item(interior_obj, kind):
     """Append an item of ``kind`` with the same starting values the face
     frame library gives a new item. Returns the item."""
@@ -107,10 +122,11 @@ def add_item(interior_obj, kind):
         item = props.interior_items.add()
         item.kind = kind
         if kind == 'ROLLOUT':
-            # As many standard boxes as fit the opening.
-            _solver_ff, types_ff = _face_frame()
             _x, _y, dim_z = solver_frameless.cage_dims(interior_obj)
-            types_ff.seed_rollout_boxes(item, dim_z)
+            _seed_rollouts(interior_obj, item, dim_z)
+            if interior_obj.parent is None:
+                # Not in its opening yet: counted again once it is sized.
+                interior_obj[SEED_PENDING_KEY] = True
         props.interior_items_index = len(props.interior_items) - 1
     finally:
         _SOLVING.discard(interior_obj.name)
@@ -120,6 +136,11 @@ def add_item(interior_obj, kind):
 def _sync_items(interior_obj, dim_y, dim_z):
     """Auto shelf counts, and a box list for any roll-out without one."""
     solver_ff, _types_ff = _face_frame()
+    if interior_obj.parent is not None and SEED_PENDING_KEY in interior_obj:
+        del interior_obj[SEED_PENDING_KEY]
+        for item in item_props(interior_obj).interior_items:
+            if item.kind == 'ROLLOUT':
+                _seed_rollouts(interior_obj, item, dim_z)
     for item in item_props(interior_obj).interior_items:
         if (item.kind in AUTO_COUNT_SHELF_KINDS
                 and not item.unlock_shelf_qty):
@@ -133,6 +154,92 @@ def _sync_items(interior_obj, dim_y, dim_z):
                 item.rollout_boxes.add()
         if item.kind == 'ROLLOUT':
             _types_ff.migrate_rollout_order(item)
+            _sync_rollout_heights(interior_obj, item)
+
+
+# ---------------------------------------------------------------------------
+# Roll-outs built to a bought drawer system
+# ---------------------------------------------------------------------------
+#
+# A box construction the host offers can name the drawer system it is
+# (``box_system``, one of drawer_boxes_closets.BOX_TYPES). Roll-outs in an
+# interior with that pick are built as that system's boxes: its standard
+# heights and runner lengths, its side gap, boards and finish.
+
+ROLLOUT_SYSTEM_KEY = 'hb_rollout_box_type'
+ROLLOUT_SIZE_KEY = 'hb_rollout_box_size'
+
+
+def rollout_system(interior_obj):
+    """The bought system this interior's roll-outs are built to, or ''."""
+    from ... import accessory_registry
+    from ..closets import drawer_boxes_closets as boxes
+    code = getattr(item_props(interior_obj), 'drawer_box_construction', '')
+    if not code:
+        return ''
+    entry = accessory_registry.lookup('drawer_box_construction', code) or {}
+    system = entry.get('box_system') or ''
+    if system == 'WOOD' or not boxes.standard_sizes(system)[0]:
+        return ''
+    return system
+
+
+def rollout_heights(system):
+    """[(label, height)] a system's roll-out boxes come in, shortest
+    first."""
+    from ..closets import drawer_boxes_closets as boxes
+    return [(boxes.size_label(system, v, True), v)
+            for v in sorted(boxes.standard_sizes(system)[0])]
+
+
+def _sync_rollout_heights(interior_obj, item):
+    """Hold each box of a roll-out stack to a height its system is made
+    in. Once the system is cleared the boxes go back to the standard
+    height they came from."""
+    from ..face_frame import props_hb_face_frame as ff_props
+    near = inch(0.01)
+    system = rollout_system(interior_obj)
+    if system:
+        sizes = [v for _label, v in rollout_heights(system)]
+        for box in item.rollout_boxes:
+            height = min(sizes, key=lambda v: abs(v - box.height))
+            if box.height_preset != 'CUSTOM':
+                box.height_preset = 'CUSTOM'
+            if abs(box.height - height) > 1e-5:
+                box.height = height
+        return
+    last = interior_obj.get(ROLLOUT_SYSTEM_KEY, '')
+    if not last:
+        return
+    sizes = [v for _label, v in rollout_heights(last)]
+    presets = [(p[0], inch(ff_props.rollout_height_inches(p[0])))
+               for p in ff_props.ROLLOUT_HEIGHT_PRESET_ITEMS
+               if p[0] != 'CUSTOM']
+    for box in item.rollout_boxes:
+        if not any(abs(v - box.height) < near for v in sizes):
+            continue
+        # The tallest standard box that leaves room for a runner.
+        under = [p for p in presets if p[1] <= box.height - inch(0.125)]
+        if under:
+            box.height_preset, box.height = max(under, key=lambda p: p[1])
+
+
+def _system_rollout(desc, system):
+    """A roll-out box descriptor sized as the system's box: the longest
+    runner the depth takes, and the system's gap at each side."""
+    from ..closets import drawer_boxes_closets as boxes
+    solver_ff, _types_ff = _face_frame()
+    x, y, z = desc['position']
+    dx, dy, dz = desc['dims']
+    _h, length, _tag = boxes.size_box(system, dz, dy, dz, dy)
+    inset = boxes.side_gap(system) - solver_ff.ASSEMBLY_SLIDE_GAP
+    desc['position'] = (x + inset, y, z)
+    desc['dims'] = (max(dx - inset * 2.0, 0.0), length, dz)
+    desc['system'] = system
+    desc['size'] = '%s %s' % (boxes.size_label(system, dz, True),
+                              boxes.size_label(system, length, False))
+    # Room above the box is the stack's to check, not the box's.
+    desc['warning'] = boxes.box_warning(system, dz + inch(1.0), dy, dy)
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +330,7 @@ def descriptors(interior_obj):
             door_mechanism='RETRACTING',
             hinge_side=('DOUBLE' if pocket_l and pocket_r
                         else 'LEFT' if pocket_l else 'RIGHT'))
+    system = rollout_system(interior_obj)
     out = []
     for desc in solver_ff.interior_item_descriptors(None, full, None, props,
                                                     opening_ff):
@@ -235,6 +343,8 @@ def descriptors(interior_obj):
         if x_offset:
             x, y, z = desc['position']
             desc['position'] = (x + x_offset, y, z)
+        if system and kind == 'ROLLOUT_BOX':
+            _system_rollout(desc, system)
         out.append(desc)
     return out
 
@@ -249,6 +359,7 @@ def _signature(interior_obj, descs):
             tuple(round(v, 5) for v in d['position']),
             tuple(round(v, 5) for v in d['dims']),
             d.get('item_index', -1), d.get('box_index', -1),
+            d.get('warning', ''),
         ))
     scoops = tuple(bool(getattr(i, 'finger_scoop', True))
                    for i in props.interior_items)
@@ -261,6 +372,7 @@ def _signature(interior_obj, descs):
         scoops,
         notches,
         getattr(props, 'drawer_box_construction', ''),
+        rollout_system(interior_obj),
         getattr(props, 'drawer_slides', ''),
         bool(root.get('Finished Interior', False)) if root else False,
         int(root.get('CABINET_STYLE_INDEX', 0)) if root else 0,
@@ -376,6 +488,15 @@ def _create_rollout_box(interior_obj, desc):
     if box_props is not None and getattr(box_props, 'sink_duo', False):
         types_ff.FaceFrameCabinet._apply_sink_duo_notch(
             box.obj, dx, dy, dz, box_props)
+    system = desc.get('system')
+    if system:
+        from ..closets import drawer_boxes_closets as boxes
+        boxes.style_box(box, system)
+        box.obj[ROLLOUT_SYSTEM_KEY] = system
+        box.obj[ROLLOUT_SIZE_KEY] = desc['size']
+        if desc['warning']:
+            box.obj['hb_box_warning'] = desc['warning']
+        return box.obj
     item = types_ff.rollout_item_props(interior_obj, item_index)
     if item is None or getattr(item, 'finger_scoop', True):
         types_ff.FaceFrameCabinet._apply_finger_scoop(
@@ -397,10 +518,17 @@ def _solve_rollout_slides(parts):
             continue
         box = GeoNodeDrawerBox(obj)
         dims = tuple(box.get_input(k) for k in ('Dim X', 'Dim Y', 'Dim Z'))
+        system = obj.get(ROLLOUT_SYSTEM_KEY)
+        gap = solver_ff.ASSEMBLY_SLIDE_GAP
+        if system:
+            from ..closets import drawer_boxes_closets as boxes
+            gap = boxes.side_gap(system)
         riding, fixed = drawer_slides.parts(
-            dims, solver_ff.ASSEMBLY_SLIDE_GAP, obj.location.z,
+            dims, gap, obj.location.z,
             obj.get('DRAWER_SLIDES_NAME') or '',
-            box.get_input('Material Thickness'))
+            box.get_input('Material Thickness'),
+            # A bought box is as deep as the slide it comes with.
+            dims[1] if system else None)
         drawer_slides.place(obj, riding + fixed, obj)
 
 
@@ -554,6 +682,12 @@ def solve(interior_obj, force=False):
         _paint_finish(root, finished)
         interior_obj[SIGNATURE_KEY] = signature
         interior_obj[PART_COUNT_KEY] = len(built)
+        # Remembered so clearing the pick can put the heights back.
+        system = rollout_system(interior_obj)
+        if system:
+            interior_obj[ROLLOUT_SYSTEM_KEY] = system
+        elif ROLLOUT_SYSTEM_KEY in interior_obj:
+            del interior_obj[ROLLOUT_SYSTEM_KEY]
     finally:
         _SOLVING.discard(interior_obj.name)
 

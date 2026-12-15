@@ -1692,6 +1692,7 @@ def draw_interior_items(layout, interior_obj):
     library lays out the same items."""
     props = interior_items.item_props(interior_obj)
     name = interior_obj.name
+    system = interior_items.rollout_system(interior_obj)
     row = layout.row()
     row.label(text="Interior Items")
     row.operator_menu_enum("hb_frameless.add_interior_item", "kind",
@@ -1735,9 +1736,20 @@ def draw_interior_items(layout, interior_obj):
             for j, rollout_box in enumerate(item.rollout_boxes):
                 brow = sub.row(align=True)
                 brow.label(text=f"Box {j + 1}")
-                brow.prop(rollout_box, 'height_preset', text="")
-                if rollout_box.height_preset == 'CUSTOM':
-                    brow.prop(rollout_box, 'height', text="")
+                if system:
+                    # Only the heights the system is made in.
+                    for label, value in interior_items.rollout_heights(system):
+                        size = brow.operator(
+                            "hb_frameless.set_rollout_box_height", text=label,
+                            depress=abs(value - rollout_box.height) < 1e-4)
+                        size.interior_name = name
+                        size.item_index = i
+                        size.box_index = j
+                        size.height = value
+                else:
+                    brow.prop(rollout_box, 'height_preset', text="")
+                    if rollout_box.height_preset == 'CUSTOM':
+                        brow.prop(rollout_box, 'height', text="")
                 rm_box = brow.operator("hb_frameless.remove_rollout_box",
                                        text="", icon='X')
                 rm_box.interior_name = name
@@ -1759,7 +1771,8 @@ def draw_interior_items(layout, interior_obj):
             lh = sub.row()
             lh.enabled = not item.hide_rollout_spacers
             lh.prop(item, 'rollout_spacer_height', text="Ladder Height (0 = Full)")
-            sub.prop(item, 'finger_scoop', text="Finger Scoop")
+            if not system:
+                sub.prop(item, 'finger_scoop', text="Finger Scoop")
         elif item.kind == 'TRAY_DIVIDERS':
             sub.prop(item, 'tray_qty', text="Qty")
             sub.prop(item, 'tray_remove_shelf', text="Remove Locked Shelf")
@@ -1851,6 +1864,32 @@ class hb_frameless_OT_add_rollout_box(bpy.types.Operator):
                         "a box or reduce the gap between first")
             return {'CANCELLED'}
         item.rollout_boxes.add()
+        hb_utils.run_calc_fix(context, interior_obj)
+        return {'FINISHED'}
+
+
+class hb_frameless_OT_set_rollout_box_height(bpy.types.Operator):
+    bl_idname = "hb_frameless.set_rollout_box_height"
+    bl_label = "Roll-out Box Height"
+    bl_description = "Build this roll-out box at this height"
+    bl_options = {'UNDO'}
+
+    item_index: bpy.props.IntProperty(name="Item Index", default=-1) # type: ignore
+    box_index: bpy.props.IntProperty(name="Box Index", default=-1) # type: ignore
+    height: bpy.props.FloatProperty(name="Height", unit='LENGTH', precision=5) # type: ignore
+    interior_name: bpy.props.StringProperty(name="Interior Name") # type: ignore
+
+    def execute(self, context):
+        interior_obj = _items_interior(self.interior_name)
+        if interior_obj is None:
+            return {'CANCELLED'}
+        props = interior_items.item_props(interior_obj)
+        if not 0 <= self.item_index < len(props.interior_items):
+            return {'CANCELLED'}
+        boxes = props.interior_items[self.item_index].rollout_boxes
+        if not 0 <= self.box_index < len(boxes):
+            return {'CANCELLED'}
+        boxes[self.box_index].height = self.height
         hb_utils.run_calc_fix(context, interior_obj)
         return {'FINISHED'}
 
@@ -2192,6 +2231,7 @@ classes = (
     hb_frameless_OT_add_interior_item,
     hb_frameless_OT_remove_interior_item,
     hb_frameless_OT_add_rollout_box,
+    hb_frameless_OT_set_rollout_box_height,
     hb_frameless_OT_remove_rollout_box,
     hb_frameless_OT_add_opening_accessory,
     hb_frameless_OT_remove_opening_accessory,

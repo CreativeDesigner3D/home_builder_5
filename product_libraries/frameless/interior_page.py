@@ -782,12 +782,27 @@ def _box_name(j, n):
     return "Box %d" % (j + 1)
 
 
+def _system_height_pick(inner, item_index, box_index, name, box, system):
+    """A roll-out box's height from the ones its bought system comes in."""
+    from . import interior_items
+    sizes = interior_items.rollout_heights(system)
+    label = next((lb for lb, v in sizes if abs(v - box.height) < 1e-4), "")
+
+    def entries(_context):
+        return [(lb, 'hb_frameless.set_rollout_box_height',
+                 {'interior_name': inner.name, 'item_index': item_index,
+                  'box_index': box_index, 'height': v}) for lb, v in sizes]
+    return ('pick', ("%s Height: %s" % (name, label), entries))
+
+
 def _rollout_blocks(context, it, item_index, inner):
     """A roll-out's boxes: each with its height and a remove, Add Box,
     and the picked box's height and U notch."""
     from ...operators import options_panel
+    from . import interior_items
     us = context.scene.unit_settings
     boxes = it.rollout_boxes
+    system = interior_items.rollout_system(inner)
     n = len(boxes)
     out = []
     for j, box in enumerate(boxes):
@@ -810,10 +825,14 @@ def _rollout_blocks(context, it, item_index, inner):
     )))
     j = it.rollout_boxes_index
     if 0 <= j < n:
-        out.extend(options_panel.field_blocks(context, (
+        if system:
+            out.append(_system_height_pick(inner, item_index, j,
+                                           _box_name(j, n), boxes[j], system))
+        out.extend(options_panel.field_blocks(context, (() if system else (
             ('enum', 'height_preset', "%s Height" % _box_name(j, n)),
             ('distance', 'height', "Custom Height",
              {'when': lambda o: o.height_preset == 'CUSTOM'}),
+        )) + (
             ('bool', 'sink_duo', "U-Shaped Box"),
             ('distance', 'sink_duo_notch_width', "Notch Width",
              {'when': lambda o: o.sink_duo}),
@@ -882,6 +901,9 @@ def _items_blocks(context, inner):
         fields = tuple(f for f in ff_page._item_fields(it, idx, inner.name)[1:]
                        if f[0] == 'value' or (isinstance(f[1], str)
                                               and f[1] in _ITEM_SETTINGS))
+        if interior_items.rollout_system(inner):
+            # A bought system's box has no scoop cut in its front.
+            fields = tuple(f for f in fields if f[1] != 'finger_scoop')
         out.extend(options_panel.field_blocks(context, fields, it))
     if any(it.kind == 'ROLLOUT' for _i, it in shown):
         ops_cabinet = accessory_place.ops_cabinet
