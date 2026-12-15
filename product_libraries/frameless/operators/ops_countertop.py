@@ -1518,6 +1518,7 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
             from .. import countertop_products
             countertop_products.remove_converted(context.scene)
 
+        before = set(countertop_common.laminate_tops(context.scene))
         runs = build_wall_runs(wall_cabinets)
         ct_count = 0
 
@@ -1589,7 +1590,29 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
             [o for o in context.scene.objects if o.get('IS_COUNTERTOP')
              and o.get('HB_COUNTERTOP_LIB') == 'FRAMELESS'])
 
-        self.report({'INFO'}, f"Created {ct_count} countertop(s)")
+        kept = 0
+        if uses_laminate_rules(props):
+            from .. import countertop_products
+            context.view_layer.update()
+            kept = countertop_products.drop_covered(
+                context.scene, [o for o in countertop_common.laminate_tops(
+                    context.scene) if o not in before])
+            ct_count -= kept
+        already = f", {kept} already there from the library" if kept else ""
+        if uses_laminate_rules(props) and props.countertop_as_products:
+            made, drawn = countertop_products.convert(
+                context, [o for o in countertop_common.laminate_tops(
+                    context.scene) if o not in before])
+            if made:
+                note = f"Created {len(made)} countertop product(s)" + already
+                if drawn:
+                    reasons = sorted({why for _name, why in drawn})
+                    note += (f", {len(drawn)} left as drawn "
+                             f"({', '.join(reasons)})")
+                self.report({'INFO'}, note)
+                return {'FINISHED'}
+
+        self.report({'INFO'}, f"Created {ct_count} countertop(s)" + already)
         return {'FINISHED'}
 
 
@@ -1852,7 +1875,7 @@ class hb_frameless_OT_countertop_to_product(bpy.types.Operator):
                       "it, the library's countertop product: parts with "
                       "their own cut sizes, with the same size, splash, "
                       "joints and draw bolts. Adding countertops again "
-                      "draws them over")
+                      "replaces them")
     bl_options = {'REGISTER', 'UNDO'}
 
     whole_room: bpy.props.BoolProperty(

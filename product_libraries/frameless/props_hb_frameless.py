@@ -3661,6 +3661,14 @@ class Frameless_Scene_Props(PropertyGroup):
                     "Joints on the countertop's right-click menu",
         default=units.inch(144.0), min=units.inch(12.0), unit='LENGTH',
         precision=4)  # type: ignore
+    countertop_as_products: BoolProperty(
+        name="Build as Products",
+        description="Add Countertops builds laminate countertops as the "
+                    "library's countertop product: parts with their own "
+                    "cut sizes, one for each piece between field joints. "
+                    "Off draws each top as one shape. Tops that are not "
+                    "plain rectangles are drawn either way",
+        default=True)  # type: ignore
     countertop_draw_bolts: BoolProperty(
         name="Draw Bolts",
         description="Draw the joints of new laminate countertops up with "
@@ -4401,6 +4409,8 @@ class Frameless_Scene_Props(PropertyGroup):
             row.label(text="Edge")
             row.label(text="3mm Banding")
         if props.countertop_construction != 'STANDARD':
+            col.prop(props, 'countertop_as_products',
+                     text="Build as Products")
             col.prop(props, 'countertop_max_length', text="Max Length")
             col.prop(props, 'countertop_draw_bolts', text="Draw Bolts")
             col.prop(props, 'countertop_corner_style', text="Corners")

@@ -559,6 +559,8 @@ OPTION_PAGES = {
             ('value', lambda p: ("3mm Banding"
                                  if p.countertop_construction == 'SLAB'
                                  else None), "Edge"),
+            ('bool', 'countertop_as_products', "Build as Products",
+             {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('distance', 'countertop_max_length', "Max Length",
              {'when': lambda p: p.countertop_construction != 'STANDARD'}),
             ('bool', 'countertop_draw_bolts', "Draw Bolts",

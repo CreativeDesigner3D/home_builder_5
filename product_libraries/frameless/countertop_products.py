@@ -190,8 +190,9 @@ def _make(obj, scene):
     if mats:
         slab[types_closets.PROP_SLAB_MATERIAL] = mats[0].name
 
-    if wall is not None:
-        slab.parent = wall
+    # On its wall, or on the island's cabinet or group so it moves with it.
+    if obj.parent is not None:
+        slab.parent = obj.parent
     frame = cc.world_matrix(obj) @ Matrix.Translation(
         (covered['left'], y1, under))
     types_closets.set_slab_on(slab, (
@@ -231,6 +232,47 @@ def convert(context, tops):
         context.view_layer.update()
     cc.sync_bolts(scene)
     return made, skipped
+
+
+def _bounds(points):
+    xs, ys = [p.x for p in points], [p.y for p in points]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def drop_covered(scene, tops):
+    """Take back the new drawn tops that stand where countertop products
+    already do (most of their length is covered), so a counter placed from
+    the library does not get a second one on it. Returns how many went."""
+    from ..closets import types_closets
+    slabs = [o for o in scene.objects if types_closets.is_slab_countertop(o)
+             and not o.get('hb_preview')]
+    if not slabs:
+        return 0
+    gone = 0
+    for top in tops:
+        cc.ensure_outline(top)
+        inv = cc.world_matrix(top).inverted()
+        under = float(top.get(cc.TOP_KEY, 0.0))
+        outline = cc.outline_of(top)
+        x0, x1 = min(p[0] for p in outline), max(p[0] for p in outline)
+        y0, y1 = min(p[1] for p in outline), max(p[1] for p in outline)
+        area = 0.0
+        for slab in slabs:
+            part = hb_types.GeoNodeObject(slab)
+            length, width = (part.get_input('Length'),
+                             part.get_input('Width'))
+            local = inv @ cc.world_matrix(slab)
+            pts = [local @ Vector((x, y, 0.0))
+                   for x in (0.0, length) for y in (0.0, -width)]
+            if abs(pts[0].z - under) > _LEVEL:
+                continue
+            a0, a1, b0, b1 = _bounds(pts)
+            area += (max(min(a1, x1) - max(a0, x0), 0.0)
+                     * max(min(b1, y1) - max(b0, y0), 0.0))
+        if area > 0.5 * (x1 - x0) * (y1 - y0):
+            bpy.data.objects.remove(top, do_unlink=True)
+            gone += 1
+    return gone
 
 
 def remove_converted(scene):
