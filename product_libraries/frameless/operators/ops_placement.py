@@ -42,6 +42,7 @@ CORNER_PRODUCTS = ('Voided Corner Base', 'Voided Corner Tall',
                    'Voided Corner Upper')
 from .. import props_hb_frameless
 from .. import quiet_cages
+from .. import solver_frameless
 from .. import blind_corner
 from . import ops_base_assembly
 from ...common import types_appliances, appliance_geo
@@ -3075,6 +3076,11 @@ def _selection_mode_toggle_one(obj, mode):
     if 'IS_WALL_BP' in obj or 'IS_ENTRY_DOOR_BP' in obj or 'IS_WINDOW_BP' in obj or 'IS_CUTTING_OBJ' in obj:
         return
     type_name = SELECTION_MODE_TAGS.get(mode, 'NO_TYPE')
+    if solver_frameless.is_absent_shelf(obj):
+        # Not there to pick: no mode brings it into view.
+        toggle_cabinet_color(obj, False, type_name=type_name)
+        obj.hide_viewport = True
+        return
     if selection_mode_matches(obj, mode):
         # Material Preview / Rendered: a cage the mode offers stays
         # hidden unless it is selected (see quiet_cages).

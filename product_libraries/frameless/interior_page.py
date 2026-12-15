@@ -719,6 +719,7 @@ def _hook_summary(owner):
 def _register_extras_schema():
     from ...operators import prop_proxy as P
     from . import closet_parts
+    auto_key = _sf().SHELF_QTY_AUTO_KEY
 
     def count_get(obj):
         try:
@@ -736,6 +737,14 @@ def _register_extras_schema():
         if closet_parts.HOOK_STYLE_KEY not in obj:
             obj[closet_parts.HOOK_STYLE_KEY] = _HOOK_STYLES[0][0]
 
+    def shelf_qty_get(obj):
+        return int(obj.get('Shelf Quantity', 0) or 0)
+
+    def shelf_qty_set(obj, value):
+        # A typed count holds when the opening is resized.
+        obj['Shelf Quantity'] = int(value)
+        obj[auto_key] = False
+
     def style_get(obj):
         value = obj.get(closet_parts.HOOK_STYLE_KEY, _HOOK_STYLES[0][0])
         return value if value in {k for k, _n in _HOOK_STYLES} else _HOOK_STYLES[0][0]
@@ -749,6 +758,9 @@ def _register_extras_schema():
         'hook_style': P.computed(style_get, style_set, type='ENUM',
                                  items=_HOOK_STYLES),
         'hook_height': P.length(closet_parts.HOOK_HEIGHT_KEY),
+        'shelf_qty': P.computed(shelf_qty_get, shelf_qty_set, type='INT',
+                                hard_min=0, hard_max=10),
+        'shelf_auto': P.flag(auto_key),
         'shoe_qty': P.number(closet_parts.SHOE_QTY_KEY, hard_max=20),
         'shoe_angle': P.number(closet_parts.SHOE_ANGLE_KEY, 15, hard_max=45),
         'shoe_stop': P.length(closet_parts.SHOE_STOP_KEY, units.inch(1.5)),
@@ -758,6 +770,9 @@ def _register_extras_schema():
 _HOOK_STYLES = [('Hook Coat.blend', "Coat Hook"),
                 ('Hook Double.blend', "Double Hook"),
                 ('Hook Waterfall.blend', "Waterfall Hook")]
+
+_SHELF_FIELDS = (('number', 'shelf_qty', "Shelf Quantity"),
+                 ('bool', 'shelf_auto', "Auto Quantity"))
 
 _SHOE_FIELDS = (('number', 'shoe_qty', "Shelves (0 = Auto)", 'Shoe Shelf Quantity'),
                 ('number', 'shoe_angle', "Angle (degrees)", 'Shoe Shelf Angle'),
@@ -984,7 +999,7 @@ def _bar_blocks(context, part):
 def _target_blocks(context, host, target):
     """The section (or the whole interior) the page is on: what it holds,
     its type, its settings, and splitting it."""
-    from ...operators import generic_page
+    from ...operators import generic_page, options_panel, prop_proxy
     from . import selected_card
     inner = interior_in(target)
     where = "section" if target.get(TAG_SECTION) else "interior"
@@ -992,8 +1007,12 @@ def _target_blocks(context, host, target):
     out.append(('actions', (
         ("Change Interior  ›", _type_entries(target.name), None, None, 1.0, None),)))
     if inner is not None and not is_splitter(inner):
+        if 'Shelf Quantity' in inner:
+            out.extend(options_panel.field_blocks(
+                context, _SHELF_FIELDS, prop_proxy.owner(inner, EXTRAS_SCHEMA)))
         out.extend(generic_page.prompt_blocks(
-            context, inner, 'fl_interior_prompts', "Interior Settings"))
+            context, inner, 'fl_interior_prompts', "Interior Settings",
+            exclude=('Shelf Quantity',)))
         out.extend(extras_blocks(context, inner))
     out.append(('gap', None))
     out.append(('label', "Split this %s" % where))

@@ -3243,6 +3243,16 @@ def shelf_quantity(interior_obj, dim_y, dim_z):
     return qty
 
 
+def is_absent_shelf(obj):
+    """True for the shelf part of an interior with no shelves. The part
+    stays in the cabinet, hidden, for the day the count goes up."""
+    if obj.get(PART_ROLE_KEY) != 'SHELF' or obj.modifiers.get(SHELF_ARRAY_MOD) is None:
+        return False
+    parent = obj.parent
+    return (parent is not None and 'Shelf Quantity' in parent
+            and int(prompt(parent, 'Shelf Quantity', 1)) <= 0)
+
+
 def _solve_shelves(interior_obj):
     """One shelf part arrayed up the interior at equal spacing."""
     shelf = None
