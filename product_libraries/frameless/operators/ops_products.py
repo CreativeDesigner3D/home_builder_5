@@ -88,6 +88,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
                 and types_products.BACK_GAP_KEY in product_bp):
             # Bases built before the finish options.
             types_products.add_base_assembly_options(product_bp)
+        if (self.part_type == 'SUPPORT_FRAME'
+                and types_products.LEG_REVEAL_KEY not in product_bp):
+            # Frames built before the option get it from the solver.
+            types_products.recalculate_support_frame(product_bp)
         self._leg_style_seen = product_bp.get(_turned_leg().LEG_STYLE_PROP)
         self._leg_base_seen = bool(
             product_bp.get(types_products.LEG_BASE_MOLDING_KEY, False))
@@ -367,6 +371,16 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             row = col.row(align=True)
             row.label(text="Leg Style:")
             row.prop(obj, '["%s"]' % _turned_leg().LEG_STYLE_PROP, text="")
+        key = types_products.LEG_REVEAL_KEY
+        if key in obj:
+            # Only a wrapped leg stands proud of the rails.
+            row = col.row(align=True)
+            row.enabled = any(
+                on and leg_type == types_products.LEG_TYPE_WRAPPED
+                for on, leg_type in
+                types_products._support_frame_legs(obj).values())
+            row.label(text="Leg Reveal:")
+            row.prop(obj, '["%s"]' % key, text="")
         key = types_products.LEG_BASE_MOLDING_KEY
         if key in obj:   # frames built before the option
             row = col.row(align=True)
