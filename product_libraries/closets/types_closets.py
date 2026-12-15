@@ -1842,10 +1842,11 @@ def layout_slab_countertop(obj):
     # Built up, and opened for the sinks under it, once it is down, not
     # while carried.
     if not obj.get('hb_preview'):
-        from . import slab_buildup
+        from . import slab_buildup, slab_corners
         from ..common import appliance_geo
         slab_buildup.sync(obj)
         appliance_geo.sync_slab_openings(obj)
+        slab_corners.sync(obj)
 
 
 # How closely two cabinets have to line up to be one run under a slab.

@@ -102,7 +102,8 @@ def _covers(obj, rect, under, scene):
 def _make(obj, scene):
     """The product standing where a drawn top stands, not joined to its
     neighbours yet. Returns its pieces, left to right."""
-    from ..closets import slab_buildup, slab_joints, types_closets
+    from ..closets import (slab_buildup, slab_corners, slab_joints,
+                           types_closets)
     lam = cc._dict(obj.get(cc.LAMINATE_KEY))
     splash = cc._dict(obj.get(cc.SPLASH_KEY))
     build = cc._dict(obj.get(cc.BUILDUP_KEY))
@@ -118,6 +119,9 @@ def _make(obj, scene):
         kind = lam.get(side, 'FINISHED')
         finished = kind in ('FINISHED', 'FRIDGE')
         sp[side + '_finished_end'] = finished or kind == 'BUTT'
+        # Open beside a refrigerator: no radius on its corners.
+        if kind == 'FRIDGE':
+            slab[slab_corners.PROP_SQUARE + side] = 1
         overhang = 0.0
         if finished and covers:
             overhang = max((covers[0 if side == 'left' else 1] - edge) * sign,

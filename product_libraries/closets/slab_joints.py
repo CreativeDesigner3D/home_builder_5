@@ -412,7 +412,7 @@ def split(obj, x, scene=None):
     stands. Each piece is a countertop of its own, joined end to end like
     any other two; the slab keeps the left one. Returns the right one, or
     None when there is no room for a joint there."""
-    from . import slab_buildup
+    from . import slab_buildup, slab_corners
     from ..frameless.countertop_products import PROP_FROM_DRAWN
     types = _types()
     low, high = joint_range(obj)
@@ -444,7 +444,7 @@ def split(obj, x, scene=None):
     # What was worked out or noted for the right end goes with it.
     for prefix in (PROP_TRIM, PROP_JOINED, PROP_REACH,
                    types.PROP_SLAB_RANGE_END, types.PROP_SLAB_WALL_END,
-                   types.PROP_SLAB_SCRIBE):
+                   types.PROP_SLAB_SCRIBE, slab_corners.PROP_SQUARE):
         key = prefix + 'right'
         if key in obj:
             other[key] = obj[key]

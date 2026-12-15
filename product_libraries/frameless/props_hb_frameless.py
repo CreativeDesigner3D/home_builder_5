@@ -831,6 +831,8 @@ def update_countertop_construction(self, context):
     thickness = COUNTERTOP_CONSTRUCTION_THICKNESS.get(
         self.countertop_construction)
     if thickness is None:
+        if hb_project.get_main_scene().hb_frameless == self:
+            _sync_slab_corners()
         return
     main = hb_project.get_main_scene().hb_frameless
     if main != self and main.countertop_construction != self.countertop_construction:
@@ -864,6 +866,18 @@ def update_countertop_corner_style(self, context):
             main.countertop_corner_style = self.countertop_corner_style
         return
     _set_standard_corner_radius(main)
+    _sync_slab_corners()
+
+
+def update_countertop_corner_radius(self, context):
+    if hb_project.get_main_scene().hb_frameless == self:
+        _sync_slab_corners()
+
+
+def _sync_slab_corners():
+    """Placed slab countertops take the Options' corners again."""
+    from ..closets import slab_corners
+    slab_corners.sync_all()
 
 
 def corner_is_radius(props):
@@ -3649,7 +3663,8 @@ class Frameless_Scene_Props(PropertyGroup):
                     "Choosing Radius, the type or the edge sets what that "
                     "edge is normally made with (3\" banded, 2\" self "
                     "edge); type another value to override it",
-        default=0.0, min=0.0, unit='LENGTH', precision=4)  # type: ignore
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        update=update_countertop_corner_radius)  # type: ignore
     countertop_fridge_overhang: FloatProperty(
         name="Refrigerator Overhang",
         description="Overhang a laminate countertop's finished end takes "
