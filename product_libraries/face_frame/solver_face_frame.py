@@ -6423,7 +6423,7 @@ def auto_shelf_qty(opening_height, depth):
     # exclusive ("Over 20", "Over 28", ...). EPS absorbs float jitter so a
     # value sitting exactly on a boundary lands in the lower (catalog) bracket.
     eps = 0.01
-    if d < 18.0:
+    if d < 18.0 - eps:
         qty = 0
         if h >= 15.0 - eps:
             qty = 1
