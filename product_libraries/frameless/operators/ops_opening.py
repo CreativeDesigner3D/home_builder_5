@@ -4,9 +4,11 @@ from .. import solver_frameless
 from .. import props_hb_frameless
 from .. import drawer_look
 from .. import opening_apron
-from .... import hb_utils, hb_types, units
+from .... import hb_project, hb_utils, hb_types, units
 from ...common import door_labels as DL
 from . import ops_interior
+
+FRONT_TAGS = ('IS_DOOR_FRONT', 'IS_DRAWER_FRONT')
 
 
 def get_door_height(door_obj):
@@ -93,6 +95,58 @@ def assign_pull_locations_to_cabinet(cabinet_bp):
             if 'Pull Location' in child:
                 child['Pull Location'] = pull_index
     # The pulls are placed by the solver from that prompt.
+    solver_frameless.recalculate_cabinet(cabinet_bp)
+
+
+def front_styles(parent_obj):
+    """The door style each kind of front wears, read before ``parent_obj``
+    (a bay or an opening) has its contents replaced: ``{tag: index}``. Its
+    own fronts speak first, then the rest of the cabinet's, then the
+    other kind's."""
+    def first(root, tag):
+        if root is None:
+            return None
+        return next((int(o['DOOR_STYLE_INDEX']) for o in root.children_recursive
+                     if o.get(tag) and o.get('DOOR_STYLE_INDEX') is not None),
+                    None)
+    cabinet = hb_utils.get_cabinet_bp(parent_obj)
+    own = {tag: first(parent_obj, tag) for tag in FRONT_TAGS}
+    rest = {tag: first(cabinet, tag) for tag in FRONT_TAGS}
+    styles = {}
+    for tag, other in zip(FRONT_TAGS, reversed(FRONT_TAGS)):
+        picks = (own[tag], rest[tag], own[other], rest[other])
+        index = next((i for i in picks if i is not None), None)
+        if index is not None:
+            styles[tag] = index
+    if not styles and cabinet is not None and not any(
+            o.get(tag) for o in cabinet.children_recursive
+            for tag in FRONT_TAGS):
+        # An open cabinet has none to keep: the active one, as placed.
+        active = hb_project.get_main_scene().hb_frameless.active_door_style_index
+        styles = {tag: active for tag in FRONT_TAGS}
+    return styles
+
+
+def restyle_rebuilt(cabinet_bp, rebuilt):
+    """Dress a cabinet whose contents were replaced in the styles it
+    already wore, not the ones active in the library. ``rebuilt`` is
+    ``[(bay or opening, front_styles() read before the change), ...]``."""
+    props = hb_project.get_main_scene().hb_frameless
+    for parent_obj, styles in rebuilt:
+        for obj in parent_obj.children_recursive:
+            index = next((styles[tag] for tag in FRONT_TAGS
+                          if obj.get(tag) and tag in styles), None)
+            if (index is None or not 0 <= index < len(props.door_styles)
+                    or index == obj.get('DOOR_STYLE_INDEX')):
+                continue
+            obj['DOOR_STYLE_INDEX'] = index
+            props.door_styles[index].assign_style_to_front(obj)
+    index = cabinet_bp.get('CABINET_STYLE_INDEX')
+    if index is not None and 0 <= int(index) < len(props.cabinet_styles):
+        props.cabinet_styles[int(index)].assign_style_to_cabinet(cabinet_bp)
+    else:
+        # Never given a style: it takes the active one.
+        bpy.ops.hb_frameless.assign_cabinet_style(cabinet_name=cabinet_bp.name)
     solver_frameless.recalculate_cabinet(cabinet_bp)
 
 
@@ -612,13 +666,14 @@ class hb_frameless_OT_change_bay_opening(bpy.types.Operator):
                 return {'CANCELLED'}
         
         # Track cabinets that need style reassignment
-        cabinets_to_update = set()
+        cabinets_to_update = {}
         
         # Apply change to all selected bays
         for bay_obj in bay_objs:
             bay = types_frameless.CabinetBay(bay_obj)
             
             # Delete existing bay children
+            styles = front_styles(bay_obj)
             self.delete_bay_children(bay_obj)
             
             # Create new opening based on type
@@ -698,7 +753,8 @@ class hb_frameless_OT_change_bay_opening(bpy.types.Operator):
             # Track cabinet for style reassignment
             cabinet_bp = hb_utils.get_cabinet_bp(bay_obj)
             if cabinet_bp:
-                cabinets_to_update.add(cabinet_bp.name)
+                cabinets_to_update.setdefault(cabinet_bp.name, []).append(
+                    (bay_obj, styles))
         
         # Assign pull locations based on world position
         for cabinet_name in cabinets_to_update:
@@ -706,9 +762,11 @@ class hb_frameless_OT_change_bay_opening(bpy.types.Operator):
             if cabinet_bp:
                 assign_pull_locations_to_cabinet(cabinet_bp)
         
-        # Reassign cabinet styles to apply materials to new parts
-        for cabinet_name in cabinets_to_update:
-            bpy.ops.hb_frameless.assign_cabinet_style(cabinet_name=cabinet_name)
+        # The new parts take the styles the cabinet already wears
+        for cabinet_name, rebuilt in cabinets_to_update.items():
+            cabinet_bp = bpy.data.objects.get(cabinet_name)
+            if cabinet_bp:
+                restyle_rebuilt(cabinet_bp, rebuilt)
         
         return {'FINISHED'}
 
@@ -1287,6 +1345,7 @@ class hb_frameless_OT_change_opening_type(bpy.types.Operator):
                 half_right = True
         
         # Delete existing opening children
+        styles = front_styles(opening_obj)
         self.delete_opening_children(opening_obj)
         
         # Create new insert based on type
@@ -1342,7 +1401,8 @@ class hb_frameless_OT_change_opening_type(bpy.types.Operator):
             hb_utils.run_calc_fix(context, cabinet_bp)
             # Assign pull locations based on world position
             assign_pull_locations_to_cabinet(cabinet_bp)
-
+            # The new parts take the styles the cabinet already wears
+            restyle_rebuilt(cabinet_bp, [(opening_obj, styles)])
 
 
 class hb_frameless_OT_custom_vertical_splitter(bpy.types.Operator):
@@ -1350,6 +1410,9 @@ class hb_frameless_OT_custom_vertical_splitter(bpy.types.Operator):
     bl_label = "Custom Vertical Openings"
     bl_description = "Create custom vertical openings with adjustable sizes"
     bl_options = {'UNDO'}
+
+    # The styles of the fronts the sizing splitter replaced (invoke).
+    _front_styles = None
 
     opening_count: bpy.props.IntProperty(
         name="Number of Openings",
@@ -1454,6 +1517,8 @@ class hb_frameless_OT_custom_vertical_splitter(bpy.types.Operator):
             return {'CANCELLED'}
         
         self.parent_obj_name = parent_obj.name
+        # The sizing splitter below replaces the fronts: note their styles.
+        self._front_styles = front_styles(parent_obj)
         
         # Create initial splitter
         self.create_splitter(context, parent_obj)
@@ -1546,6 +1611,8 @@ class hb_frameless_OT_custom_vertical_splitter(bpy.types.Operator):
                     opening_sizes.append(prompt.distance_value)
         
         # Delete existing and create final splitter with inserts
+        styles = (front_styles(parent_obj) if self._front_styles is None
+                  else self._front_styles)
         self.delete_children(parent_obj)
         
         cabinet_type = self.get_cabinet_type(parent_obj)
@@ -1629,8 +1696,8 @@ class hb_frameless_OT_custom_vertical_splitter(bpy.types.Operator):
             hb_utils.run_calc_fix(context, cabinet_bp)
             # Assign pull locations based on world position
             assign_pull_locations_to_cabinet(cabinet_bp)
-            # Reassign cabinet style to apply materials to new parts
-            bpy.ops.hb_frameless.assign_cabinet_style(cabinet_name=cabinet_bp.name)
+            # The new parts take the styles the cabinet already wears
+            restyle_rebuilt(cabinet_bp, [(parent_obj, styles)])
         
         return {'FINISHED'}
 
@@ -1678,6 +1745,9 @@ class hb_frameless_OT_custom_horizontal_splitter(bpy.types.Operator):
     bl_label = "Custom Horizontal Openings"
     bl_description = "Create custom horizontal openings with adjustable sizes"
     bl_options = {'UNDO'}
+
+    # The styles of the fronts the sizing splitter replaced (invoke).
+    _front_styles = None
 
     opening_count: bpy.props.IntProperty(
         name="Number of Openings",
@@ -1782,6 +1852,8 @@ class hb_frameless_OT_custom_horizontal_splitter(bpy.types.Operator):
             return {'CANCELLED'}
         
         self.parent_obj_name = parent_obj.name
+        # The sizing splitter below replaces the fronts: note their styles.
+        self._front_styles = front_styles(parent_obj)
         
         # Create initial splitter
         self.create_splitter(context, parent_obj)
@@ -1858,6 +1930,8 @@ class hb_frameless_OT_custom_horizontal_splitter(bpy.types.Operator):
                     opening_sizes.append(prompt.distance_value)
         
         # Delete existing and create final splitter with inserts
+        styles = (front_styles(parent_obj) if self._front_styles is None
+                  else self._front_styles)
         self.delete_children(parent_obj)
         
         cabinet_type = self.get_cabinet_type(parent_obj)
@@ -1900,8 +1974,8 @@ class hb_frameless_OT_custom_horizontal_splitter(bpy.types.Operator):
             hb_utils.run_calc_fix(context, cabinet_bp)
             # Assign pull locations based on world position
             assign_pull_locations_to_cabinet(cabinet_bp)
-            # Reassign cabinet style to apply materials to new parts
-            bpy.ops.hb_frameless.assign_cabinet_style(cabinet_name=cabinet_bp.name)
+            # The new parts take the styles the cabinet already wears
+            restyle_rebuilt(cabinet_bp, [(parent_obj, styles)])
         
         return {'FINISHED'}
 
