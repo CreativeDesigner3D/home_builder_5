@@ -368,14 +368,12 @@ def _anchor_set(key, ids):
 
 
 def _name_get(self):
-    return self.id_data.name
+    return _ops().drawing_name(self.id_data)
 
 
 def _name_set(self, value):
     # The drawings label the obstacle with its name
-    value = value.strip()
-    if value and value != self.id_data.name:
-        self.id_data.name = value
+    _ops().set_drawing_name(self.id_data, value)
 
 
 def _line_get(index):
@@ -401,7 +399,7 @@ def _blocks_set(self, value):
 
 
 class HB_Obstacle(PropertyGroup):
-    obstacle_name: StringProperty(name="Name", description="What the obstacle is. Drawings label it with this name",
+    obstacle_name: StringProperty(name="Name", description="What the obstacle is. Drawings label it with this name. Leave empty for no name on drawings",
                                   get=_name_get, set=_name_set)  # type: ignore
     name_line_2: StringProperty(name="Line 2", description="Second line of the name on drawings. Leave empty for a one-line name",
                                 get=_line_get(0), set=_line_set(0))  # type: ignore

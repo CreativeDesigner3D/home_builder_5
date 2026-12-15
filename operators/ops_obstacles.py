@@ -987,6 +987,27 @@ def apply_obstacle(obj, s):
 # Lines 2 and 3 of an obstacle's name on drawings; the object's own name
 # is line 1.
 OBSTACLE_NAME_LINES = ('OBSTACLE_NAME_LINE_2', 'OBSTACLE_NAME_LINE_3')
+# Set on an obstacle whose Name was cleared: the object itself always has
+# a name, so the empty field is kept here and drawings leave it unnamed.
+OBSTACLE_NAME_BLANK = 'OBSTACLE_NAME_BLANK'
+
+
+def drawing_name(obj):
+    """The obstacle's name as its Name field shows it."""
+    return "" if obj.get(OBSTACLE_NAME_BLANK) else obj.name
+
+
+def set_drawing_name(obj, text):
+    """Name the obstacle; an empty name leaves it unnamed on drawings."""
+    text = text.strip()
+    if not text:
+        if not obj.get(OBSTACLE_NAME_BLANK):
+            obj[OBSTACLE_NAME_BLANK] = True
+        return
+    if OBSTACLE_NAME_BLANK in obj:
+        del obj[OBSTACLE_NAME_BLANK]
+    if text != obj.name:
+        obj.name = text
 
 
 def set_name_line(obj, index, text):
@@ -1009,7 +1030,7 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
     obstacle_name: bpy.props.StringProperty(
         name="Name",
         description="What the obstacle is. Drawings label it with this "
-                    "name")  # type: ignore
+                    "name. Leave empty for no name on drawings")  # type: ignore
     name_line_2: bpy.props.StringProperty(
         name="Line 2",
         description="Second line of the name on drawings. Leave empty for "
@@ -1085,7 +1106,7 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
         obj = context.active_object
         self.live = False
         self.target_name = obj.name
-        self.obstacle_name = obj.name
+        self.obstacle_name = drawing_name(obj)
         self.name_line_2 = obj.get(OBSTACLE_NAME_LINES[0], "")
         self.name_line_3 = obj.get(OBSTACLE_NAME_LINES[1], "")
         self.width, self.height, self.depth = _obstacle_size(obj)
@@ -1156,11 +1177,11 @@ class home_builder_obstacles_OT_edit_obstacle(bpy.types.Operator):
         obj = self._target(context)
         if obj is None or not obj.get('IS_OBSTACLE'):
             return {'CANCELLED'}
-        if self.obstacle_name and self.obstacle_name != obj.name:
-            obj.name = self.obstacle_name
         set_name_line(obj, 0, self.name_line_2)
         set_name_line(obj, 1, self.name_line_3)
         self.apply(context)
+        # Last: the rest finds the obstacle by the name it opened with.
+        set_drawing_name(obj, self.obstacle_name)
         return {'FINISHED'}
 
     def apply(self, context):
