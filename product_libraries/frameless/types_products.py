@@ -491,6 +491,10 @@ LEG_REVEAL_KEY = 'Leg Reveal'
 # Run the room's base molding around the foot of each leg.
 LEG_BASE_MOLDING_KEY = 'Base Molding On Legs'
 
+# Pieces of steel tubing that stiffen the frame: a count for takeoffs,
+# nothing is modeled.
+STEEL_TUBING_KEY = 'Steel Tubing'
+
 _LEG_ROLES = ('FRONT_LEFT_LEG', 'FRONT_RIGHT_LEG',
               'BACK_LEFT_LEG', 'BACK_RIGHT_LEG')
 
@@ -630,6 +634,8 @@ def _solve_support_frame_parts(root, parts, dim_x, dim_y, dim_z):
     if LEG_BASE_MOLDING_KEY not in root:
         root.home_builder.add_property(LEG_BASE_MOLDING_KEY, 'CHECKBOX',
                                        False)
+    if STEEL_TUBING_KEY not in root:
+        root.home_builder.add_property(STEEL_TUBING_KEY, 'QUANTITY', 0)
     reveals = _support_frame_reveals(root, legs)
     rv_l, rv_r, rv_f, rv_b = reveals
 
@@ -734,6 +740,7 @@ class SupportFrame(Product):
         self.add_property('Leg Width', 'DISTANCE', inch(3.5))
         self.add_property('Leg Depth', 'DISTANCE', inch(3.5))
         self.add_property('Leg Height', 'DISTANCE', inch(34.5))
+        self.add_property(STEEL_TUBING_KEY, 'QUANTITY', 0)
         self.add_property(LEG_REVEAL_KEY, 'DISTANCE', 0.0)
         self.add_property(LEG_BASE_MOLDING_KEY, 'CHECKBOX', False)
         self.add_property('Front Left Leg Type', 'COMBOBOX', 0, combobox_items=["Inset", "Wrapped"])

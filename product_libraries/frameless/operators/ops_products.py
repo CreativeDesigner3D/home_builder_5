@@ -89,7 +89,8 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             # Bases built before the finish options.
             types_products.add_base_assembly_options(product_bp)
         if (self.part_type == 'SUPPORT_FRAME'
-                and types_products.LEG_REVEAL_KEY not in product_bp):
+                and (types_products.LEG_REVEAL_KEY not in product_bp
+                     or types_products.STEEL_TUBING_KEY not in product_bp)):
             # Frames built before the option get it from the solver.
             types_products.recalculate_support_frame(product_bp)
         self._leg_style_seen = product_bp.get(_turned_leg().LEG_STYLE_PROP)
@@ -354,6 +355,11 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         row = col.row(align=True)
         row.label(text="Support Spacing:")
         row.prop(obj, '["Support Spacing"]', text="")
+        key = types_products.STEEL_TUBING_KEY
+        if key in obj:
+            row = col.row(align=True)
+            row.label(text="Steel Tubing Pieces:")
+            row.prop(obj, '["%s"]' % key, text="")
 
         box = layout.box()
         box.label(text="Legs")
