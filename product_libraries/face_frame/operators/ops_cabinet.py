@@ -4506,6 +4506,9 @@ def _split_active_region(target, axis, thickness=None):
     # Hand the leaf's current size + unlock to the new split (which now
     # occupies the leaf's slot).
     _seed_size(sp, rp_existing.size, rp_existing.unlock_size)
+    if leaf.get(types_face_frame.TAG_EXACT_SPACE):
+        split[types_face_frame.TAG_EXACT_SPACE] = True
+        del leaf[types_face_frame.TAG_EXACT_SPACE]
 
     split.parent = leaf_parent
     split['hb_interior_child_index'] = leaf_index
@@ -4626,17 +4629,35 @@ class hb_face_frame_OT_add_interior_fixed_shelf(bpy.types.Operator):
 
 # The least clear opening a pigeonhole may have, either way.
 MIN_PIGEONHOLE = inch(1.0)
+MAX_PIGEONHOLES = 24
+# Typed sizes that fill the space this closely need no blank one.
+PIGEONHOLE_FIT = inch(1.0 / 32.0)
+
+
+def _shared_spaces(total, count, thickness, typed=()):
+    """The clear size of each of `count` spaces across `total`, the parts
+    between them taken out: a typed size as typed, and the rest shared
+    evenly by the others (None for those when nothing is left to share)."""
+    typed = [v if v > 0.0 else None for v in list(typed)[:count]]
+    typed += [None] * (count - len(typed))
+    room = total - (count - 1) * thickness - sum(v or 0.0 for v in typed)
+    blank = typed.count(None)
+    if not blank:
+        return typed, room
+    return [room / blank if v is None else v for v in typed], 0.0
 
 
 class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
-    """Fill an opening or region with a grid of equal spaces. The grid is
-    made of ordinary interior splits, so any part of it can be edited
-    afterwards."""
+    """Fill an opening or region, or a band at its top or bottom, with a
+    grid of spaces: equal ones, or with some columns and rows at a typed
+    size. The grid is made of ordinary interior splits, so any part of it
+    can be edited afterwards."""
     bl_idname = "hb_face_frame.add_interior_pigeonholes"
     bl_label = "Pigeonholes"
     bl_description = (
-        "Fill the selected opening or region with rows and columns of "
-        "equal spaces. The shelves already in it are removed"
+        "Fill the selected opening or region, or a band at its top or "
+        "bottom, with rows and columns of spaces. The shelves already in "
+        "the filled space are removed"
     )
     bl_options = {'UNDO'}
 
@@ -4646,11 +4667,11 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
     )  # type: ignore
     columns: bpy.props.IntProperty(
         name="Columns", description="Openings side by side",
-        default=3, min=1, max=24,
+        default=3, min=1, max=MAX_PIGEONHOLES,
     )  # type: ignore
     rows: bpy.props.IntProperty(
         name="Rows", description="Openings from bottom to top",
-        default=3, min=1, max=24,
+        default=3, min=1, max=MAX_PIGEONHOLES,
     )  # type: ignore
     run_through: bpy.props.EnumProperty(
         name="Run Through",
@@ -4668,14 +4689,61 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
         default=inch(0.5), min=inch(0.125), soft_max=inch(1.5),
         unit='LENGTH', precision=4,
     )  # type: ignore
+    fill: bpy.props.EnumProperty(
+        name="Fill",
+        description="How much of the opening or region the grid takes",
+        items=(('ALL', "All", "Fill the whole opening or region"),
+               ('TOP', "Top Band", "Fill a band at the top, and leave the "
+                                   "space below it as it is"),
+               ('BOTTOM', "Bottom Band", "Fill a band at the bottom, and "
+                                         "leave the space above it as it "
+                                         "is")),
+        default='ALL', options={'SKIP_SAVE'},
+    )  # type: ignore
+    band_height: bpy.props.FloatProperty(
+        name="Band Height",
+        description="Clear height of the band, without the shelf that "
+                    "closes it off",
+        default=inch(12.0), min=inch(1.0), unit='LENGTH', precision=4,
+        options={'SKIP_SAVE'},
+    )  # type: ignore
+    exact_sizes: bpy.props.BoolProperty(
+        name="Exact Sizes",
+        description="Type the width of some columns or the height of some "
+                    "rows; the others share what is left",
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+    column_widths: bpy.props.FloatVectorProperty(
+        name="Column Width",
+        description="Clear width of this column. 0 shares what is left",
+        size=MAX_PIGEONHOLES, default=(0.0,) * MAX_PIGEONHOLES, min=0.0,
+        unit='LENGTH', precision=4, options={'SKIP_SAVE'},
+    )  # type: ignore
+    row_heights: bpy.props.FloatVectorProperty(
+        name="Row Height",
+        description="Clear height of this row, counted from the bottom. "
+                    "0 shares what is left",
+        size=MAX_PIGEONHOLES, default=(0.0,) * MAX_PIGEONHOLES, min=0.0,
+        unit='LENGTH', precision=4, options={'SKIP_SAVE'},
+    )  # type: ignore
+
+    def _typed(self, axis):
+        """The sizes typed for the columns ('V') or rows ('H')."""
+        if not self.exact_sizes:
+            return ()
+        return tuple(self.column_widths if axis == 'V'
+                     else self.row_heights)
 
     def _spaces(self, target):
-        """(width, height) each space comes out at."""
+        """((widths, width left over), (heights, height left over)) the
+        grid comes out at, left to right and bottom to top."""
         rect = _read_cage_dims(target)
-        return ((rect['cage_dim_x'] - (self.columns - 1) * self.thickness)
-                / self.columns,
-                (rect['cage_dim_z'] - (self.rows - 1) * self.thickness)
-                / self.rows)
+        height = (rect['cage_dim_z'] if self.fill == 'ALL'
+                  else self.band_height)
+        return (_shared_spaces(rect['cage_dim_x'], self.columns,
+                               self.thickness, self._typed('V')),
+                _shared_spaces(height, self.rows, self.thickness,
+                               self._typed('H')))
 
     def _problem(self, target):
         if target is None or not (
@@ -4690,8 +4758,20 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
                     "select a region to fill")
         if self.columns * self.rows < 2:
             return "Use at least two columns or two rows"
-        if min(self._spaces(target)) < MIN_PIGEONHOLE:
-            return "Too many to fit: the spaces would be under 1 inch"
+        if self.fill != 'ALL' and (
+                _read_cage_dims(target)['cage_dim_z'] - self.band_height
+                - self.thickness < MIN_PIGEONHOLE):
+            return "The band is too tall for this space"
+        for word, (sizes, left) in zip(("column", "row"),
+                                       self._spaces(target)):
+            if abs(left) > PIGEONHOLE_FIT:
+                return ("The sizes don't add up: leave one %s at 0 to take "
+                        "up the difference" % word)
+            if min(sizes) < MIN_PIGEONHOLE:
+                return ("These sizes don't fit: a %s would be under 1 inch"
+                        % word if any(self._typed('V') + self._typed('H'))
+                        else "Too many to fit: the spaces would be under "
+                             "1 inch")
         return ""
 
     def invoke(self, context, event):
@@ -4716,15 +4796,47 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
         layout.prop(self, 'rows')
         layout.prop(self, 'run_through', expand=True)
         layout.prop(self, 'thickness')
+        layout.prop(self, 'fill', expand=True)
+        if self.fill != 'ALL':
+            layout.prop(self, 'band_height')
+        layout.prop(self, 'exact_sizes')
+        if self.exact_sizes:
+            layout.label(text="Leave a size at 0 to share what is left")
+            col = layout.column(align=True)
+            for i in range(self.columns if self.columns > 1 else 0):
+                col.prop(self, 'column_widths', index=i,
+                         text="Column %d%s" % (i + 1, " (left)" if i == 0
+                                               else ""))
+            col = layout.column(align=True)
+            # Top row first, as they stand in the cabinet.
+            for i in reversed(range(self.rows if self.rows > 1 else 0)):
+                col.prop(self, 'row_heights', index=i,
+                         text="Row %d%s" % (i + 1, " (bottom)" if i == 0
+                                            else ""))
         target = _resolve_interior_target(self, context)
         problem = self._problem(target)
         if problem:
             layout.label(text=problem, icon='ERROR')
             return
-        size = [bpy.utils.units.to_string(
-            context.scene.unit_settings.system, 'LENGTH', value, precision=4)
-            for value in self._spaces(target)]
-        layout.label(text="Each space: %s wide x %s high" % tuple(size))
+
+        def text(value):
+            return bpy.utils.units.to_string(
+                context.scene.unit_settings.system, 'LENGTH', value,
+                precision=4)
+
+        (widths, _left), (heights, _left) = self._spaces(target)
+        if not any(self._typed('V')[:self.columns]
+                   + self._typed('H')[:self.rows]):
+            layout.label(text="Each space: %s wide x %s high" % (
+                text(widths[0]), text(heights[0])))
+            return
+        for word, axis, sizes in (("column", 'V', widths),
+                                  ("row", 'H', heights)):
+            typed = self._typed(axis)
+            shared = [v for v, t in zip(sizes, typed) if t <= 0.0]
+            if shared:
+                layout.label(text="Each other %s: %s" % (word,
+                                                         text(shared[0])))
 
     def execute(self, context):
         target = _resolve_interior_target(self, context)
@@ -4734,6 +4846,8 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
             return {'CANCELLED'}
         root = types_face_frame.find_cabinet_root(target)
         with types_face_frame.suspend_recalc():
+            if self.fill != 'ALL':
+                target = self._band_of(target)
             items = _interior_items_target(target).interior_items
             for i in range(len(items) - 1, -1, -1):
                 if items[i].kind in ('ADJUSTABLE_SHELF', 'HALF_DEPTH_SHELF',
@@ -4749,20 +4863,54 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
             types_face_frame.recalculate_face_frame_cabinet(root)
         return {'FINISHED'}
 
+    @staticmethod
+    def _regions(split):
+        """A new split's two regions, lower or left one first."""
+        return sorted(
+            (c for c in split.children
+             if c.get(types_face_frame.TAG_INTERIOR_REGION)),
+            key=lambda c: c.get('hb_interior_child_index', 0))
+
+    @staticmethod
+    def _hold(region, size):
+        """Give a region its size and keep it there."""
+        props = region.face_frame_interior_region
+        props.unlock_size = True
+        props.size = size
+
+    def _band_of(self, target):
+        """Close off the band at the top or bottom of `target` with a
+        shelf and return it. What was in the space stays in the rest."""
+        low, high = self._regions(
+            _split_active_region(target, 'H', self.thickness))
+        band, rest = (high, low) if self.fill == 'TOP' else (low, high)
+        if band is low:
+            # A split leaves what it held in its lower side.
+            items = low.face_frame_interior_region.interior_items
+            _copy_interior_items(
+                items, rest.face_frame_interior_region.interior_items)
+            items.clear()
+        self._hold(band, self.band_height)
+        return band
+
     def _row_of(self, target, axis, count):
-        """Split `target` into `count` equal spaces; returns them, lowest
-        or leftmost first."""
+        """Split `target` into `count` spaces, equal but for the typed
+        ones; returns them, lowest or leftmost first."""
         out = []
         for _i in range(count - 1):
             split = _split_active_region(target, axis, self.thickness)
             split.face_frame_interior_split.even_spacing = True
-            kids = sorted(
-                (c for c in split.children
-                 if c.get(types_face_frame.TAG_INTERIOR_REGION)),
-                key=lambda c: c.get('hb_interior_child_index', 0))
-            out.append(kids[0])
-            target = kids[1]
+            first, target = self._regions(split)
+            out.append(first)
         out.append(target)
+        typed = self._typed(axis)[:count]
+        if count > 1 and any(typed):
+            if min(typed) > 0.0:
+                typed = typed[:-1]      # all typed: the last closes the row
+            for region, size in zip(out, typed):
+                if size > 0.0:
+                    self._hold(region, size)
+                    region[types_face_frame.TAG_EXACT_SPACE] = True
         return out
 
 
@@ -4883,6 +5031,8 @@ class hb_face_frame_OT_remove_interior_split(bpy.types.Operator):
                 rp = new_leaf.obj.face_frame_interior_region
                 rp.size = split_size
                 rp.unlock_size = split_unlock
+                if parent_split.get(types_face_frame.TAG_EXACT_SPACE):
+                    new_leaf.obj[types_face_frame.TAG_EXACT_SPACE] = True
             finally:
                 if guard_id is not None:
                     types_face_frame._DISTRIBUTING_WIDTHS.discard(guard_id)

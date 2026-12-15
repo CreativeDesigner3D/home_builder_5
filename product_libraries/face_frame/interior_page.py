@@ -260,12 +260,43 @@ def split_position(node):
     return sp['bar'][1] if sp['axis'] == 'H' else sp['bar'][0]
 
 
+def _hold_spaces_before(node):
+    """In a row with exact sizes in it, hold the spaces below / left of
+    `node` as they stand: sharing the rest out again would move its part
+    off the place it is being put."""
+    axis = node.face_frame_interior_split.axis
+    before, exact = [], False
+    cur = node
+    while True:
+        kids = _tree_children(cur)
+        exact = exact or any(k.get(tff.TAG_EXACT_SPACE) for k in kids)
+        parent = cur.parent
+        if (parent is None or not parent.get(tff.TAG_INTERIOR_SPLIT_NODE)
+                or not parent.face_frame_interior_split.even_spacing
+                or parent.face_frame_interior_split.axis != axis):
+            break
+        first = _tree_children(parent)[0]
+        if first != cur:
+            before.append(first)
+        cur = parent
+    if not exact:
+        return
+    with tff.suspend_recalc():
+        for space in before:
+            props = (space.face_frame_interior_region
+                     if space.get(tff.TAG_INTERIOR_REGION)
+                     else space.face_frame_interior_split)
+            if not props.unlock_size:
+                props.unlock_size = True
+
+
 def set_first_size(node, size_a, total=None):
     """Give the lower / left side of `node` `size_a` and hold it; the
     other side takes the rest of the split's space."""
     kids = _tree_children(node)
     if len(kids) != 2:
         return
+    _hold_spaces_before(node)
     props = [k.face_frame_interior_region if k.get(tff.TAG_INTERIOR_REGION)
              else k.face_frame_interior_split for k in kids]
     if total is None:

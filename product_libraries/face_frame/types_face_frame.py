@@ -75,6 +75,9 @@ TAG_PRODUCT_CAGE = 'IS_FACE_FRAME_PRODUCT_CAGE'
 # carry TAG_INTERIOR_REGION. Both live as cage children of an opening.
 TAG_INTERIOR_SPLIT_NODE = 'IS_INTERIOR_SPLIT_NODE'
 TAG_INTERIOR_REGION = 'IS_INTERIOR_REGION'
+# On a region or split node held at a size typed for it in a row of equal
+# spaces: the rest of the row shares what it leaves.
+TAG_EXACT_SPACE = 'hb_exact_space'
 
 # Reentrance guards. Bay-level prop writes inside recalculate() (such as
 # the width redistribution in _distribute_bay_widths) fire those props'
@@ -18051,7 +18054,11 @@ class FaceFrameCabinet(GeoNodeCage):
     @staticmethod
     def _even_spaces(node, axis):
         """(spaces, parts between them) that `node` adds to a row of equal
-        spaces along `axis`: one space, or a nested split's own row."""
+        spaces along `axis`: one space, a nested split's own row, or only
+        its own size when it was given an exact one."""
+        size, held = solver._read_interior_node_size(node)
+        if held and node.get(TAG_EXACT_SPACE):
+            return 0, size
         if not node.get(TAG_INTERIOR_SPLIT_NODE):
             return 1, 0.0
         sp = node.face_frame_interior_split
@@ -18107,7 +18114,7 @@ class FaceFrameCabinet(GeoNodeCage):
             counts = [self._even_spaces(c, sp.axis) for c in unlocked]
             room = remainder - sum(t for _n, t in counts)
             if room > 0.0:
-                space = room / sum(n for n, _t in counts)
+                space = room / max(1, sum(n for n, _t in counts))
                 shares = [n * space + t for n, t in counts]
 
         # Reuse _DISTRIBUTING_WIDTHS as the system-write guard so the
