@@ -4061,6 +4061,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                  # the finish rides along onto the cut.
                                  'BOTTOM_RAIL_PROFILE_CUTTER',
                                  'CORNER_TREATMENT_CUTTER',
+                                 'OVERSTOOL_SHELF_EDGE_CUTTER',
                                  'FRAME_PROFILE_CUTTER',
                                  'FINISHED_BOTTOM_LED_CUTTER',
                                  'DECORATIVE_CORNER_CUTTER',
@@ -11492,6 +11493,24 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default='SHELF',
         description="What hangs between the extended sides (over-stool legs)",
         update=_update_overstool_accessory,
+    )  # type: ignore
+    overstool_shelf_edge: EnumProperty(
+        name="Shelf Edge",
+        items=[
+            ('BULLNOSE', "Bullnose", "The shelf's front edge is rounded"),
+            ('SQUARE', "Square", "The shelf's front edge is left square"),
+        ],
+        default='BULLNOSE',
+        description="Front edge of the shelf between the extended sides",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    overstool_shelf_edge_radius: FloatProperty(
+        name="Edge Radius", default=units.inch(0.375), min=0.0,
+        unit='LENGTH', precision=4,
+        description="Radius of the shelf's bullnose edge. 3/8\" on the 3/4\" "
+                    "shelf is a full half round; a smaller one eases the "
+                    "top and bottom edges",
+        update=_update_cabinet_dim,
     )  # type: ignore
     hutch_finished_back: BoolProperty(
         name="Finished Back in Recess",

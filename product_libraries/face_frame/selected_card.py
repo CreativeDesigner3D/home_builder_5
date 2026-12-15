@@ -285,6 +285,11 @@ def _is_type(*types):
     return lambda owner: _cab_type(owner) in types
 
 
+def _leg_shelf(cab):
+    """A shelf hangs between the cabinet's extended sides."""
+    return cab.extend_sides_down and cab.overstool_accessory != 'TOWEL_BAR'
+
+
 def _is_door(op):
     return op.front_type == 'DOOR'
 
@@ -863,6 +868,11 @@ def _cabinet_fields(root, cab):
                  {'when': lambda c: c.extend_sides_down}),
                 ('enum', 'overstool_accessory', "Accessory",
                  {'when': lambda c: c.extend_sides_down}),
+                ('enum', 'overstool_shelf_edge', "Shelf Edge",
+                 {'when': _leg_shelf}),
+                ('distance', 'overstool_shelf_edge_radius', "Edge Radius",
+                 {'when': lambda c: (_leg_shelf(c) and
+                                     c.overstool_shelf_edge == 'BULLNOSE')}),
                 ('distance', 'extend_bottom_left', "Extend Bottom Left"),
                 ('distance', 'extend_bottom_right', "Extend Bottom Right"),
                 ('distance', 'extend_top_left', "Extend Top Left"),

@@ -96,9 +96,13 @@ def _find_wall_root(obj):
 
 def _upper_mount_z(cabinet_class, scene_props):
     """Floor->bottom Z for an upper at placement. Defaults to the scene
-    wall-cabinet location; a class may override via `default_z_location`."""
+    wall-cabinet location; a class may override via `default_z_location`,
+    or sit above it by `upper_mount_rise` when its sides run below the box."""
     z = getattr(cabinet_class, 'default_z_location', None)
-    return z if z is not None else scene_props.default_wall_cabinet_location
+    if z is not None:
+        return z
+    return (scene_props.default_wall_cabinet_location
+            + getattr(cabinet_class, 'upper_mount_rise', 0.0))
 
 
 def _mounts_as_upper(cabinet_class):

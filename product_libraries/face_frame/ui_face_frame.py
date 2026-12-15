@@ -483,6 +483,11 @@ def draw_construction(layout, cab_props):
                 col.prop(cab_props, 'overall_height', text="Overall Height")
                 col.prop(cab_props, 'side_front_profile', text="Front Profile")
                 col.prop(cab_props, 'overstool_accessory', text="Accessory")
+                if cab_props.overstool_accessory != 'TOWEL_BAR':
+                    col.prop(cab_props, 'overstool_shelf_edge', text="Shelf Edge")
+                    if cab_props.overstool_shelf_edge == 'BULLNOSE':
+                        col.prop(cab_props, 'overstool_shelf_edge_radius',
+                                 text="Edge Radius")
 
             # Bottom panel overhangs a side to cover the void where two
             # uppers meet in a corner (bottom only - faces stay square).

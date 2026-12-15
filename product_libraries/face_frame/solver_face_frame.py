@@ -196,6 +196,9 @@ class FaceFrameLayout:
         self.finished_bottom_bays = getattr(cab, 'finished_bottom_bays', '')
         self.side_front_profile = getattr(cab, 'side_front_profile', False)
         self.overstool_accessory = getattr(cab, 'overstool_accessory', 'SHELF')
+        self.overstool_shelf_edge = getattr(cab, 'overstool_shelf_edge', 'BULLNOSE')
+        self.overstool_shelf_edge_radius = getattr(
+            cab, 'overstool_shelf_edge_radius', 0.0)
         self.kick_inset_left = (cab.inset_toe_kick_left
                                 if self.has_toe_kick else 0.0)
         self.kick_inset_right = (cab.inset_toe_kick_right

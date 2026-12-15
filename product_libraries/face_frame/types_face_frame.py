@@ -1867,6 +1867,12 @@ OVERSTOOL_SHELF_FRONT_SETBACK = inch(2.75)  # leg front to shelf front (6" shelf
 OVERSTOOL_SHELF_MIN_DEPTH = inch(2.0)
 OVERSTOOL_SHELF_THICKNESS = inch(0.75)
 OVERSTOOL_CLEAR_OPENING = inch(6.0)  # box bottom down to shelf top
+OVERSTOOL_OVERALL_HEIGHT = inch(42.0)  # bottom of the sides to the top
+OVERSTOOL_LEG_DROP = inch(7.0)  # overall height less the face frame
+# The shelf's front edge is milled round: a cutter takes the stock in
+# front of the profile off the board.
+PART_ROLE_OVERSTOOL_SHELF_EDGE_CUTTER = 'OVERSTOOL_SHELF_EDGE_CUTTER'
+OVERSTOOL_SHELF_EDGE_MOD_NAME = 'Shelf Edge Profile'
 OVERSTOOL_TOWEL_BAR_DIAMETER = inch(0.75)
 OVERSTOOL_TOWEL_BAR_Z_ABOVE_LEG_BOTTOM = inch(4.0)
 OVERSTOOL_TOWEL_BAR_Y_FROM_FRONT = inch(1.0)
@@ -2485,6 +2491,10 @@ class FaceFrameCabinet(GeoNodeCage):
     # use the scene wall-cabinet location; a subclass may pin a value
     # (read by ops_placement._upper_mount_z).
     default_z_location = None
+    # How far above the scene wall-cabinet location the box mounts, for an
+    # upper whose sides run down below it: the bottom of the sides lands
+    # on that line instead.
+    upper_mount_rise = 0.0
 
     # =====================================================================
     # Construction
@@ -7910,10 +7920,13 @@ class FaceFrameCabinet(GeoNodeCage):
                     full = base_part.get_input('Length')
                 except ValueError:
                     full = None
-            cut = self._side_seam_height(cab, side) - solver.side_bottom_z(
-                layout, bay_index, side)
+            # No height set means no seam. A side that drops below the box
+            # starts below zero, so the cut alone can't say so.
+            seam_h = self._side_seam_height(cab, side)
+            cut = seam_h - solver.side_bottom_z(layout, bay_index, side)
 
             active = (blocked is None
+                      and seam_h > 0.0
                       and base_obj is not None
                       and not base_obj.hide_viewport
                       and full is not None
@@ -9163,6 +9176,80 @@ class FaceFrameCabinet(GeoNodeCage):
         shelf_obj.location = Vector((left_inner, back_y, z))
         shelf_obj.rotation_euler = (0.0, 0.0, 0.0)
 
+    def _apply_overstool_shelf_edge(self, shelf_obj, layout):
+        """Mill the shelf's front edge: a bullnose rounds the top and
+        bottom arrises by the shelf edge radius, up to half the shelf's
+        thickness (a full half round). Square removes the cut."""
+        radius = (min(getattr(layout, 'overstool_shelf_edge_radius', 0.0),
+                      OVERSTOOL_SHELF_THICKNESS / 2.0)
+                  if getattr(layout, 'overstool_shelf_edge', 'BULLNOSE')
+                  == 'BULLNOSE' else 0.0)
+        mod = shelf_obj.modifiers.get(OVERSTOOL_SHELF_EDGE_MOD_NAME)
+        if radius <= 1e-5:
+            if mod is not None:
+                shelf_obj.modifiers.remove(mod)
+            self._cleanup_overstool_part(PART_ROLE_OVERSTOOL_SHELF_EDGE_CUTTER)
+            return
+        cutter = next(
+            (c for c in self.obj.children if c.get('hb_part_role')
+             == PART_ROLE_OVERSTOOL_SHELF_EDGE_CUTTER), None)
+        if cutter is None:
+            name = 'Leg Shelf Edge Cutter'
+            cutter = hb_utils.new_object(name, bpy.data.meshes.new(name))
+            cutter['hb_part_role'] = PART_ROLE_OVERSTOOL_SHELF_EDGE_CUTTER
+            cutter.parent = self.obj
+            cutter.display_type = 'WIRE'
+            cutter.hide_render = True
+            cutter.hide_viewport = True
+            for coll in self.obj.users_collection:
+                coll.objects.link(cutter)
+                break
+        part = GeoNodeCutpart(shelf_obj)
+        length = part.get_input('Length')
+        front = -part.get_input('Width')      # Mirror Y: runs forward
+        t = part.get_input('Thickness')
+        eps = inch(0.05)
+        steps = 8
+        arc = [math.radians(90.0 * i / steps) for i in range(steps + 1)]
+        # Along each arc from the shelf face out to its front edge.
+        top = [(front + radius * (1.0 - math.sin(a)),
+                t - radius * (1.0 - math.cos(a))) for a in arc]
+        bottom = [(y, t - z) for (y, z) in top]
+        out = front - eps
+        if radius >= t / 2.0 - 1e-6:
+            # The two arcs meet: one cut for the whole half round.
+            outlines = [top + bottom[-2::-1]
+                        + [(bottom[0][0], -eps), (out, -eps),
+                           (out, t + eps), (top[0][0], t + eps)]]
+        else:
+            outlines = [
+                top + [(out, top[-1][1]), (out, t + eps),
+                       (top[0][0], t + eps)],
+                bottom + [(out, bottom[-1][1]), (out, -eps),
+                          (bottom[0][0], -eps)]]
+        bm = bmesh.new()
+        for outline in outlines:
+            loop0 = [bm.verts.new((-eps, y, z)) for (y, z) in outline]
+            loop1 = [bm.verts.new((length + eps, y, z)) for (y, z) in outline]
+            bm.faces.new(loop0)
+            bm.faces.new(list(reversed(loop1)))
+            n = len(outline)
+            for i in range(n):
+                j = (i + 1) % n
+                bm.faces.new((loop0[i], loop0[j], loop1[j], loop1[i]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(cutter.data)
+        bm.free()
+        cutter.location = shelf_obj.location.copy()
+        cutter.rotation_euler = (0.0, 0.0, 0.0)
+        if mod is None:
+            mod = shelf_obj.modifiers.new(
+                name=OVERSTOOL_SHELF_EDGE_MOD_NAME, type='BOOLEAN')
+            mod.operation = 'DIFFERENCE'
+            mod.solver = 'EXACT'
+        if mod.object is not cutter:
+            mod.object = cutter
+
     def _ensure_overstool_towel_bar(self):
         """Find or lazily create the towel-bar MESH object (a round rod).
         Rebuilt each recalc by _position_overstool_towel_bar."""
@@ -9225,9 +9312,12 @@ class FaceFrameCabinet(GeoNodeCage):
                 and self._has_carcass())
         acc = getattr(layout, 'overstool_accessory', 'SHELF') if legs else None
         if legs and acc in ('SHELF', 'SHELF_AND_TOWEL_BAR'):
-            self._position_overstool_shelf(self._ensure_overstool_shelf(), layout)
+            shelf = self._ensure_overstool_shelf()
+            self._position_overstool_shelf(shelf, layout)
+            self._apply_overstool_shelf_edge(shelf, layout)
         else:
             self._cleanup_overstool_part(PART_ROLE_OVERSTOOL_SHELF)
+            self._cleanup_overstool_part(PART_ROLE_OVERSTOOL_SHELF_EDGE_CUTTER)
         if legs and acc in ('TOWEL_BAR', 'SHELF_AND_TOWEL_BAR'):
             self._position_overstool_towel_bar(self._ensure_overstool_towel_bar(), layout)
         else:
@@ -19266,23 +19356,30 @@ class MedicineCabinetFaceFrameCabinet(UpperFaceFrameCabinet):
 
 
 class OverstoolCabinetFaceFrameCabinet(MedicineCabinetFaceFrameCabinet):
-    """Over-the-toilet cabinet: standard upper width / height at a 9" depth,
-    but BOTH carcass side panels extend 7" below the box as furniture legs,
-    with a decorative profile cut into the bottom-front corner of each side.
+    """Over-the-toilet cabinet: standard upper width at a 9" depth, with
+    BOTH carcass side panels running 7" below the box as furniture legs and
+    a decorative profile cut into the bottom-front corner of each side.
     Only the sides drop - the face frame, end stiles, doors and box stay at
-    box bottom."""
+    box bottom.
+
+    A stock one is 42" overall, legs included: a 35" box mounted 7" above
+    the wall-cabinet line, so the sides start where the uppers do."""
+
+    upper_mount_rise = OVERSTOOL_LEG_DROP
 
     def __init__(self):
         # Deeper than the medicine cabinet it derives from (6") - over a
         # toilet it needs room for the tank/lid clearance.
         super().__init__()
         self.default_depth = inch(9.0)
+        self.default_height = OVERSTOOL_OVERALL_HEIGHT - OVERSTOOL_LEG_DROP
 
     def create(self, name="Overstool Cabinet", bay_qty=1):
         super().create(name, bay_qty=bay_qty)
+        self.obj.location.z += self.upper_mount_rise
         cab = self.obj.face_frame_cabinet
         cab.extend_sides_down = True
-        cab.extend_sides_down_amount = inch(7.0)
+        cab.extend_sides_down_amount = OVERSTOOL_LEG_DROP
         cab.side_front_profile = True
 
 
