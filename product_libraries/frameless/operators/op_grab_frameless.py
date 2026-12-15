@@ -256,6 +256,30 @@ def _span_in(a, b):
     return p, p + b['dim_x']
 
 
+def _corner_spans(entries, a):
+    """The (left, right) reach, along a's X from its origin, of every
+    cabinet or appliance on an adjoining wall that stands in a's way: a
+    corner cabinet belongs to one wall, and the run on the other one
+    meets its side."""
+    if a['layer'] != 'CABINET':
+        return []
+    out = []
+    for b in entries:
+        if b is a or b['layer'] != 'CABINET' or abs(a['x'].dot(b['x'])) > 0.01:
+            continue
+        if min(a['z_high'], b['z_high']) - max(a['z_low'], b['z_low']) <= inch(1.0):
+            continue
+        # b's footprint (its cage runs back to front along -y) in a's frame.
+        corners = [b['origin'] + b['x'] * x - b['y'] * y - a['origin']
+                   for x in (0.0, b['dim_x']) for y in (0.0, b['dim_y'])]
+        depths = [-c.dot(a['y']) for c in corners]
+        if min(max(depths), a['dim_y']) - max(min(depths), 0.0) <= inch(1.0):
+            continue
+        along = [c.dot(a['x']) for c in corners]
+        out.append((min(along), max(along)))
+    return out
+
+
 def _neighbors(entries, a):
     return [(b,) + _span_in(a, b) for b in entries
             if b is not a and _same_run(a, b)]
@@ -265,7 +289,8 @@ def _free_end_room(entries, a, side):
     """How far a's free end can travel outward before it meets the next
     thing on the run, or None when nothing is in the way."""
     gaps = []
-    for _b, left, right in _neighbors(entries, a):
+    spans = [(left, right) for _b, left, right in _neighbors(entries, a)]
+    for left, right in spans + _corner_spans(entries, a):
         if side == 'RIGHT' and left >= a['dim_x'] - BUTT_TOL:
             gaps.append(left - a['dim_x'])
         elif side == 'LEFT' and right <= BUTT_TOL:
@@ -385,8 +410,9 @@ def move_group(scene, name):
 def move_targets(scene, name, group=None):
     """Run positions (along the cabinet's X, from its origin) a moved
     cabinet's ends snap to: the ends of every other cabinet or appliance
-    on its run, base or wall, and its wall's ends and the sides of the
-    doors and windows in its way. Cabinets in `group` move along and
+    on its run, base or wall, the side of a corner cabinet on the next
+    wall, and its wall's ends and the sides of the doors and windows in
+    its way. Cabinets in `group` move along and
     are not targets."""
     entries = _run_entries(scene)
     a = next((e for e in entries if e['name'] == name), None)
@@ -400,6 +426,8 @@ def move_targets(scene, name, group=None):
         if abs((b['origin'] - a['origin']).dot(a['y'])) >= RUN_PLANE_TOL:
             continue
         out.extend(_span_in(a, b))
+    for span in _corner_spans([e for e in entries if e['name'] not in skip], a):
+        out.extend(span)
     try:
         from ...face_frame.operators.op_modify_cabinet import wall_targets
         out.extend(wall_targets(dict(a, obj=bpy.data.objects[name])))
