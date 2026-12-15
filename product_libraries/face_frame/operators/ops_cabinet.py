@@ -4820,9 +4820,8 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
             return
 
         def text(value):
-            return bpy.utils.units.to_string(
-                context.scene.unit_settings.system, 'LENGTH', value,
-                precision=4)
+            return units.unit_to_string(context.scene.unit_settings, value,
+                                        exact=True)
 
         (widths, _left), (heights, _left) = self._spaces(target)
         if not any(self._typed('V')[:self.columns]
