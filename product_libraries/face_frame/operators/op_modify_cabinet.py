@@ -32,6 +32,7 @@ from bpy_extras import view3d_utils
 from .. import solver_face_frame as solver
 from .. import types_face_frame
 from .... import hb_types
+from .... import hb_utils
 from .... import hb_icons
 from ....units import inch
 
@@ -945,6 +946,9 @@ def _opening_rect_screen(region, rv3d, cabinet_obj, layout, leaf_rect, bay_index
 
 
 def _draw_callback(op, context):
+    # The boundaries belong to the room they were collected in.
+    if bpy.context.scene.name != op._scene_name:
+        return
     # A draw that raises would repeat every redraw; drop the frame and
     # leave the GPU state clean instead.
     try:
@@ -1300,10 +1304,11 @@ class _GrabBaseMixin:
     _typing = False
     _active_dir = 1   # +1/-1: latched drag direction picking the typed target
     _lock_targets = None        # list[dict] populated by draw, consumed by LMB
+    _scene_name = ''            # the room the boundaries were collected in
 
     @classmethod
     def poll(cls, context):
-        return any(
+        return hb_utils.is_room_scene(context.scene) and any(
             o.get(types_face_frame.TAG_CABINET_CAGE)
             for o in context.scene.objects
         )
@@ -1314,6 +1319,7 @@ class _GrabBaseMixin:
         if context.area is None or context.area.type != 'VIEW_3D':
             self.report({'WARNING'}, "Run from a 3D Viewport")
             return {'CANCELLED'}
+        self._scene_name = context.scene.name
         self._session_snapshot = _snapshot_session(context.scene)
         self._boundaries = self._collect()
         if not self._boundaries:
@@ -2349,6 +2355,16 @@ class _GrabBaseMixin:
         # leaves the HUD registry, draw handler, and modal cursor behind
         # and makes Move unusable until restart. Always tear down.
         try:
+            if context.scene.name != self._scene_name:
+                # Grab belongs to a room: it ends on a drawing page. One
+                # left switched on takes up another room's boundaries.
+                self._forget_scene_refs()
+                if (not self.ESC_KEEPS_EDITS
+                        or not hb_utils.is_room_scene(context.scene)):
+                    self._cleanup(context)
+                    return {'FINISHED', 'PASS_THROUGH'}
+                self._scene_name = context.scene.name
+                self._refresh_after_undo()
             return self._modal_impl(context, event)
         except Exception:
             traceback.print_exc()

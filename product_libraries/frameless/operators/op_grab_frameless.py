@@ -979,6 +979,9 @@ def _draw(op, context):
     region, rv3d = context.region, context.region_data
     if region is None or rv3d is None or not op._handles:
         return
+    # The handles belong to the room they were collected in.
+    if bpy.context.scene.name != op._scene_name:
+        return
     s = _ui_scale()
     shader = gpu.shader.from_builtin('UNIFORM_COLOR')
     shader.bind()
@@ -1086,10 +1089,12 @@ class hb_frameless_OT_grab(bpy.types.Operator):
     _mouse = (0, 0)
     _draw_handle = None
     _last_mode = None
+    _scene_name = ''
 
     @classmethod
     def poll(cls, context):
-        return any(_grabbed(o) for o in context.scene.objects)
+        return hb_utils.is_room_scene(context.scene) and any(
+            _grabbed(o) for o in context.scene.objects)
 
     # ---- lifecycle ----
 
@@ -1148,6 +1153,7 @@ class hb_frameless_OT_grab(bpy.types.Operator):
 
     def _collect(self, context):
         mode = grab_mode_active(context.scene)
+        self._scene_name = context.scene.name
         self._handles = collect_handles(context.scene, mode) if mode else []
         self._hover = None
 
@@ -1362,6 +1368,17 @@ class hb_frameless_OT_grab(bpy.types.Operator):
                 self._end_drag(context, commit=True)
             self._cleanup(context)
             return {'FINISHED'}
+
+        if context.scene.name != self._scene_name:
+            # Grab belongs to a room: it ends on a drawing page, and takes
+            # up the handles of another room.
+            self.forget_scene_refs()
+            if not hb_utils.is_room_scene(context.scene):
+                self._cleanup(context)
+                return {'FINISHED', 'PASS_THROUGH'}
+            self._last_mode = grab_mode_active(context.scene)
+            self._collect(context)
+            context.area.tag_redraw()
 
         mode = grab_mode_active(context.scene)
         if mode != self._last_mode:
