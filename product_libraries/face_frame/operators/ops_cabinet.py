@@ -1375,6 +1375,12 @@ class hb_face_frame_OT_wood_top_prompts(bpy.types.Operator):
         if wt.nosing_style != 'NONE':
             if wt.nosing_style in types_face_frame.shelf_nosing.EXTRA_HEIGHT_STYLES:
                 nose_col.prop(wt, 'nosing_height')
+            if types_face_frame.wood_top_edge.takes_bottom_profile(
+                    wt.nosing_style):
+                nose_col.prop(wt, 'bottom_style', text="Bottom Profile")
+                if not types_face_frame.WoodTopPart.bottom_profile_fits(wt):
+                    nose_col.label(text="Bottom profile does not fit: the "
+                                        "top is too thin", icon='ERROR')
         if wt.nosing_style != 'NONE' and not shaped:
             row = nose_col.row(align=True)
             row.label(text="Nosing Sides:")
@@ -1412,6 +1418,13 @@ class hb_face_frame_OT_wood_top_prompts(bpy.types.Operator):
             col.prop(wt, 'width')
             col.prop(wt, 'depth')
         col.separator()
+        if types_face_frame.wood_top_shape.four_cornered(obj):
+            col.label(text="Corner radius:")
+            col.prop(wt, 'corner_front_left', text="Front Left")
+            col.prop(wt, 'corner_front_right', text="Front Right")
+            col.prop(wt, 'corner_back_left', text="Back Left")
+            col.prop(wt, 'corner_back_right', text="Back Right")
+            col.separator()
         col.prop(wt, 'plan_display')
         if wt.top_type == 'VENEER':
             # Hinged lid: order options for a veneer top that opens.

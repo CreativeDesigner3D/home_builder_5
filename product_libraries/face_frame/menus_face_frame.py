@@ -1429,7 +1429,8 @@ class HOME_BUILDER_MT_face_frame_wood_top_commands(bpy.types.Menu):
         layout.operator("hb_face_frame.wood_top_prompts",
                         text="Wood Top Options...", icon='WINDOW')
         layout.operator("home_builder.edit_countertop",
-                        text="Edit Shape", icon='MOD_MESHDEFORM')
+                        text="Edit Shape / Round Corners",
+                        icon='MOD_MESHDEFORM')
         obj = context.active_object
         if obj is not None and obj.get('ct_outline'):
             layout.operator("hb_face_frame.wood_top_reset_shape",

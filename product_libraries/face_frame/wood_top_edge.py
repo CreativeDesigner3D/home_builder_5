@@ -185,6 +185,67 @@ def edge_outline(style, thickness, height):
     return shelf_nosing.nosing_outline(style, thickness, height)
 
 
+# Profiles that cut only an arris, so the same cutter can be run along the
+# bottom of the edge as well as the top. The rest shape the whole face, or
+# are a moulding of their own. 'SAME' keeps the bottom the top profile is
+# drawn with, which is usually only eased.
+BOTTOM_STYLES = (
+    'SQUARE', 'RADIUS_18', 'RADIUS_14', 'RADIUS_38', 'DROP_RADIUS',
+    'CLASSIC', 'REGAL', 'TRADITIONAL', 'ROMAN_OGEE', 'OGEE', 'CHAMFER',
+    'DOOR_BEVEL', 'BULLNOSE',
+)
+BOTTOM_STYLE_ITEMS = [
+    ('SAME', "Standard for Top Profile",
+     "The bottom edge the top profile normally comes with"),
+] + [(key, next(i[1] for i in EDGE_STYLE_ITEMS if i[0] == key),
+      "This profile cut along the bottom of the edge")
+     for key in BOTTOM_STYLES]
+
+
+def takes_bottom_profile(style):
+    """Whether a top edge of ``style`` can carry its own bottom profile."""
+    return style in BOTTOM_STYLES
+
+
+def _face_cut(outline):
+    """An outline from the top back corner down to where it first reaches
+    its front face: what the cutter takes off the top arris."""
+    front = max(d for d, _z in outline)
+    for i, (d, _z) in enumerate(outline):
+        if d >= front - 1e-5:
+            return outline[:i + 1], front
+    return list(outline), front
+
+
+def combined_outline(top, bottom):
+    """The top half of one outline over the other's, turned upside down,
+    on a shared front face. None when the two cuts meet and would leave no
+    face between them."""
+    if not top or not bottom:
+        return None
+    foot = top[-1][1]
+    upper, front = _face_cut(top)
+    lower, low_front = _face_cut(bottom)
+    flipped = [(d + front - low_front, foot - z) for d, z in reversed(lower)]
+    if flipped[0][1] > upper[-1][1] + 1e-5:
+        return None
+    # The bottom's back corner is the glue line, whatever its reach.
+    flipped[-1] = (0.0, foot)
+    return upper + flipped
+
+
+def profile_outline(style, bottom, thickness, height):
+    """(outline, fits) of a top edge with its own bottom profile. A bottom
+    that does not fit under the top one is left off and ``fits`` is
+    False."""
+    outline = edge_outline(style, thickness, height)
+    if (not outline or not bottom or bottom == 'SAME'
+            or not takes_bottom_profile(style)):
+        return outline, True
+    both = combined_outline(outline, edge_outline(bottom, thickness, height))
+    return (both, True) if both else (outline, False)
+
+
 def _has_projection(outline):
     """False for an outline that never leaves the back face.
 

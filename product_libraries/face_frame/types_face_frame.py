@@ -23443,7 +23443,8 @@ class WoodTopPart(CabinetPart):
         h = (max(t, wt.nosing_height)
              if wt.nosing_style in shelf_nosing.EXTRA_HEIGHT_STYLES
              else t)
-        outline = wood_top_edge.edge_outline(wt.nosing_style, t, h)
+        outline, _fits = wood_top_edge.profile_outline(
+            wt.nosing_style, getattr(wt, 'bottom_style', 'SAME'), t, h)
         if not outline:
             return None, 0.0
         # Band depth follows the profile: a shallow one keeps the stock
@@ -23464,7 +23465,74 @@ class WoodTopPart(CabinetPart):
             sec.append((0.0, 0.0))
         return sec, nose_d
 
+    @staticmethod
+    def bottom_profile_fits(wt):
+        """False when the bottom edge profile is too tall to go under the
+        top one, so the edge is built without it."""
+        if wt.nosing_style in (None, '', 'NONE'):
+            return True
+        h = (max(wt.thickness, wt.nosing_height)
+             if wt.nosing_style in shelf_nosing.EXTRA_HEIGHT_STYLES
+             else wt.thickness)
+        return wood_top_edge.profile_outline(
+            wt.nosing_style, wt.bottom_style, wt.thickness, h)[1]
+
     # --- shaped tops ------------------------------------------------------
+    @staticmethod
+    def corner_radius(obj, spot):
+        """Radius of one of a four-cornered top's corners."""
+        index = wood_top_shape.corner_index(
+            countertop_common.outline_of(obj), spot)
+        if index is None:
+            return 0.0
+        corner = countertop_common.corners_of(obj)[index]
+        return (corner[1] if corner[0] == countertop_common.CORNER_RADIUS
+                else 0.0)
+
+    @staticmethod
+    def set_corner_radius(obj, spot, radius):
+        """Round one corner of a four-cornered top (0 squares it off).
+
+        A rounded corner lives on the top's outline, so the first one
+        gives a square top its shape. Squaring the last one off takes the
+        shape away again, unless its edges were changed since."""
+        shaped = wood_top_shape.is_shaped(obj)
+        if not shaped and radius <= 1e-6:
+            return
+        if not shaped:
+            WoodTopPart.start_shape(obj)
+        points = countertop_common.outline_of(obj)
+        index = wood_top_shape.corner_index(points, spot)
+        if index is None:
+            return
+        corners = countertop_common.corners_of(obj)
+        radius = min(radius, wood_top_shape.corner_room(
+            points, corners, index))
+        kind = (countertop_common.CORNER_RADIUS if radius > 1e-6
+                else countertop_common.CORNER_SHARP)
+        corners = countertop_common.set_corner_finish(
+            corners, index, kind, radius)
+        countertop_common.set_outline(obj, points, corners)
+        if (all(c[0] == countertop_common.CORNER_SHARP for c in corners)
+                and not wood_top_shape.joints_of(obj)
+                and [c[3] > 0.5 for c in corners]
+                == [bool(f) for f in WoodTopPart.side_flags(obj.wood_top)]):
+            WoodTopPart.clear_shape(obj)
+        top = WoodTopPart()
+        top.obj = obj
+        top.rebuild()
+
+    @staticmethod
+    def side_flags(wt):
+        """Finished front, right, back and left sides, from whichever edge
+        treatment is on -- the milled profile's, else the applied
+        band's."""
+        if (wt.nosing_style in (None, '', 'NONE') and wt.edge_type != 'NONE'
+                and wt.top_type != 'SOLID'):
+            return (wt.edge_front, wt.edge_right, wt.edge_back, wt.edge_left)
+        return (wt.nosing_front, wt.nosing_right, wt.nosing_back,
+                wt.nosing_left)
+
     @staticmethod
     def outer_size(obj):
         """(width, depth) of the top's outside: the cabinet it is seated
@@ -23483,20 +23551,11 @@ class WoodTopPart(CabinetPart):
     def start_shape(obj):
         """Give a square top an outline to reshape, if it has none.
 
-        The four sides' finished flags come from whichever edge
-        treatment is on -- the milled profile's sides, else the applied
-        band's -- so the top looks the same the moment it becomes
-        shaped."""
+        The four sides keep their finished flags, so the top looks the
+        same the moment it becomes shaped."""
         if wood_top_shape.is_shaped(obj):
             return
-        wt = obj.wood_top
-        if (wt.nosing_style in (None, '', 'NONE') and wt.edge_type != 'NONE'
-                and wt.top_type != 'SOLID'):
-            flags = (wt.edge_front, wt.edge_right, wt.edge_back,
-                     wt.edge_left)
-        else:
-            flags = (wt.nosing_front, wt.nosing_right, wt.nosing_back,
-                     wt.nosing_left)
+        flags = WoodTopPart.side_flags(obj.wood_top)
         width, depth = WoodTopPart.outer_size(obj)
         countertop_common.set_outline(
             obj, wood_top_shape.rectangle(width, depth),

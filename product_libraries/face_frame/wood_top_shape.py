@@ -54,6 +54,50 @@ def seed_corners(front, right, back, left):
             for flag in (front, right, back, left)]
 
 
+# The four corners as (right end?, front?).
+CORNER_SPOTS = {
+    'front_left': (False, True), 'front_right': (True, True),
+    'back_left': (False, False), 'back_right': (True, False),
+}
+
+
+def corner_index(points, spot, tol=1e-4):
+    """Which outline corner is the ``spot`` one, on a top that is still a
+    rectangle; None on any other shape."""
+    if len(points) != 4:
+        return None
+    x0, x1, y0, y1 = bounds(points)
+    right, front = CORNER_SPOTS[spot]
+    want = (x1 if right else x0, y0 if front else y1)
+    for i, p in enumerate(points):
+        if abs(p[0] - want[0]) < tol and abs(p[1] - want[1]) < tol:
+            return i
+    return None
+
+
+def four_cornered(obj):
+    """A square top, or one whose outline is still a rectangle."""
+    if not is_shaped(obj):
+        return True
+    points = cc.outline_of(obj)
+    return all(corner_index(points, spot) is not None
+               for spot in CORNER_SPOTS)
+
+
+def corner_room(points, corners, index):
+    """The largest radius corner ``index`` can take beside its
+    neighbours' own."""
+    count = len(points)
+    here = points[index]
+    room = []
+    for n, taken in ((index - 1) % count, 2), ((index + 1) % count, 1):
+        length = math.hypot(points[n][0] - here[0], points[n][1] - here[1])
+        if corners[n][0] != cc.CORNER_SHARP:
+            length -= corners[n][taken]
+        room.append(length)
+    return max(0.0, min(room))
+
+
 def restretch(points, old_base, new_base, tol=1e-9):
     """Carry a shape onto a resized rectangle. Returns new points."""
     ow, od = old_base

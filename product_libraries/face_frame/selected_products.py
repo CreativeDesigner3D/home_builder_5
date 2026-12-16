@@ -457,6 +457,24 @@ def _nosing_side(wt):
     return _nosed(wt) and _wood_top_sided(wt)
 
 
+def _bottom_profile(wt):
+    from . import wood_top_edge
+    return _nosed(wt) and wood_top_edge.takes_bottom_profile(wt.nosing_style)
+
+
+def _bottom_misfit(wt):
+    from . import types_face_frame
+    return (_bottom_profile(wt)
+            and not types_face_frame.WoodTopPart.bottom_profile_fits(wt))
+
+
+def _four_cornered(wt):
+    """A square top, or one whose outline is still a rectangle: its
+    corners can be rounded by name. Other shapes round in Edit Shape."""
+    from . import wood_top_shape
+    return wood_top_shape.four_cornered(wt.id_data)
+
+
 def _veneer(wt):
     return wt.top_type == 'VENEER'
 
@@ -475,6 +493,12 @@ WOOD_TOP_FIELDS = (
         ('distance', 'overhang_back', "Back"),
         ('distance', 'overhang_left', "Left"),
         ('distance', 'overhang_right', "Right"),
+    )}),
+    ('group', 'ff_wood_top_corners', "Corner Radius", {'when': _four_cornered, 'fields': (
+        ('distance', 'corner_front_left', "Front Left"),
+        ('distance', 'corner_front_right', "Front Right"),
+        ('distance', 'corner_back_left', "Back Left"),
+        ('distance', 'corner_back_right', "Back Right"),
     )}),
     ('group', 'ff_wood_top_edge', "Edge", {
         'when': lambda wt: wt.nosing_style == 'NONE' and wt.top_type != 'SOLID',
@@ -502,6 +526,8 @@ WOOD_TOP_FIELDS = (
         'summary': lambda wt: _enum_label(wt, 'nosing_style'), 'fields': (
             ('enum', 'nosing_style', "Profile"),
             ('distance', 'nosing_height', "Height", {'when': _nosed}),
+            ('enum', 'bottom_style', "Bottom Profile", {'when': _bottom_profile}),
+            ('label', None, "Bottom profile does not fit", {'when': _bottom_misfit}),
             ('bool', 'nosing_front', "Front", {'when': _nosing_side}),
             ('bool', 'nosing_back', "Back", {'when': _nosing_side}),
             ('bool', 'nosing_left', "Left", {'when': _nosing_side}),

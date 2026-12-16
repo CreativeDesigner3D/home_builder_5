@@ -16710,6 +16710,27 @@ def _set_wood_top_size(wt, axis, value):
             setattr(wt, name, getattr(wt, name) + delta * part)
 
 
+def _wood_top_corner_prop(spot):
+    """A radius field for one corner of a wood top. Not stored: it reads
+    and writes the corner on the top's outline, the same one Edit Shape
+    rounds."""
+    def get(self):
+        from . import types_face_frame
+        return types_face_frame.WoodTopPart.corner_radius(self.id_data, spot)
+
+    def set_(self, value):
+        from . import types_face_frame
+        types_face_frame.WoodTopPart.set_corner_radius(
+            self.id_data, spot, value)
+
+    label = spot.replace('_', ' ')
+    return FloatProperty(
+        name=f"{label.title()} Corner Radius",
+        description=f"Rounds the {label} corner of the top, seen from "
+                    "above. 0 is a square corner",
+        min=0.0, unit='LENGTH', precision=4, get=get, set=set_)
+
+
 class Face_Frame_Wood_Top_Props(PropertyGroup):
     """Options for a Wood Top (countertop part): ONE lone finished
     board (no cage, no sub-parts -- like Misc Part).
@@ -16799,6 +16820,10 @@ class Face_Frame_Wood_Top_Props(PropertyGroup):
         ],
         default='FRONT',
     )  # type: ignore
+    corner_front_left: _wood_top_corner_prop('front_left')  # type: ignore
+    corner_front_right: _wood_top_corner_prop('front_right')  # type: ignore
+    corner_back_left: _wood_top_corner_prop('back_left')  # type: ignore
+    corner_back_right: _wood_top_corner_prop('back_right')  # type: ignore
     # Nosing profile (the shelf-nosing set). Clover / Kelli match the
     # board thickness; the extra-height styles use nosing_height and
     # drop below the board bottom. The per-side toggles pick which
@@ -16816,6 +16841,13 @@ class Face_Frame_Wood_Top_Props(PropertyGroup):
         min=units.inch(0.5), soft_max=units.inch(3.0),
         unit='LENGTH', precision=4,
         update=_update_wood_top_nosing_height,
+    )  # type: ignore
+    bottom_style: EnumProperty(
+        name="Bottom Edge Profile",
+        description="Profile cut along the bottom of the edge. It runs on "
+                    "the same sides as the top profile",
+        items=wood_top_edge.BOTTOM_STYLE_ITEMS, default='SAME',
+        update=_update_wood_top,
     )  # type: ignore
     nosing_front: BoolProperty(
         name="Nosing Front", default=True,
@@ -16931,15 +16963,15 @@ class Face_Frame_Wood_Top_Props(PropertyGroup):
         unit='LENGTH', precision=4, update=_update_wood_top,
     )  # type: ignore
     # How plan drawings show the top. Drawn over the cabinets, a top hides
-    # them and their dimensions, so a shaped one is usually drawn as a
+    # them and their dimensions, so one seated on a cabinet is drawn as a
     # view of its own on the sheet with just its outline left on the plan.
     # Read by drawing tools; nothing in the model depends on it.
     plan_display: EnumProperty(
         name="Plan Drawing",
         items=[
             ('AUTO', "Auto",
-             "A separate view when the top is shaped, in place when it is "
-             "a plain rectangle"),
+             "A separate view when the top sits on a cabinet or is shaped, "
+             "in place when it is a free-standing rectangle"),
             ('IN_PLACE', "In Place",
              "Draw the top over the cabinets on the plan"),
             ('SEPARATE', "Separate View",
