@@ -1455,6 +1455,7 @@ class CornerFiller(Product):
         self.cabinet_on_right = True
         self.flush_with_doors = scribe_filler_flush_with_doors()
         self.kick_piece = scribe_filler_toe_kick_piece()
+        self.bottom_return = False
 
     def add_properties(self):
         self.add_property('Toe Kick Height', 'DISTANCE', self.toe_kick_height)
@@ -1464,7 +1465,7 @@ class CornerFiller(Product):
         self.add_property('Flush With Doors', 'CHECKBOX', self.flush_with_doors)
         self.obj[APPLIED_FILLER_KEY] = 0
         self.add_property('Toe Kick Piece', 'CHECKBOX', self.kick_piece)
-        self.add_property(BOTTOM_RETURN_KEY, 'CHECKBOX', False)
+        self.add_property(BOTTOM_RETURN_KEY, 'CHECKBOX', self.bottom_return)
         self.add_property(FILLER_RETURN_CLEAT_KEY, 'CHECKBOX', False)
 
     def create(self, name="Wall Scribe Filler"):

@@ -1790,6 +1790,9 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
 # A back-side filler is turned 180, which swaps its sides.
         filler_obj['Cabinet On Right'] = (on_wall_right if self.place_on_front
                                           else not on_wall_right)
+        # An upper's underside is seen, so its filler is closed there.
+        filler_obj[types_products.BOTTOM_RETURN_KEY] = (
+            nb.get('CABINET_TYPE') == 'UPPER')
         filler_obj.name = wall_filler_name(nb.get('CABINET_TYPE'))
         types_products.recalculate_product(filler_obj)
 
@@ -1814,6 +1817,8 @@ class PlaceCabinetBase(WallObjectPlacementMixin):
 # A back-side run is turned 180, which swaps which local side
         # the cabinet is on.
         filler.cabinet_on_right = cabinet_on_right if self.place_on_front else not cabinet_on_right
+        # An upper's underside is seen, so its filler is closed there.
+        filler.bottom_return = self.cabinet_type == 'UPPER'
         filler.create(wall_filler_name(self.cabinet_type))
         filler.obj.parent = self.selected_wall
         filler.obj.location.z = self.get_cabinet_z_location(context)

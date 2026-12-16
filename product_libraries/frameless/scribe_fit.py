@@ -229,6 +229,21 @@ def sync_bottom_return(filler):
     return True
 
 
+def sync_returns(scene):
+    """Put the returns and banding of every wall scribe filler in
+    ``scene`` right for the cabinet beside it. Returns those changed."""
+    changed = []
+    for obj in scene.objects:
+        if not is_wall_scribe_filler(obj):
+            continue
+        try:
+            if sync_bottom_return(obj):
+                changed.append(obj)
+        except Exception:
+            traceback.print_exc()
+    return changed
+
+
 def refit_scene(scene):
     """Refit every wall scribe filler in ``scene``, and put its bottom
     return's finish right. Returns those changed."""

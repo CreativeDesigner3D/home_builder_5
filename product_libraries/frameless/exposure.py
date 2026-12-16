@@ -491,6 +491,11 @@ def recalc_scene(scene=None, context=None):
                     hb_utils.run_calc_fix(context, cab_obj)
             except Exception:
                 traceback.print_exc()
+        if changed:
+            # A filler's returns and banding go by the top and bottom of
+            # the cabinet beside it, which may only now have settled.
+            from . import scribe_fit
+            scribe_fit.sync_returns(scene)
     finally:
         _running = was_running
     _signatures[scene.name] = (Scan(scene).signature() if changed
