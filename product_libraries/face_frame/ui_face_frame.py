@@ -1171,6 +1171,16 @@ def draw_leg_product(layout, root):
     leg = root.leg_product
 
     col = layout.column(align=True)
+    if leg.curved:
+        # One panel on its foot moulding: none of the post's options
+        # apply, and it comes in two thicknesses.
+        col.prop(cab, 'height', text="Overall Height")
+        col.prop(cab, 'depth', text="Top Depth")
+        col.prop(leg, 'curved_foot_depth', text="Foot Depth")
+        box = layout.box()
+        box.prop(leg, 'curved', text="Curved Support Leg", toggle=True)
+        box.row().prop(leg, 'curved_thickness', expand=True)
+        return
     col.prop(cab, 'width', text="Width")
     col.prop(cab, 'height', text="Height")
     col.prop(cab, 'depth', text="Depth")
@@ -1186,17 +1196,7 @@ def draw_leg_product(layout, root):
     # The properties stay for files that already carry them.
 
     # Curved support leg: one profiled panel replaces the whole post.
-    # Width becomes the panel thickness, so the standard-part options
-    # above are inert while it's on.
-    cbox = box.box()
-    cbox.prop(leg, 'curved', text="Curved Support Leg", toggle=True)
-    if leg.curved:
-        ccol = cbox.column(align=True)
-        ccol.prop(leg, 'curved_foot_depth', text="Foot Depth")
-        ccol.prop(leg, 'curved_top_band_height', text="Top Band Height")
-        ccol.prop(leg, 'curved_sweep_height', text="Curve Height")
-        cbox.label(text="Width = panel thickness (3/4\" or 1-1/2\")",
-                   icon='INFO')
+    box.prop(leg, 'curved', text="Curved Support Leg", toggle=True)
 
     gbox = box.box()
     gbox.prop(cab, 'gothic_stile_left', text="Gothic Stile", toggle=True)

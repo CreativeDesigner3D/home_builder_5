@@ -297,6 +297,9 @@ PART_ROLE_LEG_NAILER_LEFT = 'LEG_NAILER_LEFT'
 PART_ROLE_LEG_NAILER_RIGHT = 'LEG_NAILER_RIGHT'
 # Curved support leg: the whole leg as one profiled plywood panel.
 PART_ROLE_LEG_CURVED_PANEL = 'LEG_CURVED_PANEL'
+# The coved moulding applied under its foot.
+PART_ROLE_LEG_FOOT_MOULDING = 'LEG_FOOT_MOULDING'
+_CURVED_LEG_ROLES = (PART_ROLE_LEG_CURVED_PANEL, PART_ROLE_LEG_FOOT_MOULDING)
 
 # Floating shelf (wall-mounted hollow slab). Built by a dedicated
 # product class that bypasses the bay/solver pipeline; finished boards.
@@ -20014,83 +20017,25 @@ class LegProductFaceFrameCabinet(FaceFrameCabinet):
         mod.show_viewport = active
         mod.show_render = active
 
-    def _build_curved_leg_panel(self, width, height, depth, leg):
-        """(Re)build the curved support-leg panel mesh in place.
-
-        Profile in the leg's Y/Z plane (front at y = -depth, back at
-        y = 0): the straight full-height edge and the narrow foot post
-        sit at the BACK (against the wall), the full-depth arm crosses
-        the top, and an S-curve (vertical tangents both ends) sweeps
-        from the arm's front underside back onto the post -- so the
-        knee-clearance void faces the ROOM at the front-bottom. The
-        profile is extruded to the full cage width along X -- the leg's
-        WIDTH is the panel thickness. Mesh data is regenerated every
-        recalc so prop edits reshape the existing object (idempotent;
-        parenting, role and tags survive)."""
-        foot = min(max(leg.curved_foot_depth, inch(1.0)), depth)
-        band = min(max(leg.curved_top_band_height, inch(1.0)), height)
-        sweep = min(max(getattr(leg, 'curved_sweep_height', inch(12.0)),
-                        inch(1.0)),
-                    max(height - band - inch(1.0), inch(1.0)))
-        obj = None
-        for child in self.obj.children:
-            if child.get('hb_part_role') == PART_ROLE_LEG_CURVED_PANEL:
-                obj = child
-                break
+    def _curved_leg_part(self, role, name, verts, faces):
+        """(Re)build one mesh of the curved support leg in place. The mesh
+        data is regenerated every recalc so prop edits reshape the
+        existing object (parenting, role and tags survive)."""
+        obj = next((c for c in self.obj.children
+                    if c.get('hb_part_role') == role), None)
         if obj is None:
-            mesh = bpy.data.meshes.new('Curved Leg Panel')
-            obj = hb_utils.new_object('Curved Leg Panel', mesh)
+            obj = hb_utils.new_object(name, bpy.data.meshes.new(name))
             bpy.context.scene.collection.objects.link(obj)
             obj.parent = self.obj
-            obj['hb_part_role'] = PART_ROLE_LEG_CURVED_PANEL
+            obj['hb_part_role'] = role
             obj['IS_FINISHED'] = True
             obj['MENU_ID'] = 'HOME_BUILDER_MT_face_frame_leg_product_commands'
         obj.hide_viewport = False
         obj.hide_render = False
         obj.location = (0.0, 0.0, 0.0)
-
-        # Profile outline: back-bottom (foot at the wall), up the back
-        # edge, across the top arm to the front, down the arm's front
-        # face, then the S-curve back onto the post and straight down
-        # to the floor. The S is a cubic with VERTICAL tangents at both
-        # ends: it leaves the arm tip dropping, sweeps toward the wall,
-        # and lands on the post dropping -- the catalog bracket shape.
-        segs = 24
-        zb = height - band            # arm underside
-        zp = zb - sweep               # post top (curve lands here)
-        prof = [(0.0, 0.0), (0.0, height), (-depth, height),
-                (-depth, zb)]
-        k = 0.45 * sweep              # vertical handle length
-        p1y, p1z = -depth, zb
-        c1y, c1z = -depth, zb - k
-        c2y, c2z = -foot, zp + k
-        p2y, p2z = -foot, zp
-        for i in range(1, segs + 1):
-            t = i / segs
-            u = 1.0 - t
-            prof.append((
-                u * u * u * p1y + 3 * u * u * t * c1y
-                + 3 * u * t * t * c2y + t * t * t * p2y,
-                u * u * u * p1z + 3 * u * u * t * c1z
-                + 3 * u * t * t * c2z + t * t * t * p2z,
-            ))
-        # Straight post edge from the curve landing down to the floor;
-        # the face closes back to the back-bottom corner along the floor.
-        prof.append((-foot, 0.0))
-
-        verts = [(0.0, y, z) for y, z in prof]
-        verts += [(width, y, z) for y, z in prof]
-        n = len(prof)
-        faces = [list(range(n - 1, -1, -1)),           # left cap
-                 list(range(n, 2 * n))]                # right cap
-        for i in range(n):
-            j = (i + 1) % n
-            faces.append([i, j, n + j, n + i])
         me = obj.data
         me.clear_geometry()
         me.from_pydata(verts, [], faces)
-        # from_pydata face winding is mixed (profile is authored CW);
-        # recalc so all normals point outward.
         bm = bmesh.new()
         bm.from_mesh(me)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -20098,6 +20043,21 @@ class LegProductFaceFrameCabinet(FaceFrameCabinet):
         bm.free()
         me.update()
         return obj
+
+    def _build_curved_leg(self, width, height, depth, leg):
+        """The curved support leg: one profiled panel as thick as the leg
+        is wide, its straight edge at the back, on the moulding applied
+        under its foot. The height is overall, moulding included."""
+        from . import support_leg
+        base = support_leg.MOULDING_HEIGHT
+        foot = min(max(leg.curved_foot_depth, inch(1.0)), depth)
+        self._curved_leg_part(
+            PART_ROLE_LEG_CURVED_PANEL, 'Curved Leg Panel',
+            *support_leg.leg_mesh(width, depth,
+                                  max(height - base, inch(6.0)), foot, base))
+        self._curved_leg_part(
+            PART_ROLE_LEG_FOOT_MOULDING, 'Leg Foot Moulding',
+            *support_leg.moulding_mesh(width, foot))
 
     # ------------------------------------------------------------------
     # Recalc (bespoke; bypasses the bay solver)
@@ -20110,31 +20070,38 @@ class LegProductFaceFrameCabinet(FaceFrameCabinet):
         width = cab.width
         height = cab.height
         depth = cab.depth
+        if getattr(leg, 'curved', False):
+            # It is made in two thicknesses only, so a width typed or
+            # dragged goes to the nearer one.
+            from . import support_leg
+            width = support_leg.nearest_thickness(width)
+            if abs(cab.width - width) > 1e-6:
+                cab.width = width
         # Keep the wireframe cage in sync, same as the base recalc.
         self.set_input('Dim X', width)
         self.set_input('Dim Y', depth)
         self.set_input('Dim Z', height)
 
-        # Curved support leg: the whole leg is ONE profiled panel; every
-        # standard part is hidden and the bespoke mesh is (re)built.
+        # Curved support leg: one profiled panel on its foot moulding;
+        # every standard part is hidden and the meshes are (re)built.
         if getattr(leg, 'curved', False):
             for child in self.obj.children:
                 role = child.get('hb_part_role')
                 if role and str(role).startswith('LEG_') \
-                        and role != PART_ROLE_LEG_CURVED_PANEL:
+                        and role not in _CURVED_LEG_ROLES:
                     child.hide_viewport = True
                     child.hide_render = True
-            self._build_curved_leg_panel(width, height, depth, leg)
+            self._build_curved_leg(width, height, depth, leg)
             # No stile to route: clear any Gothic cuts / board.
             gothic_stile.apply(self.obj, cab, {}, matrix_to_root,
                                GeoNodeCutpart, fronts_clearance=False)
             return
-        # Toggled back off: hide the curved panel if one was built, and
+        # Toggled back off: hide the curved leg if one was built, and
         # restore the stile (the only standard part whose visibility the
         # layout below does not manage).
         for child in self.obj.children:
             role = child.get('hb_part_role')
-            if role == PART_ROLE_LEG_CURVED_PANEL:
+            if role in _CURVED_LEG_ROLES:
                 child.hide_viewport = True
                 child.hide_render = True
             elif role == PART_ROLE_LEG_STILE:

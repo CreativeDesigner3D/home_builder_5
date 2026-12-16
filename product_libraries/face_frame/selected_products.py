@@ -72,10 +72,6 @@ def _not_column(leg):
     return not leg.is_column
 
 
-def _curved(leg):
-    return leg.curved
-
-
 def _nailers(leg):
     return leg.include_back_left_nailer or leg.include_back_right_nailer
 
@@ -143,6 +139,14 @@ def _enum_label(owner, prop):
 #  option fields on the product's own group)
 
 def _leg(root):
+    if root.leg_product.curved:
+        return ("Leg", 'cab_parts',
+                (('distance', 'height', "Overall Height"),
+                 ('distance', 'depth', "Top Depth")),
+                root.leg_product,
+                (('bool', 'curved', "Curved Support Leg"),
+                 ('enum', 'curved_thickness', "Thickness"),
+                 ('distance', 'curved_foot_depth', "Foot Depth")))
     size = (
         ('distance', 'width', "Width"),
         ('distance', 'height', "Height"),
@@ -154,13 +158,7 @@ def _leg(root):
         ('bool', 'is_column', "Stile to Floor"),
         ('distance', 'toe_kick_height', "Kick Height", {'when': _not_column}),
         ('distance', 'toe_kick_setback', "Kick Setback", {'when': _not_column}),
-        ('group', 'ff_leg_curved', "Curved Support Leg", {
-            'summary': lambda leg: "On" if leg.curved else "Off", 'fields': (
-                ('bool', 'curved', "Curved Support Leg"),
-                ('distance', 'curved_foot_depth', "Foot Depth", {'when': _curved}),
-                ('distance', 'curved_top_band_height', "Top Band", {'when': _curved}),
-                ('distance', 'curved_sweep_height', "Curve Height", {'when': _curved}),
-            )}),
+        ('bool', 'curved', "Curved Support Leg"),
         ('group', 'ff_leg_depths', "Panel Depth Overrides", {'fields': (
             ('distance', 'override_left_panel_depth', "Left (0 = Auto)"),
             ('distance', 'override_right_panel_depth', "Right (0 = Auto)"),
@@ -791,7 +789,7 @@ def blocks(context, item):
     out.extend(options_panel.field_blocks(context, (
         ('group', options_key, label, {'icon': icon, 'fields': options}),
     ), owner))
-    if tag == LEG_TAG:
+    if tag == LEG_TAG and not root.leg_product.curved:
         out.extend(options_panel.field_blocks(context, _leg_gothic_fields(), cab))
         out.extend(options_panel.field_blocks(context, _leg_end_fields(), cab))
     out.append(('gap', None))

@@ -73,6 +73,7 @@ _STRUCTURE_ROLES = frozenset((
     types_face_frame.PART_ROLE_LEG_NAILER_LEFT,
     types_face_frame.PART_ROLE_LEG_NAILER_RIGHT,
     types_face_frame.PART_ROLE_LEG_CURVED_PANEL,
+    types_face_frame.PART_ROLE_LEG_FOOT_MOULDING,
 )) | types_face_frame.FACE_FRAME_PART_ROLES
 
 _pending = set()
