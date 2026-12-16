@@ -871,7 +871,10 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
     WOOD_STATUS = STATUS.replace(
         "X: remove corner",
         "X: remove   E: finished edge   M: miter (inside corner)   "
-        "S: seam")
+        "S: seam").replace(
+        "type a size)",
+        "type the overall size, 38 x 26 at a corner)   |   "
+        "Shift+Drag corner: move it alone")
 
     @classmethod
     def poll(cls, context):
@@ -953,11 +956,17 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         A drag is measured on the surface the user is looking at, so it
         reads the same whether the top is seen in plan or from an angle.
         """
-        obj = self.obj
-        mw = countertop_common.world_matrix(obj)
+        mw = self._drag_space()
         point = mw @ Vector((0.0, 0.0, self._top_z()))
         normal = (mw.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
         return point, normal
+
+    def _drag_space(self):
+        """The top's matrix. Sizing a top can move it, so that drag is
+        measured where the top stood when it began."""
+        if self.sides:
+            return self.size_matrix
+        return countertop_common.world_matrix(self.obj)
 
     def _rebuild_handles(self):
         """Handles, all on the slab's top face: finish grips and corners
@@ -1072,7 +1081,7 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         if world is None:
             world = view3d_utils.region_2d_to_location_3d(
                 region, rv3d, co, point)
-        local = countertop_common.world_matrix(self.obj).inverted() @ world
+        local = self._drag_space().inverted() @ world
         return (local.x, local.y)
 
     # -- readouts ------------------------------------------------------
@@ -1121,8 +1130,90 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
                 f"{_length(context, math.hypot(q[0] - c[0], q[1] - c[1]))}")
 
     # -- drags ---------------------------------------------------------
+    def _begin_sizing(self, event, handle):
+        """Dragging an edge or corner of a four-cornered wood top sizes
+        the top, so its size and overhangs follow. Shift on a corner
+        moves that corner alone, which shapes the top."""
+        self.sides = ()
+        if not self.is_wood or handle['kind'] not in {'EDGE', 'CORNER'}:
+            return
+        from ..product_libraries.face_frame import wood_top_shape
+        if not wood_top_shape.four_cornered(self.obj):
+            return
+        if handle['kind'] == 'CORNER' and event.shift:
+            return
+        part = self._wood_part()
+        part.adopt_outline_size()
+        points, _corners = self._shape()
+        if handle['kind'] == 'EDGE':
+            side = wood_top_shape.side_of(points, handle['index'])
+            sides = (side,) if side else ()
+        else:
+            sides = wood_top_shape.corner_sides(points, handle['index']) or ()
+        self.size_start = part.size_state(self.obj)
+        self.size_outer = part.outer_size(self.obj)
+        self.size_matrix = countertop_common.world_matrix(self.obj)
+        self.sides = sides
+
+    def _size_drag(self, context, dx, dy, step, typed):
+        """Size the top from where the drag began. ``typed`` is the
+        (width, depth) typed so far, either one None."""
+        pull = {'left': -dx, 'right': dx, 'front': -dy, 'back': dy}
+        out = {}
+        size = list(self.size_outer)
+        for side in self.sides:
+            axis = 0 if side in ('left', 'right') else 1
+            if typed is None:
+                move = round(pull[side] / step) * step
+            elif typed[axis] is not None:
+                move = typed[axis] - self.size_outer[axis]
+            else:
+                move = 0.0
+            out[side] = move
+            size[axis] += move
+        if min(size) < MIN_COUNTERTOP_SPAN - 1e-9:
+            return
+        part = self._wood_part()
+        self._size_from_start(part, out)
+        self._rebuild_handles()
+        self.drag = self._find_handle(self.drag_kind, self.drag_corner)
+        self.hover = self.drag
+        self.readout = self._size_readout(context, self.sides)
+
+    def _size_from_start(self, part, out):
+        """Stretch the shape the drag began with, so corners and seams
+        never build up the drag's in-between steps."""
+        from ..product_libraries.face_frame import wood_top_shape
+        countertop_common.set_outline(self.obj, self.start_points,
+                                      self.start_corners)
+        self.obj[wood_top_shape.BASE_KEY] = [float(v)
+                                             for v in self.size_outer]
+        self._set_joints(self.start_joints)
+        part.resize_sides(self.size_start, **out)
+
+    def _size_readout(self, context, sides):
+        part = self._wood_part()
+        size = part.outer_size(self.obj)
+        if len(sides) > 1:
+            text = " x ".join(_length(context, v) for v in size)
+        elif sides[0] in ('left', 'right'):
+            text = f"Width {_length(context, size[0])}"
+        else:
+            text = f"Depth {_length(context, size[1])}"
+        if part.seated(self.obj):
+            hang = "  |  ".join(
+                _length(context, getattr(self.obj.wood_top,
+                                         'overhang_' + side))
+                for side in sides)
+            text += f"   overhang {hang}"
+        return text
+
     def _begin_drag(self, context, event, index):
         handle = self.handles[index]
+        self._begin_sizing(event, handle)
+        if self.sides:
+            # Taking on the outline's size can shift the top's origin.
+            self._rebuild_handles()
         points, corners = self._shape()
         self.drag = index
         self.hover = index
@@ -1164,6 +1255,10 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
 
         if self.drag_kind == 'JOINT':
             self._drag_joint(context, dx, dy)
+            return
+
+        if self.sides:
+            self._size_drag(context, dx, dy, step, typed_value)
             return
 
         if self.drag_kind == 'EDGE':
@@ -1369,11 +1464,14 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         return True
 
     def _end_drag(self, context, revert=False):
-        if revert:
+        if revert and self.sides:
+            self._size_from_start(self._wood_part(), {})
+        elif revert:
             if self.is_wood:
                 self._set_joints(self.start_joints)
             self._store(self.start_points, self.start_corners)
         self.drag = None
+        self.sides = ()
         self.grab = False
         self.typed = ""
         self.readout = ""
@@ -1441,7 +1539,18 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.readout = self._hover_readout(context, self.hover)
 
     def _typed_value(self, context):
-        return _parse_length(context, self.typed)
+        if not self.sides:
+            return _parse_length(context, self.typed)
+        # An overall size: one number along the edge being dragged, or
+        # width x depth at a corner (either alone leaves the other be).
+        width, _x, depth = self.typed.lower().partition('x')
+        width = _parse_length(context, width)
+        depth = _parse_length(context, depth)
+        if len(self.sides) == 1 and self.sides[0] in ('front', 'back'):
+            width, depth = None, width
+        if width is None and depth is None:
+            return None
+        return (width, depth)
 
     # -- modal ---------------------------------------------------------
     def invoke(self, context, event):
@@ -1465,10 +1574,13 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.region = context.region
         self.hover = None
         self.drag = None
+        self.sides = ()
         self.grab = False
         self.moved = False
         self.typed = ""
         self.readout = ""
+        self._undo_size = (self._wood_part().size_state(self.obj)
+                           if self.is_wood else None)
         self._undo_shape = self._shape()
         self._undo_joints = self._joints()
         self._rebuild_handles()
@@ -1543,9 +1655,10 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
             if self.is_wood and not self._was_shaped:
                 part = self._wood_part()
                 part.clear_shape(self.obj)
-                part.rebuild()
+                part.resize_sides(self._undo_size)
             else:
                 if self.is_wood:
+                    self._wood_part().resize_sides(self._undo_size)
                     self._set_joints(self._undo_joints)
                 self._store(*self._undo_shape)
             return self._finish(context, cancelled=True)
@@ -1600,9 +1713,11 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
             context.area.tag_redraw()
             return {'RUNNING_MODAL'}
 
-        if event.value == 'PRESS' and event.unicode and \
-                event.unicode in _TYPED_CHARS:
-            self.typed += event.unicode
+        if event.value == 'PRESS' and event.unicode and (
+                event.unicode in _TYPED_CHARS
+                or (len(self.sides) > 1 and event.unicode in 'xX'
+                    and 'x' not in self.typed)):
+            self.typed += event.unicode.lower()
             self.moved = True
             value = self._typed_value(context)
             if value is not None:
@@ -1617,6 +1732,9 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
             bpy.types.SpaceView3D.draw_handler_remove(
                 self._draw_handle, 'WINDOW')
             self._draw_handle = None
+        if self.is_wood and not cancelled and not self._was_shaped:
+            # Only sized, not shaped: it stays a square top.
+            self._wood_part().drop_plain_shape()
         context.workspace.status_text_set(None)
         context.window.cursor_modal_restore()
         if context.area:

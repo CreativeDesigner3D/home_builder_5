@@ -84,6 +84,30 @@ def four_cornered(obj):
                for spot in CORNER_SPOTS)
 
 
+# rectangle()'s edge order.
+SIDES = ('front', 'right', 'back', 'left')
+
+
+def side_of(points, index):
+    """Which side of a four-cornered top outline edge ``index`` is."""
+    n = cc.edge_normal(points, index)
+    if n is None:
+        return None
+    if abs(n[0]) > abs(n[1]):
+        return 'right' if n[0] > 0.0 else 'left'
+    return 'back' if n[1] > 0.0 else 'front'
+
+
+def corner_sides(points, index):
+    """The (end, front or back) sides meeting at a four-cornered top's
+    corner ``index``."""
+    for spot, (right, front) in CORNER_SPOTS.items():
+        if corner_index(points, spot) == index:
+            return ('right' if right else 'left',
+                    'front' if front else 'back')
+    return None
+
+
 def corner_room(points, corners, index):
     """The largest radius corner ``index`` can take beside its
     neighbours' own."""

@@ -23548,6 +23548,95 @@ class WoodTopPart(CabinetPart):
         return wt.width, wt.depth
 
     @staticmethod
+    def seated(obj):
+        """Sized from the cabinet it sits on, through its overhangs."""
+        return bool(obj.parent is not None
+                    and obj.parent.get(TAG_CABINET_CAGE))
+
+    @staticmethod
+    def size_state(obj):
+        """What sizes the top now, to resize from or put back."""
+        wt = obj.wood_top
+        return {'overhangs': {side: getattr(wt, 'overhang_' + side)
+                              for side in ('left', 'right', 'front', 'back')},
+                'size': (wt.width, wt.depth),
+                'location': obj.location.copy()}
+
+    def resize_sides(self, state, left=0.0, right=0.0, front=0.0, back=0.0):
+        """Push sides out (or in, negative) from a size_state. A seated top
+        takes it in those overhangs; a free one in its own width and
+        depth, moving so the other sides stay put. All zeros puts the
+        state back."""
+        obj = self.obj
+        wt = obj.wood_top
+        out = {'left': left, 'right': right, 'front': front, 'back': back}
+        if self.seated(obj):
+            for side, start in state['overhangs'].items():
+                value = start + out[side]
+                if abs(getattr(wt, 'overhang_' + side) - value) > 1e-7:
+                    setattr(wt, 'overhang_' + side, value)
+        else:
+            width, depth = state['size']
+            for name, value in (('width', width + left + right),
+                                ('depth', depth + front + back)):
+                if abs(getattr(wt, name) - value) > 1e-7:
+                    setattr(wt, name, value)
+            turn = obj.matrix_basis.to_3x3().normalized()
+            obj.location = state['location'] + turn @ Vector(
+                (-left, back, 0.0))
+        self.rebuild()
+
+    def adopt_outline_size(self):
+        """A four-cornered top reshaped away from its typed size: take the
+        outline's size as the top's, so the two agree again."""
+        obj = self.obj
+        if not wood_top_shape.is_shaped(obj):
+            return
+        points = countertop_common.outline_of(obj)
+        corners = countertop_common.corners_of(obj)
+        width, depth = self.outer_size(obj)
+        x0, x1, y0, y1 = wood_top_shape.bounds(points)
+        out = {'left': -x0, 'right': x1 - width,
+               'back': y1, 'front': -y0 - depth}
+        if max(abs(v) for v in out.values()) < 1e-6:
+            return
+        joints = [(kind, (a[0] - x0, a[1] - y1), (b[0] - x0, b[1] - y1))
+                  for kind, a, b in wood_top_shape.joints_of(obj)]
+        state = self.size_state(obj)
+        # Off the outline while the size moves, or each step stretches it.
+        self.clear_shape(obj)
+        self.resize_sides(state, **out)
+        countertop_common.set_outline(
+            obj, [(x - x0, y - y1) for x, y in points], corners)
+        obj[wood_top_shape.BASE_KEY] = [x1 - x0, y1 - y0]
+        wood_top_shape.set_joints(obj, joints)
+        self.rebuild()
+
+    def drop_plain_shape(self):
+        """A shape that is still the plain square top goes back to being
+        one, with its edges on their own settings. True when it did."""
+        obj = self.obj
+        if not wood_top_shape.is_shaped(obj):
+            return False
+        corners = countertop_common.corners_of(obj)
+        if (not wood_top_shape.four_cornered(obj)
+                or wood_top_shape.joints_of(obj)
+                or any(c[0] != countertop_common.CORNER_SHARP
+                       for c in corners)):
+            return False
+        flags = self.side_flags(obj.wood_top)
+        points = countertop_common.outline_of(obj)
+        for i, corner in enumerate(corners):
+            side = wood_top_shape.side_of(points, i)
+            want = flags[wood_top_shape.SIDES.index(side)]
+            if (len(corner) > 3 and corner[3] > 0.5) != bool(want):
+                return False
+        self.adopt_outline_size()
+        self.clear_shape(obj)
+        self.rebuild()
+        return True
+
+    @staticmethod
     def start_shape(obj):
         """Give a square top an outline to reshape, if it has none.
 
