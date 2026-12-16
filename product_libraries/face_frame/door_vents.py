@@ -24,9 +24,16 @@ cage; a cage-less door is its own store), the same way the per-door
 hardware callouts are, and sync() re-applies it whenever a door style
 is assigned to a front.
 
+The pattern keeps the limits the vent cutouts do (vent_cutouts): moved in
+where it runs too near the panel's edge, and not cut where there is no
+room. limit_note() says which. A vent stamped before the limits is cut
+where it was until its size or position is changed.
+
 Front-local frame (the cutpart convention): X runs up the door, Y
 across it, Z through its thickness.
 """
+
+import math
 
 import bpy
 
@@ -44,6 +51,7 @@ VENT_KEY = 'HB_DOOR_VENT'
 _WIDTH_SUFFIX = '_W'
 _HEIGHT_SUFFIX = '_H'
 _RISE_SUFFIX = '_Z'
+_LIMIT_SUFFIX = '_LIMITS'
 
 # One diamond. The pattern is three of these wide and three tall.
 DEFAULT_DIAMOND_WIDTH = inch(2.0)
@@ -251,13 +259,38 @@ def set_vent(front_obj, on):
     Clearing it drops the door's own size and position too."""
     store, key = _store_and_key(front_obj)
     if on:
-        store[key] = True
+        if not store.get(key, False):
+            store[key] = True
+            store[key + _LIMIT_SUFFIX] = True
+            _fit_new(front_obj, store, key)
     else:
         for k in (key, key + _WIDTH_SUFFIX, key + _HEIGHT_SUFFIX,
-                  key + _RISE_SUFFIX):
+                  key + _RISE_SUFFIX, key + _LIMIT_SUFFIX):
             if k in store:
                 del store[k]
     sync(front_obj)
+
+
+def _fit_new(front_obj, store, key):
+    """A new vent on a door too small for the standard pattern starts
+    smaller, in the same proportion."""
+    from . import vent_cutouts
+    wide, high = vent_cutouts.room_size(front_obj)
+    share = min(wide / (3.0 * DEFAULT_DIAMOND_WIDTH),
+                high / (3.0 * DEFAULT_DIAMOND_HEIGHT))
+    if share >= 1.0 or min(wide, high) < inch(1.0):
+        return
+    step = inch(0.125)
+    for suffix, size in ((_WIDTH_SUFFIX, DEFAULT_DIAMOND_WIDTH),
+                         (_HEIGHT_SUFFIX, DEFAULT_DIAMOND_HEIGHT)):
+        whole = math.floor(3.0 * size * share / step + 1e-6) * step
+        store[key + suffix] = max(whole / 3.0, MIN_DIAMOND_SIZE)
+
+
+def has_limits(front_obj):
+    """False for a vent stamped before the limits and not changed since."""
+    store, key = _store_and_key(front_obj)
+    return bool(store.get(key + _LIMIT_SUFFIX, False))
 
 
 def vent_settings(front_obj):
@@ -272,10 +305,16 @@ def vent_settings(front_obj):
             rise)
 
 
-def set_vent_settings(front_obj, width, height, rise):
+def set_vent_settings(front_obj, width, height, rise, limits=None):
     """Keep this door's diamond size and rise and apply them now. The
-    door needs the vent already (set_vent)."""
+    door needs the vent already (set_vent). A change brings an older vent
+    under the limits; ``limits`` says outright, to put one back."""
     store, key = _store_and_key(front_obj)
+    if limits is None:
+        limits = has_limits(front_obj) or any(
+            abs(a - b) > 1e-6 for a, b in zip(
+                vent_settings(front_obj), (width, height, rise)))
+    store[key + _LIMIT_SUFFIX] = bool(limits)
     store[key + _WIDTH_SUFFIX] = max(float(width), MIN_DIAMOND_SIZE)
     store[key + _HEIGHT_SUFFIX] = max(float(height), MIN_DIAMOND_SIZE)
     store[key + _RISE_SUFFIX] = float(rise)
@@ -375,13 +414,45 @@ def _panel_offset(front_obj):
             centre(field, 1) - centre(co, 1))
 
 
+def _place(front_obj):
+    """(offset up, offset y, state) of the pattern's centre from the
+    middle of the front. The states are vent_cutouts._place's."""
+    from . import vent_cutouts
+    off_x, off_y = _panel_offset(front_obj)
+    width, height, rise = vent_settings(front_obj)
+    off_x += rise
+    cuts = [[(off_x + (cx + du) * height, off_y + (cy + dy) * width)
+             for du, dy in ((0.5, 0.0), (0.0, 0.5), (-0.5, 0.0), (0.0, -0.5))]
+            for cx, cy in DIAMOND_CENTRES]
+    du, dy, state = vent_cutouts.settle(front_obj, cuts,
+                                        has_limits(front_obj))
+    return off_x + du, off_y + dy, state
+
+
+def limit_note(front_obj):
+    """What the limits did to this door's vent, in a sentence, or ''
+    when it is where it was put."""
+    if not has_vent(front_obj):
+        return ''
+    from . import vent_cutouts
+    now = ('DIAMOND', vent_settings(front_obj), has_limits(front_obj))
+    wide, tall, _rise = pattern_size(front_obj)
+    return vent_cutouts.kept_note(
+        front_obj, now, lambda: vent_cutouts.state_note(
+            front_obj, _place(front_obj)[-1], "Diamond vents", wide, tall))
+
+
 def sync(front_obj):
     """Bring the front's vent modifier in line with its stamp: add (or
     re-centre) it at the end of the stack, or take it off."""
     if front_obj is None or front_obj.type != 'MESH':
         return
     mod = _vent_modifier(front_obj)
-    if not has_vent(front_obj):
+    cut = has_vent(front_obj)
+    if cut:
+        off_x, off_y, state = _place(front_obj)
+        cut = state != 'BIG'
+    if not cut:
         if mod is not None:
             front_obj.modifiers.remove(mod)
         return
@@ -392,10 +463,9 @@ def sync(front_obj):
     last = len(front_obj.modifiers) - 1
     if front_obj.modifiers.find(mod.name) != last:
         front_obj.modifiers.move(front_obj.modifiers.find(mod.name), last)
-    off_x, off_y = _panel_offset(front_obj)
-    width, height, rise = vent_settings(front_obj)
+    width, height, _rise = vent_settings(front_obj)
     values = {
-        'Offset X': off_x + rise,
+        'Offset X': off_x,
         'Offset Y': off_y,
         'Diamond Width': width,
         'Diamond Height': height,

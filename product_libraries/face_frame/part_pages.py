@@ -625,6 +625,9 @@ def _front_page(context, part_obj, root):
         out.extend(options_panel.field_blocks(
             context, door_vents.vent_fields(),
             door_vents.vent_owner(part_obj)))
+        note = door_vents.limit_note(part_obj)
+        if note:
+            out.append(('note', note))
     from . import vent_cutouts
     if vent_cutouts.is_front(part_obj):
         out.extend(options_panel.field_blocks(

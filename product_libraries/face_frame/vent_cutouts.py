@@ -823,8 +823,17 @@ def _place(front_obj, s):
         off_x += s['distance']
     off_y -= s['across']
     up = anchor * _front_size(front_obj)[0] / 2.0 + off_x
-    rooms = _room(front_obj)
     cuts = [[(up + y, off_y - x) for x, y in o] for o in outlines]
+    du, dy, state = settle(front_obj, cuts, s['limits'])
+    return outlines, anchor, off_x + du, off_y + dy, state
+
+
+def settle(front_obj, cuts, limits):
+    """(move up, move y, state) that keeps these cutouts, each a list of
+    (up, y) points about the middle of the front, inside its room. See
+    _place for the states. Shared with door_vents."""
+    rooms = _room(front_obj)
+    move = (0.0, 0.0)
 
     def fits(du=0.0, dy=0.0, where=rooms):
         return all(any(_fits([(u + du, y + dy) for u, y in cut], room)
@@ -853,13 +862,12 @@ def _place(front_obj, s):
             if fits(du, dy, (room,)) and (
                     best is None or math.hypot(du, dy) < math.hypot(*best)):
                 best = (du, dy)
-        if not s['limits']:
+        if not limits:
             state = 'PAST'
         elif best is not None:
             state = 'MOVED'
-            off_x += best[0]
-            off_y += best[1]
-    return outlines, anchor, off_x, off_y, state
+            move = best
+    return move + (state,)
 
 
 _notes = {}             # what limit_note worked out, by what it looked at
@@ -871,36 +879,53 @@ def limit_note(front_obj):
     s = settings(front_obj)
     if s is None:
         return ''
+    return kept_note(front_obj, s, lambda: _limit_note(front_obj, s))
+
+
+def kept_note(front_obj, s, work_out):
+    """The note work_out() gives for settings s, kept until the front or
+    the settings change."""
     key = (front_obj.name_full, front_obj.data.name_full,
            len(front_obj.data.vertices), _front_size(front_obj), repr(s))
     if key not in _notes:
         if len(_notes) > 500:
             _notes.clear()
-        _notes[key] = _limit_note(front_obj, s)
+        _notes[key] = work_out()
     return _notes[key]
 
 
 def _limit_note(front_obj, s):
     state = _place(front_obj, s)[-1]
+    _outlines, wide, tall = pattern(s, _field_height(front_obj))
+    return state_note(front_obj, state, "Vent cutouts", wide, tall)
+
+
+def state_note(front_obj, state, name, wide, tall):
+    """The sentence for a pattern of this size in this state (_place)."""
     if state == 'OK':
         return ''
     slab = 'HB_DOOR_FRAME' not in front_obj or 'HB_STATIC_SLAB' in front_obj
     limit = ("1/2\" in from the edge of the front" if slab
              else "1 1/2\" inside the panel")
     if state == 'MOVED':
-        return "Vent cutouts moved to stay %s" % limit
+        return "%s moved to stay %s" % (name, limit)
     if state == 'PAST':
-        return ("Vent cutouts run past the limit: they have to stay %s"
-                % limit)
-    _outlines, wide, tall = pattern(s, _field_height(front_obj))
-    note = "Vent cutouts not cut: %s wide x %s high doesn't fit %s" % (
-        _size(wide, True), _size(tall, True), limit)
+        return "%s run past the limit: they have to stay %s" % (name, limit)
+    note = "%s not cut: %s wide x %s high doesn't fit %s" % (
+        name, _size(wide, True), _size(tall, True), limit)
     rooms = _room(front_obj)
     if any(room[1] is not None for room in rooms):
         return note
     u0, u1, y0, y1 = max((r[0] for r in rooms), key=lambda b: (
         max(b[1] - b[0], 0.0) * max(b[3] - b[2], 0.0)))
     return note + " (room for %s x %s)" % (_size(y1 - y0), _size(u1 - u0))
+
+
+def room_size(front_obj):
+    """(width, height) of the largest room on this front."""
+    return max(((max(b[3] - b[2], 0.0), max(b[1] - b[0], 0.0))
+                for b, _faces, _m in _room(front_obj)),
+               key=lambda r: r[0] * r[1])
 
 
 def _size(value, up=False):

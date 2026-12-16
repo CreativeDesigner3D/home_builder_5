@@ -2773,8 +2773,9 @@ class hb_face_frame_OT_door_vent_options(bpy.types.Operator):
         doors = _vented_doors(context)
         obj = context.active_object
         first = obj if obj in doors else doors[0]
-        _vent_dialog['before'] = {d.name: door_vents.vent_settings(d)
-                                  for d in doors}
+        _vent_dialog['before'] = {
+            d.name: door_vents.vent_settings(d) + (door_vents.has_limits(d),)
+            for d in doors}
         _vent_dialog['loading'] = True
         try:
             width, height, self.rise = door_vents.vent_settings(first)
@@ -2789,10 +2790,10 @@ class hb_face_frame_OT_door_vent_options(bpy.types.Operator):
 
     def cancel(self, context):
         from .. import door_vents
-        for name, (width, height, rise) in _vent_dialog['before'].items():
+        for name, before in _vent_dialog['before'].items():
             door = bpy.data.objects.get(name)
             if door is not None and door_vents.has_vent(door):
-                door_vents.set_vent_settings(door, width, height, rise)
+                door_vents.set_vent_settings(door, *before)
 
     def draw(self, context):
         layout = self.layout
@@ -2808,6 +2809,14 @@ class hb_face_frame_OT_door_vent_options(bpy.types.Operator):
                 system, 'LENGTH', self.pattern_width / 3.0, precision=4),
             bpy.utils.units.to_string(
                 system, 'LENGTH', self.pattern_height / 3.0, precision=4)))
+        from .. import door_vents
+        notes = {door_vents.limit_note(d)
+                 for d in _vented_doors(context)} - {''}
+        for note in sorted(notes)[:3]:
+            head, _colon, rest = note.partition(": ")
+            col.label(text=head, icon='ERROR')
+            if rest:
+                col.label(text=rest)
 
     def execute(self, context):
         _apply_vent_fields(self, context)
