@@ -1292,7 +1292,9 @@ def buildup_boxes(rect, spec):
     and the front strip there stops short of a corner radius. The front
     is the top's -Y side. With 'back_finished' the back is a finished
     edge too: the back strip runs flush under it ('back_gap' 0) and
-    stops short of the back corner radius like the front one.
+    stops short of the back corner radius like the front one. Where the
+    back strip stands off a wall, the strip under a finished end runs on
+    past it to the back edge, so no gap shows at that end.
     """
     x0, x1, y0, y1 = rect
     front_w = float(spec.get('front', 0.0))
@@ -1310,15 +1312,22 @@ def buildup_boxes(rect, spec):
     front_back = y0 + front_w
     back_front = y1 - back_gap - back_w
     bx0, bx1 = (fx0, fx1) if spec.get('back_finished') else (sx0, sx1)
+    end_back = back_front - g
+    if back_gap > 1e-6 and not spec.get('back_finished'):
+        end_back = y1
+        if left < 0.0:
+            bx0 = x0 + end_w + g
+        if right < 0.0:
+            bx1 = x1 - end_w - g
     boxes = [('FRONT', fx0, fx1, y0, front_back),
              ('BACK', bx0, bx1, back_front, y1 - back_gap)]
-    # Across under a finished end, between the front and back strips.
+    # Across under a finished end, behind the front strip.
     ix0, ix1 = sx0, sx1
     if left < 0.0:
-        boxes.append(('END', x0, x0 + end_w, front_back + g, back_front - g))
+        boxes.append(('END', x0, x0 + end_w, front_back + g, end_back))
         ix0 = x0 + end_w + g
     if right < 0.0:
-        boxes.append(('END', x1 - end_w, x1, front_back + g, back_front - g))
+        boxes.append(('END', x1 - end_w, x1, front_back + g, end_back))
         ix1 = x1 - end_w - g
     if mid_w > 0.0 and back_front - front_back > mid_w + 1e-6:
         mid = (front_back + back_front) / 2.0
