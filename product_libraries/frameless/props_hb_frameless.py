@@ -3076,9 +3076,9 @@ class Frameless_Scene_Props(PropertyGroup):
         default=False)  # type: ignore
     scribe_filler_toe_kick_piece: BoolProperty(
         name="Toe Kick Piece",
-        description=("New wall scribe fillers on a base or tall cabinet come "
-                     "in with a kick piece under the face. Off, the filler "
-                     "stops at the toe kick"),
+        description=("New wall scribe fillers and voided corners on a base "
+                     "or tall cabinet come in with a kick piece under the "
+                     "face. Off, they stop at the toe kick"),
         default=False)  # type: ignore
 
     base_exterior: EnumProperty(name="Base Exterior",

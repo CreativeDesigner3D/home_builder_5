@@ -276,6 +276,12 @@ def _filler_top_return():
     return prop_proxy.computed(get, set, type='BOOLEAN')
 
 
+def _has_kick_piece(owner):
+    """A filler or voided corner that can carry its own kick."""
+    return ('Toe Kick Piece' in owner.id_data
+            and float(owner.id_data.get('Toe Kick Height', 0.0)) > 0.0)
+
+
 def _scribe_filler_on_case(owner):
     return (_scribe_filler(owner)
             and not owner.id_data.get('Flush With Doors', True))
@@ -1204,6 +1210,7 @@ def _register_schemas():
         'top_return': _filler_top_return(),
         'trim_scribe': _filler_trim_scribe(),
         'flush_with_doors': P.flag('Flush With Doors', True),
+        'toe_kick_piece': P.flag('Toe Kick Piece', True),
         'applied_filler': _applied_filler(),
         'left_width': _angled_filler_width('LEFT'),
         'right_width': _angled_filler_width('RIGHT'),
@@ -1414,6 +1421,7 @@ PRODUCT_FIELDS = (
     ('bool', 'top_return', "Top Return", {'when': _scribe_filler}),
     ('distance', 'trim_scribe', "Wall Trim Scribe", {'when': _scribe_filler}),
     ('bool', 'flush_with_doors', "Flush With Doors", {'when': _scribe_filler}),
+    ('bool', 'toe_kick_piece', "Toe Kick Piece", {'when': _has_kick_piece}),
     ('enum', 'applied_filler', "Applied Filler",
      {'when': _scribe_filler_on_case}),
 )

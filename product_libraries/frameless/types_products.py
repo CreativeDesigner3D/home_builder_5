@@ -1171,8 +1171,9 @@ def scribe_filler_flush_with_doors():
 
 
 def scribe_filler_toe_kick_piece():
-    """Whether the room's new wall scribe fillers on a base or tall
-    come in with a kick piece under the face (Cabinet Sizes)."""
+    """Whether the room's new wall scribe fillers and voided corners on
+    a base or tall come in with a kick piece under the face (Cabinet
+    Sizes)."""
     props = getattr(bpy.context.scene, 'hb_frameless', None)
     return bool(getattr(props, 'scribe_filler_toe_kick_piece', False))
 
@@ -1515,7 +1516,7 @@ def _solve_voided_corner(root, parts, dim_x, dim_y, dim_z):
     is that wide each way. The face along the back wall laps the end of
     the other, so the joint reads closed from the room. A return stands
     behind each face's outer edge against the cabinet beside it; a base
-    or tall has a kick under each face, set back; any of them can be
+    or tall can have a kick under each face, set back; any of them can be
     closed over the top or under the bottom of the void."""
     mt = float(_prompt(root, 'Material Thickness', inch(0.75)))
     ld = float(_prompt(root, 'Left Depth', inch(24)))
@@ -1526,6 +1527,8 @@ def _solve_voided_corner(root, parts, dim_x, dim_y, dim_z):
     tks = float(_prompt(root, 'Toe Kick Setback', 0.0))
     top_on = bool(root.get('Top Panel', False))
     bottom_on = bool(root.get('Bottom Panel', False))
+    # Corners built before the option have their kicks.
+    kick_on = tkh > 0.0 and bool(root.get('Toe Kick Piece', True))
 
     # The faces' fronts, in the door plane of each run.
     fx = ld + FRONT_THICKNESS        # side-wall run's doors (an X)
@@ -1552,12 +1555,12 @@ def _solve_voided_corner(root, parts, dim_x, dim_y, dim_z):
     if part is not None:
         _set_part(part, (fx - tks - mt, fy + tks, 0.0), length=tkh,
                   width=dim_x - fx + tks + mt, thickness=mt,
-                  visible=tkh > 0.0)
+                  visible=kick_on)
     part = parts.get('VC_KICK_SIDE')
     if part is not None:
         _set_part(part, (fx - tks - mt, fy + tks, 0.0), length=tkh,
                   width=dim_y + fy + tks, thickness=mt,
-                  visible=tkh > 0.0)
+                  visible=kick_on)
 
     # Returns inside the void, against the first cabinet of each run,
     # between the panels where those are on.
@@ -1586,6 +1589,12 @@ def _solve_voided_corner(root, parts, dim_x, dim_y, dim_z):
         _set_part(part, (0.0, 0.0, z), length=pw, width=pd,
                   thickness=mt, visible=on)
         _set_modifier(part, 'Corner Notch', notch)
+
+    # With no kicks the cage clears the toe kick space, so a base
+    # running on under the corner can be clicked.
+    from . import solver_frameless as sf
+    sf.set_cage_clamp(root, sf.KICK_CLEAR_MOD, sf.KICK_CLEAR_GROUP,
+                      'Floor', 'Z', tkh, tkh > 0.0 and not kick_on)
 
 
 class VoidedCorner(Product):
@@ -1617,6 +1626,8 @@ class VoidedCorner(Product):
                                 if on_floor else 0.0)
         self.toe_kick_setback = (props.default_toe_kick_setback
                                  if on_floor else 0.0)
+        self.kick_piece = (scribe_filler_toe_kick_piece()
+                           and props.default_toe_kick_type != 'Ladder Style')
 
     def create(self, name="Voided Corner"):
         self.create_product(name)
@@ -1632,6 +1643,7 @@ class VoidedCorner(Product):
         self.add_property('Toe Kick Height', 'DISTANCE', self.toe_kick_height)
         self.add_property('Toe Kick Setback', 'DISTANCE',
                           self.toe_kick_setback)
+        self.add_property('Toe Kick Piece', 'CHECKBOX', self.kick_piece)
         self.add_property('Top Panel', 'CHECKBOX', False)
         self.add_property('Bottom Panel', 'CHECKBOX',
                           self.cabinet_type == 'UPPER')
