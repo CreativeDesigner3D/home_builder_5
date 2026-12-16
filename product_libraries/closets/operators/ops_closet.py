@@ -7662,7 +7662,8 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
         self._placement_dim_specs = []
         target = types_closets.slab_target(self.hit_object)
         if target is not None:
-            types_closets.seed_slab_from_options(obj, self.hit_object)
+            target = types_closets.seed_slab_from_options(
+                obj, self.hit_object, target)
             types_closets.set_slab_on(obj, target)
             sp = obj.hb_closet_slab
             self._note = "Slab Countertop on %s  -  %s x %s" % (
@@ -7671,8 +7672,12 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
                                       + sp.overhang_right),
                 types_closets._in_str(sp.depth + sp.overhang_front))
         elif self.hit_location is not None:
-            if types_closets.PROP_SLAB_WALL_END + 'left' in obj:
+            ends = [key for prop in (types_closets.PROP_SLAB_WALL_END,
+                                     types_closets.PROP_SLAB_RUN_END)
+                    for key in (prop + 'left', prop + 'right') if key in obj]
+            if ends:
                 types_closets.release_slab_wall_ends(obj)
+                types_closets.release_slab_run_ends(obj)
                 types_closets.layout_slab_countertop(obj)
             obj.matrix_world = Matrix.Translation(self.hit_location)
             obj[types_closets.PROP_SLAB_LEFT_SHIFT] = 0.0
@@ -7746,6 +7751,7 @@ class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
             # Down now: open it over the sinks and cooktops it covers.
             types_closets.layout_slab_countertop(obj)
             slab_joints.sync(context.scene)
+            types_closets.joint_long_slab(obj, context.scene)
             for other in context.selected_objects:
                 other.select_set(False)
             obj.select_set(True)

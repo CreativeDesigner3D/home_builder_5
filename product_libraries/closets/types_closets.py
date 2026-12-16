@@ -2300,6 +2300,7 @@ def set_slab_on_wall(obj, wall_obj, x, width, thickness, on_front,
     base cabinet height and with the countertop Options. An open end (left
     and right as seen facing the top) has nothing standing against it: it
     is finished, flush at the width given."""
+    release_slab_run_ends(obj)
     _seed_slab_range_ends(obj, None)
     _seed_slab_options(obj, [])
     sp = obj.hb_closet_slab
@@ -2329,16 +2330,189 @@ def release_slab_wall_ends(obj):
             del obj[flag]
 
 
-def seed_slab_from_options(obj, hit_obj):
+# What a carried slab's end was set up for by the run it is over ("WALL",
+# "BUTT", "FRIDGE", "RANGE" or "FINISHED"), so one carried on elsewhere
+# gives it up.
+PROP_SLAB_RUN_END = 'hb_slab_run_end_'
+
+
+def release_slab_run_ends(obj):
+    """Put back the ends _seat_slab_on_run set up."""
+    from . import slab_corners
+    sp = obj.hb_closet_slab
+    for key in ('left', 'right'):
+        if PROP_SLAB_RUN_END + key not in obj:
+            continue
+        del obj[PROP_SLAB_RUN_END + key]
+        sp[key + '_finished_end'] = False
+        sp['overhang_' + key] = 0.0
+        for setting in ('edge_' + key, 'edge_splash_' + key):
+            if setting in sp:
+                del sp[setting]
+        for prop in (PROP_SLAB_SCRIBE, slab_corners.PROP_SQUARE):
+            if prop + key in obj:
+                del obj[prop + key]
+
+
+def _met_at_corner(wall_obj, side, x, depth, run):
+    """What a run's end at x on a wall comes up to around a corner there,
+    or in it: 'BASE' for base cabinets its top meets, 'TALL' for a tall
+    cabinet, None when the end stands clear."""
+    from ...hb_types import GeoNodeWall
+    from ..frameless.operators import ops_countertop as ff_ct
+    other = GeoNodeWall(wall_obj).get_connected_wall(
+        side, include_loop_seam=True)
+    inv = wall_obj.matrix_world.inverted()
+    met = None
+    for on, room in ((wall_obj, _SLAB_RUN_TOL * 8.0),
+                     (other.obj if other is not None else None,
+                      ff_ct.BLIND_FILLER_ROOM)):
+        for cab in on.children if on is not None else ():
+            kind = cab.get('CABINET_TYPE')
+            if kind not in ('BASE', 'TALL') or cab in run:
+                continue
+            dims = _cage_dims(cab)
+            if dims is None:
+                continue
+            to_wall = inv @ cab.matrix_world
+            pts = [to_wall @ Vector((px, py, 0.0))
+                   for px in (0.0, dims[0]) for py in (0.0, -dims[1])]
+            x0, x1 = min(p.x for p in pts), max(p.x for p in pts)
+            y0, y1 = min(p.y for p in pts), max(p.y for p in pts)
+            # Standing past this end, or round the corner in front of it.
+            past = (x0 - x if side == 'right' else x - x1)
+            reach = (x1 - x if side == 'right' else x - x0)
+            if on is wall_obj:
+                near = abs(past) <= room and y1 > -depth
+            else:
+                near = (past <= room and reach > -depth
+                        and y1 > -(depth + room) and y0 < 0.0)
+            if near:
+                if kind == 'TALL':
+                    return 'TALL'
+                met = 'BASE'
+    return met
+
+
+def _seat_slab_on_run(obj, cab, run, target):
+    """Finish a laminate slab's ends over a run of cabinets on a wall as
+    Add Countertops would, and return what it covers with them. An end
+    running into a wall goes to it with the trim scribe, one against a
+    tall cabinet stays raw, and one with nothing beside it is finished
+    with the side overhang, less beside a refrigerator and none beside a
+    range. An end coming to other cabinets at a corner is left for the
+    joint there."""
+    from ... import hb_project
+    from ...hb_types import GeoNodeWall, is_curved_wall
+    from ..frameless.countertop_products import _enum
+    from ..frameless.operators import ops_countertop as ff_ct
+    from . import slab_corners
+    props = hb_project.get_main_scene().hb_frameless
+    wall_obj = cab.parent
+    if (target is None or not ff_ct.uses_laminate_rules(props)
+            or wall_obj is None or not wall_obj.get('IS_WALL_BP')
+            or abs(cab.rotation_euler.z) > 0.1 or is_curved_wall(wall_obj)):
+        return target
+    frame, width, depth, label = target
+    wall = GeoNodeWall(wall_obj)
+    length = wall.get_input('Length')
+    was = (wall_obj.matrix_world.inverted() @ frame).translation.x
+    x0, x1, panel_l, panel_r = ff_ct.extend_run_ends(
+        wall_obj, run, was, was + width, _cage_dims(cab)[2])
+    tall = ff_ct.find_adjacent_tall_cabinets(wall_obj, run)
+    at_range = ff_ct.range_beside(wall_obj, x0, x1)
+    at_fridge = ff_ct.refrigerator_beside(wall_obj, x0, x1)
+    ends, kinds = [x0, x1], [None, None]
+    for i, side in enumerate(('left', 'right')):
+        gap = x0 if side == 'left' else length - x1
+        other = wall.get_connected_wall(side, include_loop_seam=True)
+        inside = False
+        if other is not None and not is_curved_wall(other.obj):
+            turn = (ff_ct._angled_corner_turn(other.obj, wall_obj)
+                    if side == 'left'
+                    else ff_ct._angled_corner_turn(wall_obj, other.obj))
+            inside = turn > math.radians(5.0)
+        met = _met_at_corner(wall_obj, side, ends[i], depth, run)
+        if at_range[i]:
+            kinds[i] = 'RANGE'
+        elif tall[i] or (panel_l, panel_r)[i]:
+            kinds[i] = 'BUTT'
+        elif inside and gap <= ff_ct.WALL_END_TOL:
+            kinds[i] = None if met == 'BASE' else 'WALL'
+        elif met is not None:
+            kinds[i] = 'BUTT' if met == 'TALL' else None
+        else:
+            kinds[i] = 'FRIDGE' if at_fridge[i] else 'FINISHED'
+    sp = obj.hb_closet_slab
+    for i, side in enumerate(('left', 'right')):
+        kind = kinds[i]
+        if kind is None:
+            continue
+        obj[PROP_SLAB_RUN_END + side] = kind
+        sp[side + '_finished_end'] = kind != 'WALL'
+        sp['overhang_' + side] = {
+            'FINISHED': props.countertop_overhang_sides,
+            'FRIDGE': props.countertop_fridge_overhang}.get(kind, 0.0)
+        if kind == 'FRIDGE':
+            obj[slab_corners.PROP_SQUARE + side] = 1
+        elif kind == 'BUTT':
+            for setting in ('edge_' + side, 'edge_splash_' + side):
+                sp[setting] = _enum(sp, setting, 'OFF')
+        elif kind == 'WALL':
+            scribe = props.countertop_trim_scribe
+            # Its other end butts a top round a corner, so it can't slide.
+            far = ends[1 - i] if i else length - ends[1]
+            if kinds[1 - i] is None and far > ff_ct.WALL_END_TOL:
+                scribe = max(scribe, ff_ct.BUTTED_WALL_SCRIBE)
+            obj[PROP_SLAB_SCRIBE + side] = scribe
+            ends[i] = -scribe if side == 'left' else length + scribe
+    return (frame @ Matrix.Translation((ends[0] - was, 0.0, 0.0)),
+            ends[1] - ends[0], depth, label)
+
+
+def joint_long_slab(obj, scene=None):
+    """Cut a slab set down from the countertop Options with field joints
+    where it is longer than their Max Length, on cabinet seams where it
+    can be, as Add Countertops does. Returns its pieces, left to right."""
+    from ... import hb_project
+    from ..common import countertop_common
+    from ..frameless.operators import ops_countertop as ff_ct
+    from . import slab_joints
+    props = hb_project.get_main_scene().hb_frameless
+    if not obj.get(PROP_SLAB_SEEDED) or not ff_ct.uses_laminate_rules(props):
+        return [obj]
+    seams = []
+    wall_obj = slab_wall(obj.parent)
+    if wall_obj is not None:
+        to_slab = obj.matrix_world.inverted() @ wall_obj.matrix_world
+        if to_slab.col[0].x > 0.999:
+            seams = [(to_slab @ Vector((x, 0.0, 0.0))).x
+                     for x in ff_ct.cabinet_seams(wall_obj)]
+    joints = countertop_common.auto_joints(
+        0.0, GeoNodeCutpart(obj).get_input('Length'),
+        props.countertop_max_length, seams,
+        slab_joints.opening_spans(obj, scene), ff_ct.JOINT_CUTOUT_CLEAR)
+    pieces, start = [obj], 0.0
+    for x in joints:
+        right = slab_joints.split(pieces[-1], x - start, scene)
+        if right is not None:
+            pieces.append(right)
+            start = x
+    return pieces
+
+
+def seed_slab_from_options(obj, hit_obj, target=None):
     """While a slab is carried over base cabinets it takes the countertop
     Options - thickness, front and side overhangs (a laminate top's
     front off the door faces, as Add Countertops measures it) and the
     splash - so it comes out as Add Countertops would build it. Over a
     closet it goes back to the closet's own defaults. Written past the
-    update callbacks: set_slab_on lays it out next."""
+    update callbacks: set_slab_on lays it out next. Returns ``target``
+    (slab_target's) with the ends it was given."""
     sp = obj.hb_closet_slab
     cab = _frameless_cabinet(hit_obj)
     release_slab_wall_ends(obj)
+    release_slab_run_ends(obj)
     _seed_slab_range_ends(obj, cab)
     if cab is None:
         if obj.get(PROP_SLAB_SEEDED):
@@ -2355,13 +2529,14 @@ def seed_slab_from_options(obj, hit_obj):
             sp['construction'] = 0
             sp['laminate_edge'] = 1
             slab_buildup.release(obj)
-        return
+        return target
     try:
         run = [o for o in _cabinet_run(cab)
                if o.get('IS_FRAMELESS_CABINET_CAGE')]
         _seed_slab_options(obj, run or [cab])
     except Exception:
-        return
+        return target
+    return _seat_slab_on_run(obj, cab, run or [cab], target)
 
 
 def _range_beside_run(cab):
