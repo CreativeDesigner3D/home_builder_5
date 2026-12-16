@@ -216,6 +216,7 @@ def _update_starter_height(self, context):
         if abs(want - self.height) > 1e-5:
             self.height = want
             return
+        types_closets.carry_run_size(self.id_data, 'height')
     _update_starter_prop(self, context)
 
 
@@ -232,10 +233,11 @@ def _system_default_height(attr):
 def _update_starter_depth(self, context):
     """Starter depth changed: no shallower than the system's panel."""
     from . import types_closets
-    if (id(self.id_data) not in types_closets._RECALCULATING
-            and self.depth < const.PANEL_MIN_DEPTH - 1e-5):
-        self.depth = const.PANEL_MIN_DEPTH
-        return
+    if id(self.id_data) not in types_closets._RECALCULATING:
+        if self.depth < const.PANEL_MIN_DEPTH - 1e-5:
+            self.depth = const.PANEL_MIN_DEPTH
+            return
+        types_closets.carry_run_size(self.id_data, 'depth')
     _update_starter_prop(self, context)
 
 

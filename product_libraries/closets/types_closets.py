@@ -3216,6 +3216,7 @@ class ClosetStarter(GeoNodeCage):
             # while this starter is in _RECALCULATING.
             self._migrate_double_panel_numbering()
             self._migrate_center_back_meaning()
+            take_shared_bay_sizes(self.obj)
             for bay_obj in self._sorted_bays():
                 bp = bay_obj.hb_closet_bay
                 if not bp.unlock_height:
@@ -10454,6 +10455,74 @@ def _opening_at_height(bay, world_z, tol):
         if d < gap:
             best, gap = child, d
     return best
+
+
+# Run sizes are left alone while a closet is being dragged, so a cancel
+# has only the bay's own figures to put back.
+_HOLD_RUN_SIZES = set()
+
+
+def hold_run_sizes(root, hold):
+    if hold:
+        _HOLD_RUN_SIZES.add(root.name)
+    else:
+        _HOLD_RUN_SIZES.discard(root.name)
+
+
+def shared_bay_size(root, attr):
+    """The 'height' or 'depth' every bay of a run has been given as its
+    own, or None when any bay still follows the run or they differ.
+
+    Heights count only where the whole run stands on the floor: hung bays
+    are measured down from the run height, which is their hang line."""
+    bays = [b.hb_closet_bay for b in _run_bays(root)]
+    if not bays or not all(getattr(b, 'unlock_' + attr) for b in bays):
+        return None
+    if attr == 'height' and (
+            root.hb_closet_starter.closet_type == 'HANGING'
+            or not all(b.floor_mounted for b in bays)):
+        return None
+    sizes = [float(getattr(b, attr)) for b in bays]
+    if max(sizes) - min(sizes) > 1e-5:
+        return None
+    return sizes[0]
+
+
+def _write_size(props, attr, value):
+    setattr(props, attr, value)
+    if attr == 'height':
+        props['height_preset'] = const.panel_height_preset_index(
+            const.nearest_panel_height_key(value))
+
+
+def take_shared_bay_sizes(root):
+    """When every bay was given the same size, that is the run's size:
+    its labels, outline and fields read it. Call inside a solve."""
+    if root.name in _HOLD_RUN_SIZES:
+        return
+    sp = root.hb_closet_starter
+    for attr in ('height', 'depth'):
+        size = shared_bay_size(root, attr)
+        if size is not None and abs(size - getattr(sp, attr)) > 1e-5:
+            _write_size(sp, attr, size)
+
+
+def carry_run_size(root, attr):
+    """A size set on the run reaches bays that were all given one size of
+    their own. Bays that differ from each other keep what they have."""
+    size = float(getattr(root.hb_closet_starter, attr))
+    shared = shared_bay_size(root, attr)
+    if shared is None or abs(shared - size) <= 1e-5:
+        return
+    rid = id(root)
+    held = rid in _RECALCULATING
+    _RECALCULATING.add(rid)
+    try:
+        for bay in _run_bays(root):
+            _write_size(bay.hb_closet_bay, attr, size)
+    finally:
+        if not held:
+            _RECALCULATING.discard(rid)
 
 
 def _run_bays(root):

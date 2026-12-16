@@ -686,6 +686,9 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
         self._px_per_unit = max(self._axis2d.length, 1e-6)
         self._axis2d.normalize()
         self._snapshot = self._take_snapshot(b)
+        root = bpy.data.objects.get(b['root'])
+        if root is not None:
+            types_closets.hold_run_sizes(root, True)
         self._show_bay_widths()
 
     def _show_bay_widths(self):
@@ -920,6 +923,7 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
                     bp.height = max(self._min_bay_height(root, bay),
                                     bp.height + delta)
             sp.height = new_h
+            types_closets.carry_run_size(root, 'height')
             root['hb_last_height'] = new_h
 
         self._write_guarded(root, _write)
@@ -1361,9 +1365,13 @@ class hb_closets_OT_grab_drag(bpy.types.Operator):
         if not self._drag_active:
             return
         b = self._drag_boundary
+        root = bpy.data.objects.get(b['root'])
+        if root is not None:
+            types_closets.hold_run_sizes(root, False)
+            if commit and b['kind'] in ('BAY_TOP', 'BAY_BOT'):
+                types_closets.recalculate_closet_starter(root)
         if not commit:
             snap = self._snapshot
-            root = bpy.data.objects.get(b['root'])
             if root is not None:
                 sp = root.hb_closet_starter
                 if b['kind'] == 'PANEL':
