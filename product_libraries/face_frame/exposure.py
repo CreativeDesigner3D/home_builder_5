@@ -16,6 +16,8 @@ on that side, with the wall scribe.
 Back exposure is reduced to UNEXPOSED-when-wall-parented; partial
 backs don't show up in practice.
 """
+import math
+
 import bpy
 from contextlib import contextmanager
 from mathutils import Vector
@@ -176,13 +178,46 @@ def _arc_side_exposure(cab_obj, side):
     return (state, False, False)
 
 
+def _on_back_face(obj):
+    """True for a direct child of a straight wall standing on the wall's
+    back face: turned 180 degrees, so it runs the other way along it."""
+    parent = obj.parent
+    if parent is None or not parent.get('IS_WALL_BP'):
+        return False
+    turn = abs(math.remainder(obj.rotation_euler.z, 2.0 * math.pi))
+    return (abs(turn - math.pi) < 0.1
+            and not hb_types.is_curved_wall(parent))
+
+
+def _face_xy(obj):
+    """obj's location along and out from the wall face it stands on, seen
+    from in front of that face: its own location on a wall's front, the
+    same reading taken from the far end on its back."""
+    x, y = obj.location.x, obj.location.y
+    if not _on_back_face(obj):
+        return x, y
+    try:
+        wall = hb_types.GeoNodeWall(obj.parent)
+        return (wall.get_input('Length') - x,
+                wall.get_input('Thickness') - y)
+    except Exception:
+        return x, y
+
+
+def _run_siblings(obj):
+    """The other children of obj's parent that stand on the same face."""
+    back = _on_back_face(obj)
+    return [sib for sib in obj.parent.children
+            if sib is not obj and _on_back_face(sib) == back]
+
+
 def _neighbor_xspan(obj):
-    """(x_min, x_max) in parent-wall local space, or None if obj is
-    neither a face-frame carcass cabinet nor an appliance. Cabinets and
-    appliances grow +X from location.x. Applied panels are excluded -
-    see _is_face_frame_carcass.
+    """(x_min, x_max) along the face obj stands on (_face_xy), or None if
+    obj is neither a face-frame carcass cabinet nor an appliance.
+    Cabinets and appliances grow +X from there. Applied panels are
+    excluded - see _is_face_frame_carcass.
     """
-    x = obj.location.x
+    x = _face_xy(obj)[0]
     if _is_face_frame_carcass(obj):
         return (x, x + obj.face_frame_cabinet.width)
     if obj.get('IS_APPLIANCE'):
@@ -269,11 +304,12 @@ _WALL_LATERAL_TOL = units.inch(0.5)
 
 
 def _end_abuts_wall(cab_obj, side):
-    """True when a free-standing cabinet's left/right end face sits
-    flush against a wall face - the peninsula anchor. That end is
-    covered by the wall, so it reads UNEXPOSED with the wall scribe.
+    """True when a cabinet's left/right end face sits flush against a
+    wall face - a free-standing run's peninsula anchor, or the corner
+    beside a cabinet on a wall's back face. That end is covered by the
+    wall, so it reads UNEXPOSED with the wall scribe.
     """
-    if cab_obj.parent is not None:
+    if cab_obj.parent is not None and not _on_back_face(cab_obj):
         return False
     if not _is_face_frame_carcass(cab_obj):
         return False
@@ -536,22 +572,23 @@ def kick_continues_past_end(cab_obj, side):
     kick_h = getattr(cab, 'toe_kick_height', 0.0)
     parent = cab_obj.parent
 
-    if parent is None:
+    if parent is None or _on_back_face(cab_obj):
         if _end_abuts_wall(cab_obj, side):
             return True
-    else:
-        cab_x = cab_obj.location.x
-        if side == 'left' and cab_x <= EPS:
-            return True
-        wall_length = _wall_length(parent)
-        if (side == 'right' and wall_length is not None
-                and cab_x + cab.width >= wall_length - EPS):
-            return True
+    if parent is not None:
+        cab_x = _face_xy(cab_obj)[0]
+        if not _on_back_face(cab_obj):
+            if side == 'left' and cab_x <= EPS:
+                return True
+            wall_length = _wall_length(parent)
+            if (side == 'right' and wall_length is not None
+                    and cab_x + cab.width >= wall_length - EPS):
+                return True
         # Run neighbour on the same wall: its near edge lands on ours.
         cab_z = cab_obj.location.z
         target_x = cab_x if side == 'left' else cab_x + cab.width
-        for sib in parent.children:
-            if sib is cab_obj or not _is_face_frame_carcass(sib):
+        for sib in _run_siblings(cab_obj):
+            if not _is_face_frame_carcass(sib):
                 continue
             xspan = _neighbor_xspan(sib)
             if xspan is None:
@@ -617,13 +654,13 @@ def end_kick_inset_closure(cab_obj, side, setback):
         return None
     cab = cab_obj.face_frame_cabinet
     kick_h = getattr(cab, 'toe_kick_height', 0.0)
-    cab_x = cab_obj.location.x
+    cab_x, cab_y = _face_xy(cab_obj)
     cab_z = cab_obj.location.z
     target_x = cab_x if side == 'left' else cab_x + cab.width
     own_front = _side_front_y(cab_obj, side)
     other_side = 'right' if side == 'left' else 'left'
-    for sib in parent.children:
-        if sib is cab_obj or not _is_face_frame_carcass(sib):
+    for sib in _run_siblings(cab_obj):
+        if not _is_face_frame_carcass(sib):
             continue
         if _is_corner_cabinet(sib):
             continue
@@ -654,7 +691,7 @@ def end_kick_inset_closure(cab_obj, side, setback):
                    '') == 'UNFINISHED':
             gap = max(0.0, getattr(sib_cab, other_side + '_scribe', 0.0))
         return {
-            'y': face - cab_obj.location.y,
+            'y': face - cab_y,
             'finish_t': max(0.0, finish_t),
             'gap': gap,
         }
@@ -1059,14 +1096,14 @@ _DEPTH_TOL = units.inch(0.125)
 
 
 def _side_front_y(cab_obj, side):
-    """Front plane Y of one end of a face-frame carcass in its parent's
-    local space. An unlocked side depth (angled front) wins over the
+    """Front plane Y of one end of a face-frame carcass, out from the
+    wall face it stands on (_face_xy). An unlocked side depth (angled front) wins over the
     cabinet depth at that end."""
     cab = cab_obj.face_frame_cabinet
     depth = cab.depth
     if getattr(cab, f'unlock_{side}_depth', False):
         depth = getattr(cab, f'{side}_depth', depth)
-    return cab_obj.location.y - depth
+    return _face_xy(cab_obj)[1] - depth
 
 
 def _side_exposure(cab_obj, side):
@@ -1110,16 +1147,22 @@ def _side_exposure(cab_obj, side):
         return _arc_side_exposure(cab_obj, side)
 
     cab = cab_obj.face_frame_cabinet
-    cab_x = cab_obj.location.x
+    cab_x = _face_xy(cab_obj)[0]
     cab_z = cab_obj.location.z
     cab_w = cab.width
     cab_h = cab.height
-    wall_length = _wall_length(parent)
 
-    if side == 'left' and cab_x <= EPS:
-        return ('UNEXPOSED', False, True)
-    if side == 'right' and wall_length is not None and (cab_x + cab_w) >= (wall_length - EPS):
-        return ('UNEXPOSED', False, True)
+    if _on_back_face(cab_obj):
+        # A wall's ends are where its front face's corners are, not its
+        # back's: go by the wall the end stands against.
+        if _end_abuts_wall(cab_obj, side):
+            return ('UNEXPOSED', False, True)
+    else:
+        wall_length = _wall_length(parent)
+        if side == 'left' and cab_x <= EPS:
+            return ('UNEXPOSED', False, True)
+        if side == 'right' and wall_length is not None and (cab_x + cab_w) >= (wall_length - EPS):
+            return ('UNEXPOSED', False, True)
 
     target_x = cab_x if side == 'left' else cab_x + cab_w
     own_front = _side_front_y(cab_obj, side)
@@ -1132,9 +1175,7 @@ def _side_exposure(cab_obj, side):
     dishwasher_seen = False
     hood_seen = False
 
-    for sib in parent.children:
-        if sib is cab_obj:
-            continue
+    for sib in _run_siblings(cab_obj):
         xspan = _neighbor_xspan(sib)
         if xspan is None:
             continue
@@ -1430,13 +1471,11 @@ def _find_immediate_face_frame_neighbors(cab_obj):
             elif abs(other[0] - span[1]) <= ARC_TOUCH:
                 right = sib
         return (left, right)
-    cab_x = cab_obj.location.x
+    cab_x = _face_xy(cab_obj)[0]
     cab_w = cab_obj.face_frame_cabinet.width
     left = None
     right = None
-    for sib in cab_obj.parent.children:
-        if sib is cab_obj:
-            continue
+    for sib in _run_siblings(cab_obj):
         if not _is_face_frame_carcass(sib):
             continue
         xspan = _neighbor_xspan(sib)
@@ -1449,15 +1488,15 @@ def _find_immediate_face_frame_neighbors(cab_obj):
     return (left, right)
 
 
-def _find_immediate_face_frame_neighbors_of_point(parent_obj, target_x):
-    """Returns face-frame cabinet siblings of parent_obj whose left or
-    right edge touches target_x. Used by the appliance placement hook
-    where the placed object isn't itself a cabinet.
+def _find_immediate_face_frame_neighbors_of_point(obj, target_x):
+    """Returns face-frame cabinets on the same wall face as obj whose
+    left or right edge touches target_x. Used by the appliance placement
+    hook where the placed object isn't itself a cabinet.
     """
     hits = []
-    if parent_obj is None:
+    if obj.parent is None:
         return hits
-    for sib in parent_obj.children:
+    for sib in _run_siblings(obj):
         if not _is_face_frame_carcass(sib):
             continue
         xspan = _neighbor_xspan(sib)
@@ -1587,7 +1626,7 @@ def recalc_after_appliance_placement(app_obj):
         return
     touched = set()
     for x in xspan:
-        for sib in _find_immediate_face_frame_neighbors_of_point(parent, x):
+        for sib in _find_immediate_face_frame_neighbors_of_point(app_obj, x):
             touched.add(sib)
     if not touched:
         return
