@@ -92,6 +92,42 @@ def change(obj):
         types.layout_slab_countertop(top)
 
 
+def size_of(obj, name):
+    """One of a slab's own build-up sizes (_SIZES); a slab that isn't
+    built up reads the Options' it would take."""
+    sizes = obj.get(PROP_BUILDUP)
+    if sizes is not None and name in sizes:
+        return float(sizes[name])
+    props = _options()
+    return float(getattr(props, 'countertop_buildup_' + (
+        'back_gap' if name == 'clearance' else name)))
+
+
+def set_size(obj, name, value):
+    """Give a built-up slab a strip size of its own, and every slab
+    joined to it, so the strips run on through the joints."""
+    from . import slab_joints
+    if PROP_BUILDUP not in obj or abs(size_of(obj, name) - value) < 1e-7:
+        return
+    for top in slab_joints.joined_to(obj):
+        if PROP_BUILDUP in top:
+            top[PROP_BUILDUP][name] = float(value)
+            sync(top)
+
+
+def set_thickness(obj, value):
+    """Give a slab a thickness of its own, and every slab joined to
+    it."""
+    from . import slab_joints
+    types = _types()
+    if abs(float(obj.get(types.PROP_SLAB_THICKNESS, 0.0)) - value) < 1e-7:
+        return
+    # Found before any of them changes and stops lining up.
+    for top in slab_joints.joined_to(obj):
+        top[types.PROP_SLAB_THICKNESS] = float(value)
+        types.layout_slab_countertop(top)
+
+
 def is_self_edge(obj):
     sp = obj.hb_closet_slab
     return sp.construction == 'BUILT_UP' and sp.laminate_edge == 'SELF'

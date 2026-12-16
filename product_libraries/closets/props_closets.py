@@ -721,6 +721,41 @@ def _update_slab_build(self, context):
     _update_slab_joints(self, context)
 
 
+def _slab_buildup_size(name, label, description):
+    """One build-up strip size of a placed slab, kept with the rest of
+    what it is built from."""
+    def _get(self):
+        from . import slab_buildup
+        return slab_buildup.size_of(self.id_data, name)
+
+    def _set(self, value):
+        from . import slab_buildup
+        slab_buildup.set_size(self.id_data, name, value)
+    return FloatProperty(
+        name=label, description=description, min=0.0, unit='LENGTH',
+        precision=4, get=_get, set=_set)
+
+
+def _get_slab_thickness(self):
+    from ... import hb_types
+    return hb_types.GeoNodeCutpart(self.id_data).get_input('Thickness')
+
+
+def _set_slab_thickness(self, value):
+    from . import slab_buildup
+    slab_buildup.set_thickness(self.id_data, value)
+
+
+def _get_slab_radius(self):
+    from . import slab_corners
+    return slab_corners.radius_for(self.id_data)
+
+
+def _set_slab_radius(self, value):
+    from . import slab_corners
+    slab_corners.set_radius(self.id_data, value)
+
+
 def _slab_end_update(side):
     """A slab end marked finished (or not): an exposed end gets the end
     overhang and no side splash, a covered one neither overhang nor
@@ -820,6 +855,37 @@ class Closet_Slab_Countertop_Props(PropertyGroup):
             ('PVC_3MM', "3mm Banding", "3mm edgebanding matching the top"),
         ],
         default='PVC_3MM', update=_update_slab_build)  # type: ignore
+    # What it is built to: the countertop Options' when it was placed.
+    thickness: FloatProperty(
+        name="Thickness",
+        description="Overall thickness of the countertop. Countertops "
+                    "joined to this one change with it",
+        min=inch(1.0), max=inch(6.0), unit='LENGTH', precision=4,
+        get=_get_slab_thickness, set=_set_slab_thickness)  # type: ignore
+    buildup_front: _slab_buildup_size(
+        'front', "Front Build-Up",
+        "Width of the build-up strip under the front edge and across the "
+        "finished ends. Countertops joined to this one change with it")  # type: ignore
+    buildup_middle: _slab_buildup_size(
+        'middle', "Middle Build-Up",
+        "Width of the build-up strip centred under the countertop. "
+        "Countertops joined to this one change with it")  # type: ignore
+    buildup_back: _slab_buildup_size(
+        'back', "Back Build-Up",
+        "Width of the build-up strip under the back edge. Countertops "
+        "joined to this one change with it")  # type: ignore
+    buildup_clearance: _slab_buildup_size(
+        'clearance', "Build-Up Clearance",
+        "How far the build-up stands off the wall at the back and at an "
+        "end with no finished edge. Countertops joined to this one change "
+        "with it")  # type: ignore
+    corner_radius: FloatProperty(
+        name="Corner Radius",
+        description="Radius of this countertop's finished corners. It "
+                    "follows the countertop Options until it is given one "
+                    "of its own",
+        min=0.0, unit='LENGTH', precision=4,
+        get=_get_slab_radius, set=_set_slab_radius)  # type: ignore
     # Each edge banded or not by hand; Automatic bands it if it shows.
     edge_front: EnumProperty(
         name="Front Edge", items=_SLAB_EDGE_ITEMS,

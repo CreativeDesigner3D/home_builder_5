@@ -18,6 +18,8 @@ PROP_CUT = 'hb_slab_corner_cut'
 # An end that keeps square corners whatever the Options say: one beside a
 # refrigerator (+ "left" / "right").
 PROP_SQUARE = 'hb_slab_square_'
+# A radius given to this slab alone, over the Options'.
+PROP_RADIUS = 'hb_slab_corner_radius'
 _ROUND_MOD = 'Corner Radius'
 # The cut runs out past the edges it meets, and through the top.
 _OUT = inch(0.25)
@@ -33,6 +35,30 @@ def _types():
 
 
 def radius_for(obj):
+    """The radius a seeded slab's finished corners take: its own when it
+    was given one, else the countertop Options'."""
+    if obj.get(_types().PROP_SLAB_SEEDED) and PROP_RADIUS in obj:
+        return max(float(obj[PROP_RADIUS]), 0.0)
+    return options_radius(obj)
+
+
+def set_radius(obj, value):
+    """Give a slab a corner radius of its own. Typing the Options' own
+    radius hands it back to them."""
+    if abs(value - options_radius(obj)) < 1e-6:
+        if PROP_RADIUS in obj:
+            del obj[PROP_RADIUS]
+    else:
+        obj[PROP_RADIUS] = float(value)
+    sync(obj)
+
+
+def can_round(obj):
+    """Whether the slab has a finished corner that can take a radius."""
+    return bool(corners(obj, 1.0, 1.0, 1.0))
+
+
+def options_radius(obj):
     """The radius a seeded slab's finished corners take from the
     countertop Options: 0 for square corners, a Standard (stone) room,
     or a slab that did not come from the Options."""

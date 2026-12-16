@@ -11,7 +11,7 @@ commands follow under Quick Actions, as on every other page.
 import bpy
 
 from ... import hb_types, units
-from . import materials_closets, types_closets
+from . import materials_closets, slab_corners, types_closets
 
 
 SOURCE_KEY = 'CLOSET_PARTS'
@@ -246,7 +246,13 @@ def _top_fields(top_obj, sized):
     if sized and top_obj.get(types_closets.PROP_SLAB_SEEDED):
         fields += [('enum', 'construction', "Construction"),
                    ('enum', 'laminate_edge', "Laminate Edge",
-                    {'when': lambda o: o.construction == 'BUILT_UP'})]
+                    {'when': lambda o: o.construction == 'BUILT_UP'}),
+                   ('distance', 'thickness', "Thickness")]
+        fields += [('distance', attr, label,
+                    {'when': lambda o: o.construction == 'BUILT_UP'})
+                   for attr, label in types_closets.SLAB_BUILDUP_FIELDS]
+        fields.append(('distance', 'corner_radius', "Corner Radius",
+                       {'when': lambda _o: slab_corners.can_round(top_obj)}))
     if sized:
         fields += [('distance', 'width', "Width"),
                    ('distance', 'depth', "Depth")]
@@ -255,7 +261,7 @@ def _top_fields(top_obj, sized):
             ('value', lambda _o: _cut_text(top_obj, 'Length'), "Cut Length"),
             ('value', lambda _o: _cut_text(top_obj, 'Width'), "Cut Depth"),
         ]
-        if sized:
+        if sized and not top_obj.get(types_closets.PROP_SLAB_SEEDED):
             fields.append(('value', lambda _o: _cut_text(top_obj, 'Thickness'),
                            "Thickness"))
     fields += [

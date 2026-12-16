@@ -26,7 +26,7 @@ from .. import const_closets as const
 from .. import types_closets
 from ...common import door_labels as DL
 from .. import drawer_boxes_closets
-from .. import slab_joints
+from .. import slab_corners, slab_joints
 from .. import materials_closets
 from .. import drop_dims_closets
 
@@ -7790,6 +7790,12 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
             box.prop(sp, 'construction')
             if sp.construction == 'BUILT_UP':
                 box.prop(sp, 'laminate_edge')
+                col = box.column(align=True)
+                for attr, label in types_closets.SLAB_BUILDUP_FIELDS:
+                    col.prop(sp, attr, text=label)
+            box.prop(sp, 'thickness')
+            if slab_corners.can_round(obj):
+                box.prop(sp, 'corner_radius')
         row = box.row(align=True)
         row.prop(sp, 'width')
         row.prop(sp, 'depth')
@@ -7799,8 +7805,9 @@ class hb_closets_OT_slab_countertop_prompts(bpy.types.Operator):
             unit_settings, cut.get_input('Length')))
         row.label(text="Depth: " + units.unit_to_string(
             unit_settings, cut.get_input('Width')))
-        row.label(text="Thickness: " + units.unit_to_string(
-            unit_settings, cut.get_input('Thickness')))
+        if not obj.get(types_closets.PROP_SLAB_SEEDED):
+            row.label(text="Thickness: " + units.unit_to_string(
+                unit_settings, cut.get_input('Thickness')))
         box.label(text="Overhang:")
         row = box.row(align=True)
         row.prop(sp, 'overhang_left', text="Left")

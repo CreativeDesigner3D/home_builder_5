@@ -1795,6 +1795,13 @@ PROP_SLAB_SCRIBE = 'hb_slab_scribe_'
 # The laminate a slab was given of its own, worn while the countertop
 # Options leave each top the material picked for it.
 PROP_SLAB_MATERIAL = 'hb_slab_material'
+# A built-up slab's own strip sizes, as its dialog and card list them.
+SLAB_BUILDUP_FIELDS = (
+    ('buildup_front', "Front Build-Up"),
+    ('buildup_middle', "Middle Build-Up"),
+    ('buildup_back', "Back Build-Up"),
+    ('buildup_clearance', "Build-Up Clearance"),
+)
 
 
 def is_slab_countertop(obj):
@@ -2342,7 +2349,9 @@ def seed_slab_from_options(obj, hit_obj):
                         PROP_SLAB_SEEDED):
                 if key in obj:
                     del obj[key]
-            from . import slab_buildup
+            from . import slab_buildup, slab_corners
+            if slab_corners.PROP_RADIUS in obj:
+                del obj[slab_corners.PROP_RADIUS]
             sp['construction'] = 0
             sp['laminate_edge'] = 1
             slab_buildup.release(obj)

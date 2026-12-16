@@ -438,7 +438,8 @@ def split(obj, x, scene=None):
                 del piece[key]
     for key in (types.PROP_SLAB_THICKNESS, types.PROP_SLAB_SIDE_OVERHANG,
                 types.PROP_SLAB_SEEDED, types.PROP_SLAB_MATERIAL,
-                slab_buildup.PROP_BUILDUP, PROP_FROM_DRAWN):
+                slab_buildup.PROP_BUILDUP, slab_corners.PROP_RADIUS,
+                PROP_FROM_DRAWN):
         if key in obj:
             other[key] = obj[key]
     # What was worked out or noted for the right end goes with it.
