@@ -16680,6 +16680,36 @@ def _update_wood_top_nosing_height(self, context):
     _update_wood_top(self, context)
 
 
+def _wood_top_size(wt, axis):
+    """The top's outside size along 'x' (width) or 'y' (depth)."""
+    from . import types_face_frame
+    size = types_face_frame.WoodTopPart.outer_size(wt.id_data)
+    return size[0 if axis == 'x' else 1]
+
+
+def _set_wood_top_size(wt, axis, value):
+    """Size the top outright. One seated on a cabinet takes the change in
+    its overhangs, on the sides the size-from pick names; a free-standing
+    one takes it in its own width or depth."""
+    from . import types_face_frame
+    value = max(value, units.inch(1.0))
+    anchor = wt.id_data.parent
+    if anchor is None or not anchor.get(types_face_frame.TAG_CABINET_CAGE):
+        setattr(wt, 'width' if axis == 'x' else 'depth', value)
+        return
+    delta = value - _wood_top_size(wt, axis)
+    if abs(delta) < 1e-7:
+        return
+    low, high = (('left', 'right') if axis == 'x' else ('back', 'front'))
+    pick = wt.width_change if axis == 'x' else wt.depth_change
+    for side, share in ((low, {'CENTER': 0.5, low.upper(): 1.0}),
+                        (high, {'CENTER': 0.5, high.upper(): 1.0})):
+        part = share.get(pick, 0.0)
+        if part:
+            name = 'overhang_' + side
+            setattr(wt, name, getattr(wt, name) + delta * part)
+
+
 class Face_Frame_Wood_Top_Props(PropertyGroup):
     """Options for a Wood Top (countertop part): ONE lone finished
     board (no cage, no sub-parts -- like Misc Part).
@@ -16728,6 +16758,46 @@ class Face_Frame_Wood_Top_Props(PropertyGroup):
     overhang_right: FloatProperty(
         name="Right Overhang", default=units.inch(1.0),
         unit='LENGTH', precision=4, update=_update_wood_top,
+    )  # type: ignore
+    # Derived, not stored: the size of the whole top, its edges included.
+    # Typing one moves the overhangs the size-from picks below name, and an
+    # overhang edit reads back here.
+    overall_width: FloatProperty(
+        name="Overall Width", unit='LENGTH', precision=4,
+        description="Width of the whole top. Typing it changes the left "
+                    "and right overhangs",
+        get=lambda self: _wood_top_size(self, 'x'),
+        set=lambda self, value: _set_wood_top_size(self, 'x', value),
+    )  # type: ignore
+    overall_depth: FloatProperty(
+        name="Overall Depth", unit='LENGTH', precision=4,
+        description="Depth of the whole top. Typing it changes the front "
+                    "and back overhangs",
+        get=lambda self: _wood_top_size(self, 'y'),
+        set=lambda self, value: _set_wood_top_size(self, 'y', value),
+    )  # type: ignore
+    width_change: EnumProperty(
+        name="Change Width At",
+        description="Which overhang takes the change when the overall "
+                    "width is typed",
+        items=[
+            ('CENTER', "Both Ends", "Split evenly between the two ends"),
+            ('LEFT', "Left End", "The right end stays where it is"),
+            ('RIGHT', "Right End", "The left end stays where it is"),
+        ],
+        default='CENTER',
+    )  # type: ignore
+    depth_change: EnumProperty(
+        name="Change Depth At",
+        description="Which overhang takes the change when the overall "
+                    "depth is typed",
+        items=[
+            ('FRONT', "Front", "The back stays where it is"),
+            ('BACK', "Back", "The front stays where it is"),
+            ('CENTER', "Front and Back",
+             "Split evenly between front and back"),
+        ],
+        default='FRONT',
     )  # type: ignore
     # Nosing profile (the shelf-nosing set). Clover / Kelli match the
     # board thickness; the extra-height styles use nosing_height and

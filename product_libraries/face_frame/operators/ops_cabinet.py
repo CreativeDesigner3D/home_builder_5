@@ -1281,8 +1281,8 @@ def _selection_mode_toggle_one(obj, mode):
 class hb_face_frame_OT_wood_top_prompts(bpy.types.Operator):
     """Options dialog for a Wood Top (countertop part).
 
-    Construction label, slab thickness, and the four overhangs. The
-    overhangs refit the top from the cabinet it is parented to (the one
+    Construction label, slab thickness, the overall size and the four
+    overhangs, which follow each other. The overhangs refit the top from the cabinet it is parented to (the one
     placement seated it on); a free-standing top edits its width and
     depth directly instead. All rows are live-bound props, so edits
     apply as they're made and OK just closes the dialog.
@@ -1397,6 +1397,12 @@ class hb_face_frame_OT_wood_top_prompts(bpy.types.Operator):
                          text="Reset Shape")
             col.separator()
         if anchored:
+            col.label(text="Overall size:")
+            col.prop(wt, 'overall_width', text="Width")
+            col.prop(wt, 'width_change', text="Change At")
+            col.prop(wt, 'overall_depth', text="Depth")
+            col.prop(wt, 'depth_change', text="Change At")
+            col.separator()
             col.label(text=f"Overhangs from {anchor.name}:")
             col.prop(wt, 'overhang_front')
             col.prop(wt, 'overhang_back')

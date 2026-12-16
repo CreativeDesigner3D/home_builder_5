@@ -466,6 +466,10 @@ WOOD_TOP_FIELDS = (
     ('distance', 'thickness', "Thickness"),
     ('distance', 'width', "Width", {'when': lambda wt: not _wood_top_anchored(wt)}),
     ('distance', 'depth', "Depth", {'when': lambda wt: not _wood_top_anchored(wt)}),
+    ('distance', 'overall_width', "Width", {'when': _wood_top_anchored}),
+    ('enum', 'width_change', "Change Width At", {'when': _wood_top_anchored}),
+    ('distance', 'overall_depth', "Depth", {'when': _wood_top_anchored}),
+    ('enum', 'depth_change', "Change Depth At", {'when': _wood_top_anchored}),
     ('group', 'ff_wood_top_overhangs', "Overhangs", {'when': _wood_top_anchored, 'fields': (
         ('distance', 'overhang_front', "Front"),
         ('distance', 'overhang_back', "Back"),
