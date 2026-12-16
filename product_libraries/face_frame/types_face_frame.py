@@ -1852,8 +1852,8 @@ BACK_EXT_CUT_PART_ROLES = frozenset({
     PART_ROLE_ADJUSTABLE_SHELF, PART_ROLE_GLASS_SHELF,
 })
 
-# Over-stool side-front profile cut: a decorative silhouette (authored as a
-# closed curve in face_frame_assets/profiles) boolean-subtracted from the
+# Over-stool side-front profile cut: the shop template's curve
+# (_OVERSTOOL_PROFILE) boolean-subtracted from the
 # bottom-front corner of each extended side panel. See _apply_overstool_profile.
 PART_ROLE_SIDE_PROFILE_CUTTER = 'SIDE_PROFILE_CUTTER'
 SIDE_PROFILE_CUT_MOD_NAME = 'Side Profile Cut'
@@ -1880,50 +1880,55 @@ OVERSTOOL_TOWEL_BAR_SEGMENTS = 16
 # in the shelf-and-towel-bar layout, where the legs drop 13").
 OVERSTOOL_TOWEL_BAR_COMBO_Z_DROP = inch(3.5)
 OVERSTOOL_TOWEL_BAR_COMBO_Y_BACK = inch(2.0)
-_OVERSTOOL_PROFILE_BLEND = ('face_frame_assets', 'profiles', 'Over Stool Profile.blend')
-_OVERSTOOL_PROFILE_CURVE_NAME = 'BézierCurve'
-_OVERSTOOL_PROFILE_POLY_CACHE = None  # list[(x, y)] meters, ordered closed loop
+# The side's front edge from the shop template, top down: (inches back from
+# the side's front, inches up from its bottom, bulge of the arc to the next
+# point). The curve keeps this size on every cabinet; the straight edge
+# above it takes up the rest of the height.
+_OVERSTOOL_PROFILE = (
+    (0.0, 6.2778, 0.032216),
+    (0.0062, 6.1815, 0.273035),
+    (1.2889, 4.5352, -0.025363),
+    (1.3582, 4.5037, -0.421097),
+    (2.4320, 0.9876, -0.022915),
+    (2.3961, 0.9291, 0.473058),
+    (2.6616, 0.0296, 0.100349),
+    (2.8076, 0.0, 0.0),
+)
+_OVERSTOOL_PROFILE_ARC_STEPS = 16
+
+
+def _bulge_arc(a, b, bulge, steps):
+    """Points along the arc from a to b, a included and b not. ``bulge``
+    is the tangent of a quarter of the arc's angle, positive turning
+    anticlockwise."""
+    if abs(bulge) < 1e-9:
+        return [a]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    k = (1.0 - bulge * bulge) / (4.0 * bulge)
+    cx = (a[0] + b[0]) / 2.0 - dy * k
+    cy = (a[1] + b[1]) / 2.0 + dx * k
+    radius = math.hypot(a[0] - cx, a[1] - cy)
+    start = math.atan2(a[1] - cy, a[0] - cx)
+    sweep = 4.0 * math.atan(bulge)
+    return [a] + [(cx + radius * math.cos(start + sweep * i / steps),
+                   cy + radius * math.sin(start + sweep * i / steps))
+                  for i in range(1, steps)]
 
 
 def _overstool_profile_poly():
-    """Return the over-stool profile outline as an ordered closed loop of
-    (x, y) points in the profile's LOCAL XY (meters), sampled from the
-    authored Bezier in the profile blend. Cached after the first load.
-
-    Sampled with interpolate_bezier (no depsgraph / scene-link needed) so it
-    is safe to call from a recalc. The loop is the profile silhouette; the
-    cutter prism (in _position_side_profile_cutter) extrudes it through the
-    panel thickness for a boolean DIFFERENCE.
-    """
-    global _OVERSTOOL_PROFILE_POLY_CACHE
-    if _OVERSTOOL_PROFILE_POLY_CACHE is not None:
-        return _OVERSTOOL_PROFILE_POLY_CACHE
-    from mathutils.geometry import interpolate_bezier
-    blend = os.path.join(os.path.dirname(__file__), *_OVERSTOOL_PROFILE_BLEND)
-    before = set(bpy.data.objects)
-    with bpy.data.libraries.load(blend, link=False) as (src, dst):
-        dst.objects = [_OVERSTOOL_PROFILE_CURVE_NAME]
-    obj = next((o for o in bpy.data.objects if o not in before), None)
+    """The stock an over-stool side loses at its bottom-front corner, as a
+    closed loop of (x, y) points in meters: x back from the side's front
+    edge, y up from its bottom. The cutter prism (in
+    _position_side_profile_cutter) extrudes it through the panel."""
     pts = []
-    try:
-        sp = obj.data.splines[0]
-        bp = sp.bezier_points
-        n = len(bp)
-        res = max(8, obj.data.resolution_u)
-        last = n if sp.use_cyclic_u else n - 1
-        for i in range(last):
-            a = bp[i]
-            b = bp[(i + 1) % n]
-            seg = interpolate_bezier(a.co, a.handle_right, b.handle_left, b.co, res)
-            pts.extend((v.x, v.y) for v in seg[:-1])  # drop shared endpoint
-    finally:
-        cu = obj.data if obj else None
-        if obj:
-            bpy.data.objects.remove(obj, do_unlink=True)
-        if cu and cu.users == 0:
-            bpy.data.curves.remove(cu)
-    _OVERSTOOL_PROFILE_POLY_CACHE = pts
-    return pts
+    for here, there in zip(_OVERSTOOL_PROFILE, _OVERSTOOL_PROFILE[1:]):
+        steps = _OVERSTOOL_PROFILE_ARC_STEPS if abs(here[2]) > 0.2 else 3
+        pts.extend(_bulge_arc(here[:2], there[:2], here[2], steps))
+    top, foot = _OVERSTOOL_PROFILE[0], _OVERSTOOL_PROFILE[-1]
+    clear = 1.5     # cutter past the front and the bottom of the board
+    pts.extend((foot[:2], (foot[0], -clear), (-clear, -clear),
+                (-clear, top[1])))
+    return [(inch(x), inch(y)) for x, y in pts]
 
 
 # ---------------------------------------------------------------------------
