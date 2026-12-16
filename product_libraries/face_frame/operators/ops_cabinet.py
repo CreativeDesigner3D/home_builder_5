@@ -8069,6 +8069,49 @@ class hb_face_frame_OT_leg_product_prompts(bpy.types.Operator):
         ui_face_frame.draw_leg_product(self.layout, root)
 
 
+class hb_face_frame_OT_convert_curved_leg(bpy.types.Operator):
+    """Rebuild a leg that has the older curve switch on as a Curved Desk
+    Leg, where it stands and at its height and depth."""
+    bl_idname = "hb_face_frame.convert_curved_leg"
+    bl_label = "Convert to Curved Desk Leg"
+    bl_description = (
+        "Make this a Curved Desk Leg: the new curve on an applied foot "
+        "moulding, 3/4\" or 1 1/2\" thick. Its position, height and depth "
+        "stay the same")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @staticmethod
+    def _legs(context):
+        objs = list(context.selected_objects)
+        if context.active_object is not None:
+            objs.append(context.active_object)
+        roots = {types_face_frame.find_cabinet_root(o) for o in objs}
+        return [r for r in roots if r is not None
+                and r.get('CLASS_NAME') == 'LegProductFaceFrameCabinet'
+                and r.leg_product.curved]
+
+    @classmethod
+    def poll(cls, context):
+        return bool(cls._legs(context))
+
+    def execute(self, context):
+        legs = self._legs(context)
+        for root in legs:
+            keep = types_face_frame.PART_ROLE_LEG_CURVED_PANEL
+            for child in list(root.children):
+                role = str(child.get('hb_part_role') or '')
+                if role.startswith('LEG_') and role != keep:
+                    bpy.data.objects.remove(child, do_unlink=True)
+            root['CLASS_NAME'] = 'CurvedDeskSupportLegFaceFrameCabinet'
+            root.leg_product.curved = False
+            types_face_frame.recalculate_face_frame_cabinet(root)
+            # The new moulding takes the leg's finish.
+            types_face_frame._reapply_cabinet_style(root)
+        self.report({'INFO'}, "Converted %d leg%s to Curved Desk Leg"
+                    % (len(legs), "" if len(legs) == 1 else "s"))
+        return {'FINISHED'}
+
+
 class hb_face_frame_OT_floating_shelf_prompts(bpy.types.Operator):
     """Popup properties dialog for a floating shelf (right-click entry)."""
     bl_idname = "hb_face_frame.floating_shelf_prompts"
@@ -9467,6 +9510,7 @@ classes = (
     hb_face_frame_OT_toggle_mode,
     hb_face_frame_OT_cabinet_prompts,
     hb_face_frame_OT_leg_product_prompts,
+    hb_face_frame_OT_convert_curved_leg,
     hb_face_frame_OT_floating_shelf_prompts,
     hb_face_frame_OT_valance_prompts,
     hb_face_frame_OT_mantle_prompts,

@@ -608,8 +608,10 @@ def build_facts(scene, members):
                 has_kick = (leg is not None and not leg.is_column
                             and not leg.only_stile
                             and leg.toe_kick_height > 0.0)
+                # A desk support leg has no kick: nothing runs past it.
+                from ..product_libraries.face_frame import support_leg
                 kick = {
-                    'skip': False,
+                    'skip': bool(support_leg.kind(obj)),
                     'leg': True,
                     'setback': leg.toe_kick_setback if has_kick else 0.0,
                 }

@@ -16128,22 +16128,6 @@ class Face_Frame_Scene_Props(PropertyGroup):
 # ---------------------------------------------------------------------------
 # Module registration
 # ---------------------------------------------------------------------------
-def _update_leg_curved(self, context):
-    """A curved support leg starts 3/4" thick; switched back to a post,
-    the leg takes the width it had."""
-    from . import support_leg
-    obj = self.id_data
-    cab = obj.face_frame_cabinet
-    if self.curved:
-        if not any(abs(cab.width - t) < 1e-5 for t in support_leg.THICKNESSES):
-            obj['HB_LEG_POST_WIDTH'] = cab.width
-            cab.width = support_leg.THICKNESSES[0]
-    elif 'HB_LEG_POST_WIDTH' in obj:
-        cab.width = obj['HB_LEG_POST_WIDTH']
-        del obj['HB_LEG_POST_WIDTH']
-    _update_cabinet_dim(self, context)
-
-
 def _get_leg_thickness(self):
     from . import support_leg
     return support_leg.THICKNESSES.index(support_leg.nearest_thickness(
@@ -16189,31 +16173,57 @@ class Face_Frame_Leg_Props(PropertyGroup):
                     "the face-frame stile",
         update=_update_cabinet_dim,
     )  # type: ignore
-    # Curved support leg: one finished plywood panel (support_leg.py) on
-    # an applied foot moulding. Straight and full height at the BACK, the
-    # knee clearance at the FRONT (under lap drawers and seating). The
-    # cage WIDTH is its thickness, 3/4" or 1-1/2".
-    curved: BoolProperty(
-        name="Curved Support Leg", default=False,
-        description="Build the leg as a curved desk support leg: one panel, "
-                    "straight at the back and full depth at the top, curving "
-                    "back to a narrow foot for knee clearance, on a coved "
-                    "foot moulding",
-        update=_update_leg_curved,
-    )  # type: ignore
-    curved_thickness: EnumProperty(
+    # A curved desk support leg's own settings (support_leg.py).
+    support_thickness: EnumProperty(
         name="Thickness",
-        description="How thick the curved support leg is",
+        description="How thick the curved desk leg is",
         items=[
             ('THIN', "3/4\"", "3/4\" thick"),
             ('THICK', "1 1/2\"", "1 1/2\" thick"),
         ],
         get=_get_leg_thickness, set=_set_leg_thickness,
     )  # type: ignore
-    curved_foot_depth: FloatProperty(
+    support_foot_depth: FloatProperty(
         name="Foot Depth", default=units.inch(9.0), min=units.inch(1.0),
         description="Depth of the leg at the foot, measured out from its "
                     "back edge. The moulding under it runs 1/2\" further",
+        unit='LENGTH', precision=4, update=_update_cabinet_dim,
+    )  # type: ignore
+    # The curve a plain leg could be switched to before the desk support
+    # legs were products of their own. Legs that have it keep it as built
+    # until they are converted or it is switched off; it is not offered on
+    # others.
+    # Curved support leg: the whole leg becomes ONE finished plywood
+    # panel. The straight full-height edge and narrow foot post sit at
+    # the BACK (against the wall); a full-depth arm crosses the top and
+    # an S-curve sweeps from the arm's front underside back onto the
+    # post, leaving the knee-clearance void at the FRONT (used under
+    # vanity lap drawers / seating). The cage WIDTH is the panel
+    # thickness (typically 3/4" or 1-1/2").
+    curved: BoolProperty(
+        name="Curved Support Leg", default=False,
+        description="Build the leg as a single curved support panel: "
+                    "full height at the wall, arm across the top, curve "
+                    "sweeping back to a narrow post -- knee clearance at "
+                    "the front. The leg width is the panel thickness",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    curved_foot_depth: FloatProperty(
+        name="Foot Depth", default=units.inch(3.0), min=units.inch(1.0),
+        description="Depth of the post at the floor, measured out from "
+                    "the back (wall) edge",
+        unit='LENGTH', precision=4, update=_update_cabinet_dim,
+    )  # type: ignore
+    curved_top_band_height: FloatProperty(
+        name="Top Band Height", default=units.inch(4.0), min=units.inch(1.0),
+        description="Thickness of the full-depth arm at the top of the "
+                    "leg, above the start of the curve",
+        unit='LENGTH', precision=4, update=_update_cabinet_dim,
+    )  # type: ignore
+    curved_sweep_height: FloatProperty(
+        name="Curve Height", default=units.inch(12.0), min=units.inch(1.0),
+        description="Vertical span of the S-curve between the arm's "
+                    "underside and the top of the straight post",
         unit='LENGTH', precision=4, update=_update_cabinet_dim,
     )  # type: ignore
     is_column: BoolProperty(

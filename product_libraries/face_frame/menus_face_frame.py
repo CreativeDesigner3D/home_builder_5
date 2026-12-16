@@ -1190,6 +1190,9 @@ class HOME_BUILDER_MT_face_frame_leg_product_commands(bpy.types.Menu):
         layout = self.layout
         layout.operator("hb_face_frame.leg_product_prompts",
                         text="Leg Properties...", icon='WINDOW')
+        if bpy.ops.hb_face_frame.convert_curved_leg.poll():
+            layout.operator("hb_face_frame.convert_curved_leg",
+                            icon='FILE_REFRESH')
         # Duplicate / Place: the same copy-and-place modal cabinets use.
         # The drop deep-copies the whole leg, parts and settings, which a
         # plain object duplicate (it copies only the selected root) can't.

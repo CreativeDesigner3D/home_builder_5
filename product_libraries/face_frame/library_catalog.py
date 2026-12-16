@@ -143,6 +143,8 @@ SECTIONS = (
                   ("Corbel", "Corbel"))),
             ("", (("Tambour", "Tambour"),
                   ("Steel Bracket", "Steel Bracket"))),
+            ("Desk Leg", (("Curved", "Curved Desk Leg"),
+                          ("Square", "Square Desk Leg"))),
             ("Wrap", (("Column", "Column"), ("Beam", "Beam"))),
         ),
     },

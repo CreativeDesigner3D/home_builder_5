@@ -768,6 +768,9 @@ def leg_has_finish_kick(obj):
     cab = obj.face_frame_cabinet
     if leg is None or leg.is_column or leg.toe_kick_height <= 0.0:
         return False
+    from . import support_leg
+    if support_leg.kind(obj):
+        return False        # one panel to the floor: no kick at all
     if leg.toe_kick_setback < cab.face_frame_thickness:
         return False        # flush kick: no facing
     if not (leg.only_stile

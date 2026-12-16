@@ -72,6 +72,10 @@ def _not_column(leg):
     return not leg.is_column
 
 
+def _curved(leg):
+    return leg.curved
+
+
 def _nailers(leg):
     return leg.include_back_left_nailer or leg.include_back_right_nailer
 
@@ -138,15 +142,38 @@ def _enum_label(owner, prop):
 # (group label, icon, summary, size fields on face_frame_cabinet,
 #  option fields on the product's own group)
 
+def _old_curve_fields(leg):
+    """The curve switch, only on a leg that already has it on: a curved
+    desk leg is a product of its own now."""
+    if not leg.curved:
+        return ()
+    return (
+        ('group', 'ff_leg_curved', "Curved Support Leg", {
+            'summary': lambda leg: "On" if leg.curved else "Off", 'fields': (
+                ('bool', 'curved', "Curved Support Leg"),
+                ('distance', 'curved_foot_depth', "Foot Depth", {'when': _curved}),
+                ('distance', 'curved_top_band_height', "Top Band", {'when': _curved}),
+                ('distance', 'curved_sweep_height', "Curve Height", {'when': _curved}),
+            )}),
+    )
+
+
 def _leg(root):
-    if root.leg_product.curved:
-        return ("Leg", 'cab_parts',
+    from . import support_leg
+    kind = support_leg.kind(root)
+    if kind == support_leg.CURVED:
+        return ("Curved Desk Leg", 'cab_parts',
                 (('distance', 'height', "Overall Height"),
                  ('distance', 'depth', "Top Depth")),
                 root.leg_product,
-                (('bool', 'curved', "Curved Support Leg"),
-                 ('enum', 'curved_thickness', "Thickness"),
-                 ('distance', 'curved_foot_depth', "Foot Depth")))
+                (('enum', 'support_thickness', "Thickness"),
+                 ('distance', 'support_foot_depth', "Foot Depth")))
+    if kind:
+        return ("Square Desk Leg", 'cab_parts',
+                (('distance', 'width', "Thickness"),
+                 ('distance', 'height', "Height"),
+                 ('distance', 'depth', "Depth")),
+                root.leg_product, ())
     size = (
         ('distance', 'width', "Width"),
         ('distance', 'height', "Height"),
@@ -158,7 +185,7 @@ def _leg(root):
         ('bool', 'is_column', "Stile to Floor"),
         ('distance', 'toe_kick_height', "Kick Height", {'when': _not_column}),
         ('distance', 'toe_kick_setback', "Kick Setback", {'when': _not_column}),
-        ('bool', 'curved', "Curved Support Leg"),
+        *_old_curve_fields(root.leg_product),
         ('group', 'ff_leg_depths', "Panel Depth Overrides", {'fields': (
             ('distance', 'override_left_panel_depth', "Left (0 = Auto)"),
             ('distance', 'override_right_panel_depth', "Right (0 = Auto)"),
@@ -786,10 +813,12 @@ def blocks(context, item):
         # the object's own Z): under the size, as if it were one of them.
         out[-1:-1] = [('indent', b) for b in
                       options_panel.field_blocks(context, extra[1], extra[0])]
-    out.extend(options_panel.field_blocks(context, (
-        ('group', options_key, label, {'icon': icon, 'fields': options}),
-    ), owner))
-    if tag == LEG_TAG and not root.leg_product.curved:
+    if options:
+        out.extend(options_panel.field_blocks(context, (
+            ('group', options_key, label, {'icon': icon, 'fields': options}),
+        ), owner))
+    from . import support_leg
+    if tag == LEG_TAG and not support_leg.kind(root):
         out.extend(options_panel.field_blocks(context, _leg_gothic_fields(), cab))
         out.extend(options_panel.field_blocks(context, _leg_end_fields(), cab))
     out.append(('gap', None))

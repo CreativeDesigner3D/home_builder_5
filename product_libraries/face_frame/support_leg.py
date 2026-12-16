@@ -1,6 +1,7 @@
-"""Curved desk support leg: the side profile and its applied foot moulding.
+"""Desk support legs: which is which, the curved leg's side profile and its
+applied foot moulding.
 
-The profile follows a shop template 21" deep at the top, 9" at the foot
+The curved profile follows a shop template 21" deep at the top, 9" at the foot
 and 33 3/4" high: a 1" front edge at the top, a 4" arc, a 4" arc turning
 the other way, then one large arc (21 1/2" on the template) down onto a
 10 1/2" straight run above the foot. Depth, foot and height are free; the
@@ -11,7 +12,15 @@ import math
 
 from ...units import inch
 
+SQUARE = 'SQUARE'
+CURVED = 'CURVED'
+KINDS = {
+    'DeskSupportLegFaceFrameCabinet': SQUARE,
+    'CurvedDeskSupportLegFaceFrameCabinet': CURVED,
+}
+
 THICKNESSES = (inch(0.75), inch(1.5))
+SQUARE_MIN, SQUARE_MAX = inch(0.75), inch(6.0)
 
 TOP_EDGE = inch(1.0)
 SMALL_RADIUS = inch(4.0)
@@ -28,6 +37,20 @@ _SWING = inch(21.47855066417742) * (1.0 - math.cos(
 MOULDING_HEIGHT = inch(0.75)
 MOULDING_PROJECTION = inch(0.5)
 COVE = inch(0.25)
+
+
+def kind(root):
+    """SQUARE / CURVED for a desk support leg, '' for anything else."""
+    return KINDS.get(root.get('CLASS_NAME', ''), '') if root else ''
+
+
+def square_mesh(width, depth, height):
+    """(verts, faces) of the square leg: a plain panel to the floor."""
+    verts = [(x, y, z) for z in (0.0, height)
+             for x, y in ((0.0, 0.0), (width, 0.0),
+                          (width, -depth), (0.0, -depth))]
+    return verts, [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4],
+                   [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
 
 
 def nearest_thickness(width):
