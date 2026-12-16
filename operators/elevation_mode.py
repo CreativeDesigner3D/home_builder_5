@@ -1703,7 +1703,10 @@ def constrain_snap(op, context):
 
 class _Item:
     __slots__ = ('obj', 'name', 'x0', 'x1', 'z0', 'z1', 'kind', 'tall',
-                 'movable', 'width_edit', 'preview', 'shelf', 'legs')
+                 'movable', 'width_edit', 'preview', 'shelf', 'legs', 'box_z0')
+
+    def __init__(self):
+        self.box_z0 = None
 
 
 def _is_floating_shelf(obj):
@@ -1819,6 +1822,11 @@ def _make_item(obj, Fi, wall, preview=False):
     it.legs = _merge([(min(p.x for p in leg), max(p.x for p in leg))
                       for leg in legs])
     it.x0, it.x1, it.z0, it.z1 = min(xs), max(xs), min(zs), max(zs)
+    # An upper on legs reaches down to their feet; its box starts higher.
+    drop = _leg_drop(obj)
+    if drop:
+        it.box_z0 = (Fi @ mw.translation).z
+        it.z0 = it.box_z0 - drop
     it.preview = preview
     it.shelf = _is_floating_shelf(obj)
     if _is_opening(obj):
@@ -2866,6 +2874,34 @@ def toggle_show_option(scene, key):
     return value
 
 
+def _leg_drop(obj):
+    """How far an upper's sides run below its box as legs (an overstool
+    cabinet), or 0.0."""
+    ffc = getattr(obj, 'face_frame_cabinet', None)
+    if ffc is None or not obj.get('IS_FACE_FRAME_CABINET_CAGE') \
+            or getattr(ffc, 'cabinet_type', '') != 'UPPER' \
+            or not getattr(ffc, 'extend_sides_down', False):
+        return 0.0
+    drop = getattr(ffc, 'extend_sides_down_amount', 0.0) or 0.0
+    return drop if drop > MERGE else 0.0
+
+
+def _leg_shelf_levels(it, Fi):
+    """[bottom, top] of the shelf hung between an upper's legs, or []."""
+    if it.box_z0 is None:
+        return []
+    for child in it.obj.children:
+        if child.get('hb_part_role') == 'OVERSTOOL_SHELF' \
+                and not child.hide_viewport:
+            z = (Fi @ child.matrix_world.translation).z
+            try:
+                t = hb_types.GeoNodeObject(child).get_input('Thickness')
+            except Exception:
+                return []
+            return [z, z + t]
+    return []
+
+
 def _height_levels(group, height):
     """The height chain for some products: floor, counter line (the base
     cabinets' top; a dishwasher or range a fraction under it is not a
@@ -2883,6 +2919,8 @@ def _height_levels(group, height):
     for it in group:
         if it.kind == 'UPPER':
             levels.update((it.z0, it.z1))
+            if it.box_z0 is not None:
+                levels.add(it.box_z0)
         elif it.tall:
             levels.add(it.z1)
     if len(levels) < 2:
@@ -3223,6 +3261,9 @@ def _face_frame_layout(items, Fi):
             zs = _chain([v for a, b in spans for v in (a, b)], fz0, fz1)
             if kick:
                 zs = [0.0] + zs
+            # The shelf between an overstool's legs and the clear opening
+            # over it read on down from the frame.
+            zs = _leg_shelf_levels(it, Fi) + zs
             if len(zs) >= 3:
                 out['columns'].append((it, c0, c1, zs))
         if it.kind == 'UPPER' and len(cols) >= 2:
@@ -3818,6 +3859,18 @@ def _layout_wall(scene, wall, region, rv3d, selected=(), extra=None,
             chain = ('WALL', 1)
             add_v([0.0, height], v_line(1, [(0.0, height)], chain), 1, [],
                   overall=True, chain=chain)
+        # A cabinet on legs reads overall too, legs included: the chain
+        # inside it breaks at the bottom of the box.
+        legged = {}
+        for it in group:
+            if it.box_z0 is not None:
+                span = (it.z0, it.z1)
+                legged.setdefault(tuple(round(z, 3) for z in span), span)
+        for i, key in enumerate(sorted(legged)):
+            span = list(legged[key])
+            chain = ('LEGS', side, i)
+            add_v(span, v_line(side, pairs(span), chain), side, [],
+                  chain=chain)
 
     # Left, further out: window and door sills and heads.
     if openings:

@@ -1867,7 +1867,6 @@ OVERSTOOL_SHELF_FRONT_SETBACK = inch(2.75)  # leg front to shelf front (6" shelf
 OVERSTOOL_SHELF_MIN_DEPTH = inch(2.0)
 OVERSTOOL_SHELF_THICKNESS = inch(0.75)
 OVERSTOOL_CLEAR_OPENING = inch(6.0)  # box bottom down to shelf top
-OVERSTOOL_OVERALL_HEIGHT = inch(42.0)  # bottom of the sides to the top
 OVERSTOOL_LEG_DROP = inch(7.0)  # overall height less the face frame
 # The shelf's front edge is milled round: a cutter takes the stock in
 # front of the profile off the board.
@@ -2491,10 +2490,6 @@ class FaceFrameCabinet(GeoNodeCage):
     # use the scene wall-cabinet location; a subclass may pin a value
     # (read by ops_placement._upper_mount_z).
     default_z_location = None
-    # How far above the scene wall-cabinet location the box mounts, for an
-    # upper whose sides run down below it: the bottom of the sides lands
-    # on that line instead.
-    upper_mount_rise = 0.0
 
     # =====================================================================
     # Construction
@@ -7800,6 +7795,18 @@ class FaceFrameCabinet(GeoNodeCage):
     # Seamed side panels
     # ------------------------------------------------------------------
 
+    def _dropped_side_joint(self, cab, side):
+        """True when this side, with no seam height set, is still two
+        boards: an ordinary upper given Extend Sides Down carries its
+        shelf section as a piece of its own under the box. An overstool
+        cabinet's sides, and ends dropped to the counter, are one board."""
+        return (cab.cabinet_type == 'UPPER'
+                and cab.extend_sides_down
+                and cab.extend_sides_down_amount > 0.0
+                and self.obj.get('CLASS_NAME')
+                != OverstoolCabinetFaceFrameCabinet.__name__
+                and not self._side_no_seam(cab, side))
+
     def _side_seam_height(self, cab, side):
         """The joint height the user set for `side`, measured from the
         cabinet bottom. 0 means the panel builds whole -- either because
@@ -7920,13 +7927,15 @@ class FaceFrameCabinet(GeoNodeCage):
                     full = base_part.get_input('Length')
                 except ValueError:
                     full = None
-            # No height set means no seam. A side that drops below the box
-            # starts below zero, so the cut alone can't say so.
+            # No height set means no seam, except at the box bottom of a
+            # side built in two there. A side that drops below the box
+            # starts below zero, so the cut alone can't say which.
             seam_h = self._side_seam_height(cab, side)
             cut = seam_h - solver.side_bottom_z(layout, bay_index, side)
 
             active = (blocked is None
-                      and seam_h > 0.0
+                      and (seam_h > 0.0
+                           or self._dropped_side_joint(cab, side))
                       and base_obj is not None
                       and not base_obj.hide_viewport
                       and full is not None
@@ -19356,27 +19365,20 @@ class MedicineCabinetFaceFrameCabinet(UpperFaceFrameCabinet):
 
 
 class OverstoolCabinetFaceFrameCabinet(MedicineCabinetFaceFrameCabinet):
-    """Over-the-toilet cabinet: standard upper width at a 9" depth, with
-    BOTH carcass side panels running 7" below the box as furniture legs and
-    a decorative profile cut into the bottom-front corner of each side.
+    """Over-the-toilet cabinet: standard upper width / height at a 9" depth,
+    but BOTH carcass side panels extend 7" below the box as furniture legs,
+    with a decorative profile cut into the bottom-front corner of each side.
     Only the sides drop - the face frame, end stiles, doors and box stay at
-    box bottom.
-
-    A stock one is 42" overall, legs included: a 35" box mounted 7" above
-    the wall-cabinet line, so the sides start where the uppers do."""
-
-    upper_mount_rise = OVERSTOOL_LEG_DROP
+    box bottom. Each side is one board, top of the box to the leg bottom."""
 
     def __init__(self):
         # Deeper than the medicine cabinet it derives from (6") - over a
         # toilet it needs room for the tank/lid clearance.
         super().__init__()
         self.default_depth = inch(9.0)
-        self.default_height = OVERSTOOL_OVERALL_HEIGHT - OVERSTOOL_LEG_DROP
 
     def create(self, name="Overstool Cabinet", bay_qty=1):
         super().create(name, bay_qty=bay_qty)
-        self.obj.location.z += self.upper_mount_rise
         cab = self.obj.face_frame_cabinet
         cab.extend_sides_down = True
         cab.extend_sides_down_amount = OVERSTOOL_LEG_DROP
