@@ -222,6 +222,16 @@ class HB_GENERAL_OT_delete(bpy.types.Operator):
             # hangers along). Parts it doesn't cover remove their
             # subtree so children never orphan.
             from ..product_libraries.closets import types_closets
+            if types_closets.is_slab_countertop(obj):
+                # A countertop product goes with its splashes, and the
+                # tops it was joined to get their ends back.
+                from ..product_libraries.closets import slab_joints
+                tops = [o for o in _delete_selection(context)
+                        if types_closets.is_slab_countertop(o)]
+                for top in tops or [obj]:
+                    types_closets._remove_part_tree(top)
+                slab_joints.sync(context.scene)
+                return {'FINISHED'}
             if (obj.get('hb_part_role')
                     and types_closets.find_starter_root(obj) is not None):
                 if bpy.ops.hb_closets.delete_part.poll():
@@ -491,6 +501,7 @@ class HB_GENERAL_OT_hide(bpy.types.Operator):
     def _targets(self, context):
         """The objects this run is about: the selection itself, or every
         object under the products it belongs to."""
+        from ..product_libraries.common import countertop_common
         selected = list(context.selected_objects)
         if not selected and context.active_object is not None:
             selected = [context.active_object]
@@ -501,7 +512,9 @@ class HB_GENERAL_OT_hide(bpy.types.Operator):
         # short of any product placed on it.
         picks = []
         for obj in selected:
-            root = _product_root(obj)
+            # A countertop is a product of its own, whatever it is
+            # parented to (the wall, or an island's cabinet).
+            root = countertop_common.countertop_root(obj) or _product_root(obj)
             if root is None:
                 continue
             if self.scope == 'AUTO' and root is not obj:

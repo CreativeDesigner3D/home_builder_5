@@ -14,6 +14,7 @@ never promote the same click.
 import bpy
 
 from ... import hb_utils
+from ..common import countertop_common
 
 # Modes whose selection targets are cages. Interiors and Parts offer
 # real parts, which are visible geometry in any shading.
@@ -109,14 +110,44 @@ def resolve_target(obj, mode):
     A countertop (and anything under it) is its own pick: island tops are
     parented to a cabinet, and promoting them would leave the top
     impossible to click."""
+    if countertop_common.countertop_root(obj) is not None:
+        return None
     o = obj
     while o is not None:
-        if o.get('IS_COUNTERTOP'):
-            return None
         if _matches(o, mode):
             return o
         o = o.parent
     return None
+
+
+def select_countertop(context=None):
+    """In Cabinets mode a countertop is picked whole: a click on the top
+    or one of its splashes selects every piece of it, with the top
+    active. The other modes pick its pieces one at a time. True when
+    the selection changed."""
+    context = context or bpy.context
+    if _scene_mode(context) != 'Cabinets':
+        return False
+    view_layer = getattr(context, 'view_layer', None)
+    active = view_layer.objects.active if view_layer is not None else None
+    if active is None or not _is_selected(active, view_layer):
+        return False
+    top = countertop_common.countertop_root(active)
+    if top is None:
+        return False
+    changed = False
+    for obj in countertop_common.countertop_pieces(top):
+        if _is_selected(obj, view_layer):
+            continue
+        try:
+            obj.select_set(True, view_layer=view_layer)
+            changed = True
+        except RuntimeError:
+            pass                # not in this view layer
+    if active is not top and _is_selected(top, view_layer):
+        view_layer.objects.active = top
+        changed = True
+    return changed
 
 
 def _toggle(obj, mode, show):
@@ -251,6 +282,7 @@ def after_mode_applied():
 
 def _on_active_changed():
     try:
+        select_countertop()
         promote()
     except Exception as e:
         print(f"frameless quiet_cages: {e}")

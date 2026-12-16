@@ -1028,6 +1028,22 @@ def is_countertop(obj):
             or is_slab_product(obj))
 
 
+def countertop_root(obj):
+    """The countertop obj is, or is a part of (a product's backsplash or
+    end splash), else None."""
+    while obj is not None:
+        if obj.get('IS_COUNTERTOP') or obj.get('hb_loose_kind') == 'COUNTERTOP':
+            return obj
+        obj = obj.parent
+    return None
+
+
+def countertop_pieces(top):
+    """The countertop with every piece of it that shows."""
+    return [top] + [o for o in top.children_recursive
+                    if o.type == 'MESH' and not o.hide_viewport]
+
+
 def laminate_tops(scene=None):
     scene = scene or bpy.context.scene
     return [o for o in scene.objects if o.get('IS_COUNTERTOP')
