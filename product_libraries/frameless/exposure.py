@@ -1,6 +1,6 @@
 """Which ends of a frameless cabinet show, and the finish they get.
 
-Each end of a straight cabinet is one of three things: open to the room
+Each end of a cabinet is one of three things: open to the room
 (EXPOSED), partly covered (PARTIAL: a shallower or shorter neighbour
 leaves some of it showing) or covered (UNEXPOSED: a wall, an appliance
 or other cabinets hide all of it). An open or partly covered end takes
@@ -22,6 +22,9 @@ below TOP_SEEN_HEIGHT can be looked down on and is finished, a higher
 one is out of sight and stays unfinished. A base cabinet's top is under
 the countertop and stays unfinished, and so does its bottom: the toe kick
 hides the underside, and an unfinished interior is the inside face.
+
+A corner cabinet's ends are the far ends of its two wings, as deep as
+each wing. Its backs, top and bottom are left as they were built.
 
 An end set by hand is left alone until it is handed back to automatic.
 """
@@ -108,11 +111,36 @@ def _is_cover(obj):
     return True
 
 
+def is_corner(obj):
+    return (bool(obj.get('IS_FRAMELESS_CABINET_CAGE'))
+            and solver_frameless.carcass_kind(obj) in solver_frameless.CORNER_KINDS)
+
+
 def is_auto_cabinet(obj):
-    """A straight frameless cabinet: the ends this module settles."""
+    """A straight or corner frameless cabinet: the ends this module
+    settles."""
     return (bool(obj.get('IS_FRAMELESS_CABINET_CAGE'))
             and not obj.get('IS_CAGE_GROUP')
-            and solver_frameless.carcass_kind(obj) in solver_frameless.STRAIGHT_KINDS)
+            and (solver_frameless.carcass_kind(obj) in solver_frameless.STRAIGHT_KINDS
+                 or is_corner(obj)))
+
+
+def _wing_depths(obj, box):
+    """(left, right) depths of a corner cabinet's two wings."""
+    depth = box[1][1] - box[1][0]
+    return (float(solver_frameless.prompt(obj, 'Left Depth', depth)),
+            float(solver_frameless.prompt(obj, 'Right Depth', depth)))
+
+
+def _cover_boxes(obj, box):
+    """What ``obj`` hides its neighbours with: its box, or a corner
+    cabinet's two wings, which leave the room in front of them open."""
+    if not is_corner(obj):
+        return (box,)
+    (x0, x1), (y0, y1), zs = box
+    left, right = _wing_depths(obj, box)
+    return (((x0, min(x0 + left, x1)), (y0, y1), zs),
+            ((x0, x1), (max(y1 - right, y0), y1), zs))
 
 
 class Scan:
@@ -128,7 +156,9 @@ class Scan:
                     self.walls.append((obj, obj.matrix_world.copy(), _wall_box(obj)))
                 elif _is_cover(obj):
                     entry = (obj, hb_utils.world_matrix(obj), _cage_box(obj))
-                    self.covers.append(entry)
+                    self.covers.extend(
+                        (entry[0], entry[1], part)
+                        for part in _cover_boxes(obj, entry[2]))
                     if is_auto_cabinet(obj):
                         self.cabinets.append(entry)
             except Exception:
@@ -186,7 +216,12 @@ def _union_area(rects):
 
 def _wall_end_closed(cab_obj, side, box, scan):
     """A cabinet at the end of its own wall, where the next wall starts
-    at an angle: the corner closes the end."""
+    at an angle: the corner closes the end. A corner cabinet's left end
+    runs along the wall only when it is turned to stand at the wall's
+    right end, where the next wall is behind it, not at that end."""
+    if is_corner(cab_obj) and (side == 'LEFT'
+                               or abs(cab_obj.rotation_euler.z) > 0.01):
+        return False
     parent = cab_obj.parent
     if parent is None or 'IS_WALL_BP' not in parent:
         return False
@@ -226,6 +261,17 @@ def side_exposure(cab_obj, side, scan):
         axis, across = 1, 0
         plane, out = y1, 1.0
         a_lo, a_hi = x0, x1
+    elif is_corner(cab_obj):
+        left, right = _wing_depths(cab_obj, box)
+        if side == 'LEFT':
+            # The far end of the left wing, seen across its depth.
+            axis, across = 1, 0
+            plane, out = y0, -1.0
+            a_lo, a_hi = x0, min(x0 + left, x1)
+        else:
+            axis, across = 0, 1
+            plane, out = x1, 1.0
+            a_lo, a_hi = max(y1 - right, y0), y1
     else:
         axis, across = 0, 1
         plane = x0 if side == 'LEFT' else x1
@@ -408,7 +454,7 @@ def recalc_scene(scene=None, context=None):
     scan = Scan(scene)
     wanted = []
     for cab_obj, mw, box in scan.cabinets:
-        for side in SIDES + ('BACK',):
+        for side in SIDES if is_corner(cab_obj) else SIDES + ('BACK',):
             if is_manual(cab_obj, side):
                 continue
             state = side_exposure(cab_obj, side, scan)

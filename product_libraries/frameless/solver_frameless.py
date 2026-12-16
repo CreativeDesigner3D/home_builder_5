@@ -314,15 +314,19 @@ def applied_end_insets(root, parts, kind, dim_x, dim_y):
 
     An applied end is part of the cabinet's width: the box is made
     narrower by the panel's thickness and the panel stands inside the
-    width the cabinet was given. Corner cabinets and cabinets with an
-    angled front or back keep their panels outside.
+    width the cabinet was given. Cabinets with an angled front or back
+    keep their panels outside.
+
+    A corner's right end shortens its width the same way; its left end,
+    at the far end of the left wing, shortens its depth.
     """
-    if kind not in STRAIGHT_KINDS:
+    corner = kind in CORNER_KINDS
+    if not corner and kind not in STRAIGHT_KINDS:
         return 0.0, 0.0
-    if int(prompt(root, ANGLED_BACK_KEY, 0) or 0):
+    if not corner and int(prompt(root, ANGLED_BACK_KEY, 0) or 0):
         return 0.0, 0.0
     mt = float(prompt(root, 'Material Thickness', inch(0.75)))
-    depths = angled_front_depths(root, dim_y, mt)
+    depths = None if corner else angled_front_depths(root, dim_y, mt)
     if depths is not None and any(abs(d - dim_y) > 1e-6 for d in depths):
         return 0.0, 0.0
     insets = []
@@ -336,13 +340,37 @@ def applied_end_insets(root, parts, kind, dim_x, dim_y):
             except Exception:
                 t = 0.0
         insets.append(t)
+    if corner:
+        # Each wing keeps its face past the other wing's depth.
+        wings = (dim_y - float(prompt(root, 'Right Depth', dim_y)),
+                 dim_x - float(prompt(root, 'Left Depth', dim_y)))
+        return tuple(t if w - t >= APPLIED_END_MIN_BOX else 0.0
+                     for t, w in zip(insets, wings))
     if dim_x - insets[0] - insets[1] < APPLIED_END_MIN_BOX:
         return 0.0, 0.0
     return insets[0], insets[1]
 
 
+def box_dims(root, kind, dims, insets):
+    """The cabinet's size less the applied ends standing inside it."""
+    left_in, right_in = insets
+    if kind in CORNER_KINDS:
+        return dims[0] - right_in, dims[1] - left_in, dims[2]
+    return dims[0] - left_in - right_in, dims[1], dims[2]
+
+
+def default_end_extension(root):
+    """How far an applied end runs past the carcass front when it is not
+    set: flush with the doors. A diagonal corner's door angles away over
+    the end, so the panel stops at the side's front edge there."""
+    if root is not None and root.get('CORNER_TYPE') == 'DIAGONAL':
+        return 0.0
+    return APPLIED_END_EXTENSION
+
+
 def _solve_applied_ends(root, parts, p, dim_x, dim_y, dim_z):
     """Applied end panels on the box's outside faces."""
+    corner = carcass_kind(root) in CORNER_KINDS
     # An applied back stands behind the cabinet, so an applied end runs
     # back over its edge, and the back meets that end instead of
     # stopping short of it.
@@ -370,6 +398,14 @@ def _solve_applied_ends(root, parts, p, dim_x, dim_y, dim_z):
             set_part(part, (x0, 0.0, z), length=x1 - x0, width=dim_z - z,
                      visible=not part.hide_viewport)
             continue
+        # What the end is as deep as, and whether the back stands behind
+        # it: a corner's two ends are its wings', and the back is behind
+        # the right one.
+        end_depth, end_wrap = dim_y, wrap
+        if corner:
+            end_depth = float(prompt(root, side.title() + ' Depth', dim_y))
+            if side == 'LEFT':
+                end_wrap = 0.0
         if part.get('IS_APPLIED_PANEL_5PIECE'):
             if PANEL_TO_FLOOR_KEY not in part:
                 # An older panel recorded the choice only in where it
@@ -379,22 +415,27 @@ def _solve_applied_ends(root, parts, p, dim_x, dim_y, dim_z):
             z = 0.0 if to_floor else p.tkh
             length = dim_z if to_floor else dim_z - p.tkh
             # Runs back from the cabinet's back face over an applied back.
-            y = wrap
-            width = dim_y - inch(0.75) + wrap
+            y = end_wrap
+            width = end_depth - inch(0.75) + end_wrap
         else:
             # To the floor unless it is told to stop at the toe kick.
             z = 0.0 if bool(part.get(PANEL_TO_FLOOR_KEY, True)) else p.tkh
             height = float(part.get(END_HEIGHT_KEY, 0.0) or 0.0)
             length = height if height > 0.0 else dim_z - z
             front = float(part.get(END_FRONT_EXTENSION_KEY,
-                                   APPLIED_END_EXTENSION))
+                                   default_end_extension(root)))
             # Runs back past the cabinet from its back face: as far as
             # it is set to, and at least over an applied back.
-            y = max(float(part.get(END_BACK_EXTENSION_KEY, 0.0)), wrap)
-            width = dim_y + front + y
+            y = max(float(part.get(END_BACK_EXTENSION_KEY, 0.0)), end_wrap)
+            width = end_depth + front + y
         visible = not part.hide_viewport
-        x = 0.0 if side == 'LEFT' else dim_x
-        set_part(part, (x, y, z), length=length, width=width, visible=visible)
+        loc = (0.0 if side == 'LEFT' else dim_x, y, z)
+        if corner and side == 'LEFT':
+            # The left wing's end: turned to face along the wall the wing
+            # runs on, its back edge at the corner's left wall.
+            part.rotation_euler = (0.0, math.radians(-90), math.radians(90))
+            loc = (-y, -dim_y, z)
+        set_part(part, loc, length=length, width=width, visible=visible)
 
 
 # ---------------------------------------------------------------------------
@@ -2024,9 +2065,12 @@ def _corner_shelf(root, interior_obj, shelf, z):
     the whole corner, between the side boards and the backs, and cut it
     along the angled face like the bottom: a shelf the shape of the
     corner, not a strip behind the door."""
-    dim_x, dim_y, dim_z = cage_dims(root)
+    kind, parts = carcass_kind(root), carcass_parts(root)
+    dims = cage_dims(root)
+    dim_x, dim_y, dim_z = box_dims(root, kind, dims, applied_end_insets(
+        root, parts, kind, dims[0], dims[1]))
     p = _Prompts(root)
-    p.board_thicknesses(root, carcass_parts(root), carcass_kind(root), dim_y)
+    p.board_thicknesses(root, parts, kind, dim_y)
     clip = float(prompt(interior_obj, 'Shelf Clip Gap', inch(0.0625)))
     ins = corner_back_inset() if p.tongue > 0.0 else 0.0
     x0, x1 = ins + p.lbk + clip, dim_x - p.rt - clip
@@ -2621,7 +2665,10 @@ def recalculate_cabinet(obj):
     if moved:
         for part_obj in parts.values():
             part_obj.location.x -= moved
-    dims = (dims[0] - left_in - right_in, dims[1], dims[2])
+    dims = box_dims(root, kind, dims, (left_in, right_in))
+    if kind in CORNER_KINDS:
+        # Built out from the inside corner, so nothing moves over.
+        left_in = 0.0
     _SOLVERS[kind](root, parts, prompts, *dims)
     if kind == 'UPPER':
         _solve_finished_bottom(root, parts, prompts, *dims)

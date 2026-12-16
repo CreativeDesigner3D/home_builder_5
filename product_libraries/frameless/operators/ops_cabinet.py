@@ -825,7 +825,7 @@ class hb_frameless_OT_applied_end_prompts(bpy.types.Operator):
         self.thickness = hb_types.GeoNodeCutpart(panel).get_input('Thickness')
         self.front_extension = float(panel.get(
             solver_frameless.END_FRONT_EXTENSION_KEY,
-            solver_frameless.APPLIED_END_EXTENSION))
+            solver_frameless.default_end_extension(panel.parent)))
         self.back_extension = float(panel.get(solver_frameless.END_BACK_EXTENSION_KEY, 0.0))
         self.height = float(panel.get(solver_frameless.END_HEIGHT_KEY, 0.0))
         return context.window_manager.invoke_props_dialog(self, width=300)
