@@ -21,6 +21,9 @@ only has to clear the finished side standing over it. The same goes for
 the end of a deeper run standing beside a shallower one: its side shows
 past the shallower cabinet, so its base is held in there and the
 shallower run's base carries on under it to meet it.
+Where two runs meet at an inside corner one base runs on through the
+corner to the wall and the other stops against its front: see
+``corner_joins``.
 """
 import bpy
 import math
@@ -346,15 +349,179 @@ def end_fillers(context, frame, members):
 
 
 # ---------------------------------------------------------------------------
+# Inside corners
+# ---------------------------------------------------------------------------
+
+# The widest filler standing between a run and the corner, or between a
+# run and the doors of the other one.
+CORNER_REACH = units.inch(6.0)
+
+
+class CornerJoin:
+    """What one end of a stretch does at an inside corner. ``x`` is where
+    its base ends, in the stretch's frame; ``through`` when it runs on to
+    the wall, otherwise it stops against the other run's base.
+    ``fillers`` stand over the bases there and need no kicks of their own."""
+
+    def __init__(self, x, through, fillers):
+        self.x = x
+        self.through = through
+        self.fillers = fillers
+
+
+class _CornerRun:
+    """The stretch nearest one end of a wall, measured from that end."""
+
+    def __init__(self, frame, members, side):
+        self.frame = frame
+        self.members = members
+        self.side = side
+        self.first = members[0]
+        wall = self.first.obj.parent
+        to_wall = wall.matrix_world.inverted() @ frame
+        start = (to_wall @ Vector((self.first.x0, self.first.y, 0.0)))
+        end = (to_wall @ Vector((members[-1].x1, self.first.y, 0.0)))
+        self.gap = (start.x if side == 'left' else
+                    hb_types.GeoNodeWall(wall).get_input('Length') - end.x)
+        self.length = members[-1].x1 - self.first.x0
+        # Out from the wall: the cabinets' backs, their fronts, and the
+        # front of the base under them.
+        self.back = -start.y
+        self.front = self.back + self.first.depth
+        self.base_front = self.front - self.first.kick_setback
+
+    def x_at(self, distance):
+        """Frame X of the point ``distance`` out of the corner."""
+        if self.side == 'left':
+            return self.first.x0 - self.gap + distance
+        return self.members[-1].x1 + self.gap - distance
+
+
+def _corner_run(stretches, wall, side):
+    """The run nearest the ``side`` end of ``wall``, on the wall's front."""
+    best = None
+    for frame, members in stretches:
+        if members[0].obj.parent is not wall:
+            continue
+        facing = (_facing(members[0].obj) - _facing(wall)) % 360
+        if facing not in (0, 1, 359):
+            continue
+        run = _CornerRun(frame, members, side)
+        if best is None or run.gap < best.gap:
+            best = run
+    return best
+
+
+def _corner_contents(context, through, butting):
+    """(blocked, fillers): whether something other than the two runs and
+    their fillers stands in the corner, and the fillers that do."""
+    own = {m.obj for m in through.members} | {m.obj for m in butting.members}
+    to_frame = through.frame.inverted()
+    xs = sorted((through.x_at(0.0),
+                 through.x_at(max(through.gap, butting.front))))
+    y_back = through.first.y + through.back
+    y_front = y_back - max(butting.gap, through.front)
+    floor = through.first.z
+    blocked, fillers = False, []
+    for obj in context.scene.objects:
+        if (obj in own or obj.get('IS_BASE_ASSEMBLY')
+                or obj.get('IS_CABINET_APPLIANCE')
+                or not any(obj.get(marker) for marker in NEIGHBOR_MARKERS)):
+            continue
+        try:
+            points = [to_frame @ p for p in countertop_common.footprint(obj)]
+        except Exception:
+            continue
+        if not (floor - units.inch(1.0) < points[0].z
+                < floor + through.first.kick_height + ALIGN_TOL):
+            continue
+        px = [p.x for p in points]
+        py = [p.y for p in points]
+        if (min(px) >= xs[1] - JOIN_GAP or max(px) <= xs[0] + JOIN_GAP
+                or min(py) >= y_back - JOIN_GAP
+                or max(py) <= y_front + JOIN_GAP):
+            continue
+        if (obj.get('PART_TYPE') == 'CORNER_FILLER'
+                or obj.get('IS_VOIDED_CORNER')):
+            fillers.append(obj)
+        else:
+            blocked = True
+    return blocked, fillers
+
+
+def corner_joins(context):
+    """{(first cabinet, side): CornerJoin} for every square inside corner
+    where two runs on Ladder Style toe kicks meet.
+
+    A run whose cabinet stands in the corner (a blind corner) keeps it:
+    its base runs on to the wall. With the corner left empty the shorter
+    run's base goes through, so the longer one is the one cut short. The
+    other run's base reaches to the front of that one and butts it."""
+    stretches = [s for s in build_stretches(gather_cabinets(context))
+                 if s[1][0].obj.parent is not None
+                 and s[1][0].obj.parent.get('IS_WALL_BP')]
+    joins = {}
+    for wall in {s[1][0].obj.parent for s in stretches}:
+        adj = hb_types.GeoNodeWall(wall).get_connected_wall(
+            direction='right', include_loop_seam=True)
+        if not adj:
+            continue
+        # The next wall comes out to the front of this one, square to it.
+        way = (wall.matrix_world.inverted().to_3x3()
+               @ adj.obj.matrix_world.to_3x3().col[0]).normalized()
+        if way.y > -0.999:
+            continue
+        a = _corner_run(stretches, wall, 'right')
+        b = _corner_run(stretches, adj.obj, 'left')
+        if (a is None or b is None
+                or abs(a.first.z - b.first.z) > ALIGN_TOL
+                or a.first.kick_height <= 0.0 or b.first.kick_height <= 0.0):
+            continue
+
+        def beside(run, other):
+            """Standing at the other run's fronts, or a filler off them."""
+            reach = other.front + types_products.FRONT_THICKNESS + CORNER_REACH
+            return other.front - JOIN_GAP <= run.gap <= reach + ALIGN_TOL
+
+        a_in = -JOIN_GAP <= a.gap <= CORNER_REACH + ALIGN_TOL
+        b_in = -JOIN_GAP <= b.gap <= CORNER_REACH + ALIGN_TOL
+        if a_in and beside(b, a):
+            through, butting = a, b
+        elif b_in and beside(a, b):
+            through, butting = b, a
+        elif beside(a, b) and beside(b, a):
+            through, butting = ((a, b) if a.length <= b.length + ALIGN_TOL
+                                else (b, a))
+        else:
+            continue
+        blocked, fillers = _corner_contents(context, through, butting)
+        if blocked:
+            continue
+        joins[(through.first.obj, through.side)] = CornerJoin(
+            through.x_at(0.0), True, fillers)
+        joins[(butting.first.obj, butting.side)] = CornerJoin(
+            butting.x_at(through.base_front), False, fillers)
+    return joins
+
+
+# ---------------------------------------------------------------------------
 # Building
 # ---------------------------------------------------------------------------
 
-def create_base_assemblies(context, frame, members):
+def create_base_assemblies(context, frame, members, joins=None):
     """The bases under one stretch, left to right: one, or several butted
-    end to end when the stretch is longer than MAX_LENGTH."""
+    end to end when the stretch is longer than MAX_LENGTH. ``joins`` is
+    the room's corner_joins, read before any base is built."""
     first, last = members[0], members[-1]
     open_left, open_right = exposed_ends(context, frame, members)
     step_left, step_right = depth_steps(context, frame, members)
+    joins = corner_joins(context) if joins is None else joins
+    join_left = joins.get((first.obj, 'left'))
+    join_right = joins.get((first.obj, 'right'))
+    if join_left is not None:
+        open_left, step_left = False, 0
+    if join_right is not None:
+        open_right, step_right = False, 0
     setback = first.kick_setback
 
     def end_inset(member):
@@ -373,19 +540,29 @@ def create_base_assemblies(context, frame, members):
         return 0.0
     x0 = first.x0 + end_shift(first, open_left, step_left)
     x1 = last.x1 - end_shift(last, open_right, step_right)
+    if join_left is not None:
+        x0 = join_left.x
+    if join_right is not None:
+        x1 = join_right.x
     if x1 - x0 <= 0.0 or first.kick_height <= 0.0:
         return []
 
     # Under a wall scribe filler the kick face runs on to the wall by the
     # filler's width, and the filler leaves out its own kick piece. That
     # length comes out of the same stock, so it counts towards the cut.
+    # At an inside corner the base itself is carried on instead.
     fillers = end_fillers(context, frame, members)
+    fillers = (fillers[0] if join_left is None else None,
+               fillers[1] if join_right is None else None)
     # Carried on into an inside corner with no filler, the end is a
     # wall end too: the kick face runs to the wall and the end sleeper
     # stands off it by the base's corner gap.
     corners = inside_corners(frame, members)
     wall_end = [fillers[0] is not None or (corners[0] and not open_left),
                 fillers[1] is not None or (corners[1] and not open_right)]
+    for index, join in enumerate((join_left, join_right)):
+        if join is not None:
+            wall_end[index] = join.through
     reach = [hb_types.GeoNodeCage(f).get_input('Dim X') if f is not None
              else 0.0 for f in fillers]
     spans = piece_spans(x0 - reach[0], x1 + reach[1], max_length(context.scene))
@@ -447,6 +624,12 @@ def create_base_assemblies(context, frame, members):
         # Solved again for its end conditions and any run-on face.
         types_products.recalculate_product(obj)
         created.append(obj)
+
+    for join in (join_left, join_right):
+        for filler in (join.fillers if join is not None else ()):
+            if filler.get('Toe Kick Piece', True):
+                filler['Toe Kick Piece'] = False
+                types_products.recalculate_product(filler)
 
     # The cabinets' cages clear the base so it can be clicked.
     for m in members:
@@ -617,8 +800,10 @@ class hb_frameless_OT_add_base_assemblies(bpy.types.Operator):
         remove_base_assemblies(stale)
 
         created = []
+        joins = corner_joins(context)
         for frame, members in build_stretches(cabinets):
-            created.extend(create_base_assemblies(context, frame, members))
+            created.extend(create_base_assemblies(context, frame, members,
+                                                  joins))
         restore_finish_options(created, remembered)
 
         for obj in created:
