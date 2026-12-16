@@ -14,6 +14,7 @@ from .. import hb_house
 from .. import hb_wall_graph
 from .. import hb_rooms
 from . import tool_session
+from . import wall_facing
 
 # Wall Junctions
 # Every corner, T and multi-way junction is worked out by hb_wall_graph
@@ -1755,6 +1756,8 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
     continuous: bool = False
     # Walls dropped since the tool started, across every run
     walls_committed: int = 0
+    # The wall objects of the run being drawn, in order
+    run_walls = ()
 
     # Tracking-distance typing state: set at typing-start when the cursor is
     # snapped to a single tracking axis, used to interpret the typed value as
@@ -3004,7 +3007,15 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
         # Hide the live wall length dimension — the room is closed
         self._wall_dim_visible = False
         self.walls_committed += 1
+        self.run_walls.append(closing_wall.obj)
+        self._face_room(context)
         return True
+
+    def _face_room(self, context):
+        """The run is done: face its walls toward the room."""
+        run, self.run_walls = self.run_walls, []
+        if wall_facing.face_room(context.scene, run):
+            self.report({'INFO'}, "Walls turned to face the room")
 
     def _wall_commit_error(self):
         """Return why the current wall can't be committed, or None if it can.
@@ -3086,6 +3097,7 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
 
         self.confirmed_wall_count += 1
         self.walls_committed += 1
+        self.run_walls.append(self.current_wall.obj)
         if self.confirmed_wall_count == 1:
             self.first_wall = self.current_wall
         self.previous_wall = self.current_wall
@@ -3128,6 +3140,7 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
         self.clear_wall_highlight()
         self.clear_track_points()
         self._discard_current_wall()
+        self._face_room(context)
 
         self.previous_wall = None
         self._start_walls = ()
@@ -3256,6 +3269,7 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
         self._wall_dim_visible = False
         self.free_rotation = False
         self.walls_committed = 0
+        self.run_walls = []
         self.continuous = (context.scene.home_builder.continuous_wall_drawing
                            or tool_session.stays_on(context))
         self.first_start_point = None
@@ -3317,6 +3331,7 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
         Esc does once there is no run left to end."""
         self._end_tool(context)
         self.cancel_placement(context)
+        self._face_room(context)
         return {'FINISHED'} if self.walls_committed else {'CANCELLED'}
 
     @tool_session.session_modal
@@ -3489,6 +3504,7 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
             self._end_tool(context)
             # Remove current unfinished wall
             self.cancel_placement(context)
+            self._face_room(context)
             return {'FINISHED'}
 
         # Escape - end the current run, or cancel everything
@@ -3499,6 +3515,7 @@ class home_builder_walls_OT_draw_walls(bpy.types.Operator, hb_placement.Placemen
                 return {'RUNNING_MODAL'}
             self._end_tool(context)
             self.cancel_placement(context)
+            self._face_room(context)
             # Walls already dropped stay in the scene, so the run needs an
             # undo step of its own - the same one right-click pushes.
             if self.walls_committed:

@@ -490,6 +490,7 @@ def draw_wall_settings(layout, context, include_type=True):
     # A tool setting rather than a wall property, but this is the form the
     # Draw Walls button opens, which is where it is wanted.
     col.prop(hb_scene, 'continuous_wall_drawing', text="Continuous Drawing")
+    col.prop(hb_scene, 'face_walls_to_room')
     col.separator()
     
     if hb_scene.wall_type == 'Exterior':

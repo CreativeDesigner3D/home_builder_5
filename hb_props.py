@@ -615,6 +615,14 @@ class Home_Builder_Scene_Props(PropertyGroup):
                     "starts a new one somewhere else, twice leaves the tool",
         default=False)  # type: ignore
 
+    face_walls_to_room: BoolProperty(
+        name="Face Walls to Room",
+        description="When a run of walls is finished, turn it to face the "
+                    "room it goes round, whichever way it was drawn. Turn "
+                    "off to draw walls that face out, such as a chase "
+                    "with cabinets round it",
+        default=True)  # type: ignore
+
     door_single_width: FloatProperty(name="Door Single Width", default=inch(36),subtype='DISTANCE',precision=5,
                                      update=lambda self, context: _placing_changed(context))  # type: ignore
     door_double_width: FloatProperty(name="Door Double Width", default=inch(72),subtype='DISTANCE',precision=5,

@@ -314,6 +314,11 @@ def _wall_notes(context, hb):
     return []
 
 
+def _in_house():
+    from .. import hb_house
+    return hb_house.active_level() is not None
+
+
 def _is(*types):
     return lambda hb: hb.wall_type in types
 
@@ -326,6 +331,10 @@ WALL_FIELDS = (
     ('distance', 'fake_wall_height', "Height", {'when': _is('Fake')}),
     ('distance', 'railing_height', "Height", {'when': _is('Railing')}),
     ('distance', 'railing_thickness', "Thickness", {'when': _is('Railing')}),
+    ('bool', 'face_walls_to_room', "Face Walls to Room",
+     {'when': lambda hb: (hb.wall_type in ('Exterior', 'Interior', 'Half',
+                                           'Fake')
+                          and not _in_house())}),
     ('notes', _wall_notes, "", {'owner': True}),
 )
 
