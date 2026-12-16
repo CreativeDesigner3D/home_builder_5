@@ -9170,6 +9170,14 @@ class hb_closets_OT_delete_part(bpy.types.Operator):
                 if root is not None:
                     types_closets.recalculate_closet_starter(root)
             return {'FINISHED'}
+        # One over several openings is the setting of the one it is on.
+        if role == types_closets.PART_ROLE_DOOR:
+            owner = types_closets.span_door_opening(obj)
+            if owner is not None:
+                owner.hb_closet_opening.door_swing = ''
+                if root is not None:
+                    types_closets.recalculate_closet_starter(root)
+                return {'FINISHED'}
         if (role == types_closets.PART_ROLE_ROD and root is not None
                 and obj.get('hb_l_index') is not None
                 and not obj.get(types_closets.PROP_WALL_ROD)):
@@ -11545,6 +11553,16 @@ class hb_closets_OT_opening_prompts(bpy.types.Operator):
                 "Single bottom-hinged front that tilts out, with a wire "
                 "basket behind it")],
         default='NONE')  # type: ignore
+    door_cover_above: bpy.props.IntProperty(
+        name="Openings Above",
+        description="How many of the openings above this one its door "
+                    "covers too",
+        default=0, min=0, max=20)  # type: ignore
+    door_cover_below: bpy.props.IntProperty(
+        name="Openings Below",
+        description="How many of the openings below this one its door "
+                    "covers too",
+        default=0, min=0, max=20)  # type: ignore
     open_door: bpy.props.FloatProperty(
         name="Open Door",
         description="How far the doors on this opening are drawn standing "
@@ -11845,6 +11863,8 @@ class hb_closets_OT_opening_prompts(bpy.types.Operator):
         self.slant_back_inset = float(op.slant_back_inset)
         self.slant_z = float(op.slant_z)
         self.door_swing = op.door_swing or 'NONE'
+        self.door_cover_above = int(op.door_cover_above)
+        self.door_cover_below = int(op.door_cover_below)
         self.open_door = float(op.open_door)
         self.open_drawer = float(op.open_drawer)
         self.rod_set_from_front = bool(op.rod_set_from_front)
@@ -12033,10 +12053,22 @@ class hb_closets_OT_opening_prompts(bpy.types.Operator):
         if self.fill == 'DRAWERS':
             layout.label(text="The drawers are this opening's front",
                          icon='INFO')
+        elif opening.get(types_closets.PROP_DOOR_SPAN) == 'COVERED':
+            layout.label(text="Covered by the next opening's door",
+                         icon='INFO')
         else:
             box = layout.box()
             box.label(text="Front", icon='MOD_SOLIDIFY')
             box.prop(self, 'door_swing', text="")
+            above, below = types_closets.door_cover_room(opening)
+            if ((above or below)
+                    and self.door_swing not in ('NONE', 'TILT_OUT')):
+                row = box.column(align=True)
+                row.label(text="Door Also Covers")
+                if above:
+                    row.prop(self, 'door_cover_above')
+                if below:
+                    row.prop(self, 'door_cover_below')
             sub = box.column(align=True)
             sub.enabled = self.door_swing != 'NONE'
             sub.prop(self, 'open_door')
@@ -12322,6 +12354,8 @@ class hb_closets_OT_opening_prompts(bpy.types.Operator):
             opening.hb_closet_opening.slant_z = self.slant_z
 
         opening.hb_closet_opening.door_swing = swing
+        opening.hb_closet_opening.door_cover_above = self.door_cover_above
+        opening.hb_closet_opening.door_cover_below = self.door_cover_below
 
         for side in ('top', 'bottom', 'left', 'right'):
             setattr(opening.hb_closet_opening, '%s_overlay' % side,

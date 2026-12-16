@@ -1875,6 +1875,18 @@ class Closet_Opening_Props(PropertyGroup):
         description="Front on this opening: LEFT, RIGHT, DOUBLE, "
                     "LIFT_UP or TILT_OUT. Empty leaves the opening open",
         default='')  # type: ignore
+    # A door can run on over the openings next to it: one door over a
+    # rod, a fixed shelf and the rod below it.
+    door_cover_above: IntProperty(
+        name="Openings Above",
+        description="How many of the openings above this one its door "
+                    "covers too",
+        default=0, min=0, max=20)  # type: ignore
+    door_cover_below: IntProperty(
+        name="Openings Below",
+        description="How many of the openings below this one its door "
+                    "covers too",
+        default=0, min=0, max=20)  # type: ignore
     # Read off door_swing now, the same as the bay's. Kept only so an
     # opening drawn before the change still comes back a hamper; read
     # once and put back. See carry_over_hampers().
@@ -2130,7 +2142,8 @@ class Closet_Opening_Props(PropertyGroup):
         'slant_z',
         'cubby_cols', 'cubby_rows', 'cubby_setback',
         'cubby_placement', 'cubby_height',
-        'door_swing', 'is_hamper',
+        'door_swing', 'door_cover_above', 'door_cover_below',
+        'is_hamper',
         'rod_set_from_front', 'rod_from_front', 'rod_from_rear',
         'rod_width_deduction', 'remove_hangers',
         'add_back', 'back_inset',

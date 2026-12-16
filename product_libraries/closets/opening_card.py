@@ -495,7 +495,8 @@ def _ensure():
                  'back_notch_height',
                  'no_pulls', 'door_pull_location', 'unlock_center_pull',
                  'center_pull_on_front', 'double_pull_on_front',
-                 'distance_between_pulls'):
+                 'distance_between_pulls',
+                 'door_cover_above', 'door_cover_below'):
         props[name] = _own(P, name)
     for field, value_prop, lock_prop, room_value in _TAKEOVERS:
         props[field], props['own_' + field] = _takeover_props(
@@ -619,11 +620,26 @@ def _front_fields(obj):
         # Drawers are their own front, so there is no door to set.
         return (('label', None, "The drawers are this opening's front"),)
 
+    if _pg(obj).id_data.get(types_closets.PROP_DOOR_SPAN) == 'COVERED':
+        return (('label', None, "Covered by the next opening's door"),)
+
     def has_door(_ow):
         return _get_door(obj) != 'NONE'
 
+    above, below = types_closets.door_cover_room(obj)
+
+    def reaches(room):
+        return lambda _ow: room and _get_door(obj) not in ('NONE',
+                                                           'TILT_OUT')
+
     return (
         ('enum', 'door_swing', "Door"),
+        ('label', None, "Door Also Covers",
+         {'when': reaches(above or below)}),
+        ('number', 'door_cover_above', "Openings Above",
+         {'when': reaches(above)}),
+        ('number', 'door_cover_below', "Openings Below",
+         {'when': reaches(below)}),
         ('number', 'open_door', "Open Door %", {'when': has_door}),
         ('label', None, "Half Overlays", {'when': has_door}),
     ) + tuple(('bool', 'half_' + side, side.title(), {'when': has_door})

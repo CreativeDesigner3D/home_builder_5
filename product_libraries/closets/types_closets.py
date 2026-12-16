@@ -416,6 +416,13 @@ PROP_ISLAND_INSET_BACK = 'hb_island_inset_back'
 # covers and the bay-local z of that clear space's floor.
 PROP_COVER_WIDTH = 'hb_cover_w'
 PROP_COVER_BOTTOM_Z = 'hb_cover_z'
+# On an opening, set by every solve: 'OWN' when its door runs on over the
+# openings above or below it, 'COVERED' when a neighbour's door covers it.
+PROP_DOOR_SPAN = 'hb_door_span'
+# On such a door, which hangs on the bay like a bay-wide one: 1, and the
+# row of the opening it belongs to (its face is PROP_BAY_DOOR_SIDE).
+PROP_SPAN_DOOR = 'hb_span_door'
+PROP_SPAN_ROW = 'hb_span_row'
 
 
 def _convert_legacy_pull_v(opening, op, door_v, rule, bottom_w,
@@ -583,6 +590,78 @@ def bay_door_swing(bay_obj, side='FRONT'):
     """The bay-wide front's swing on one face of the bay ('' for none)."""
     bp = bay_obj.hb_closet_bay
     return bp.back_door_swing if side == 'BACK' else bp.door_swing
+
+
+def _opening_rows(bay_obj, side):
+    """{row: opening} for the rows of a bay a door can run across: the
+    ones no division splits."""
+    rows = {}
+    for c in bay_obj.children:
+        if (c.get(TAG_OPENING_CAGE)
+                and c.get(PROP_OPENING_SIDE, 'FRONT') == side):
+            rows.setdefault(int(c.get('hb_opening_index', 0)), []).append(c)
+    return {k: v[0] for k, v in rows.items() if len(v) == 1}
+
+
+def _door_reach(rows, row, step, count, taken=()):
+    """The rows next to ``row`` a door there can run on over, going up
+    (``step`` 1) or down (-1), ``count`` at most. Drawers are their own
+    front, so it stops at them."""
+    out = []
+    while len(out) < count:
+        row += step
+        opening = rows.get(row)
+        if (opening is None or row in taken
+                or int(opening.hb_closet_opening.drawer_qty) > 0):
+            break
+        out.append(row)
+    return out
+
+
+def door_cover_room(opening):
+    """(above, below): how many openings a door on this one could also
+    cover each way."""
+    bay = find_bay_cage(opening)
+    if bay is None:
+        return 0, 0
+    rows = _opening_rows(bay, opening.get(PROP_OPENING_SIDE, 'FRONT'))
+    row = int(opening.get('hb_opening_index', 0))
+    if rows.get(row) is not opening:
+        return 0, 0
+    return (len(_door_reach(rows, row, 1, len(rows))),
+            len(_door_reach(rows, row, -1, len(rows))))
+
+
+def door_spans(bay_obj, side):
+    """{row: [rows its door covers, bottom up]} for the openings on one
+    face of a bay whose door runs on over their neighbours. The lower
+    opening's door wins where two would cover the same one."""
+    if bay_door_swing(bay_obj, side):
+        return {}
+    rows = _opening_rows(bay_obj, side)
+    spans, taken = {}, set()
+    for row in sorted(rows):
+        op = rows[row].hb_closet_opening
+        if (row in taken or op.door_swing in ('', 'TILT_OUT')
+                or int(op.drawer_qty) > 0):
+            continue
+        cover = (_door_reach(rows, row, -1, op.door_cover_below, taken)[::-1]
+                 + [row]
+                 + _door_reach(rows, row, 1, op.door_cover_above, taken))
+        if len(cover) > 1:
+            spans[row] = cover
+            taken.update(cover)
+    return spans
+
+
+def span_door_opening(door):
+    """The opening a door over several openings belongs to, or None."""
+    if not door.get(PROP_SPAN_DOOR) or door.parent is None:
+        return None
+    return _opening_rows(door.parent, door.get(
+        PROP_BAY_DOOR_SIDE, 'FRONT')).get(int(door.get(PROP_SPAN_ROW, -1)))
+
+
 PROP_BAY_IS_HAMPER = 'hb_bay_is_hamper'
 PROP_CUBBY_COLS = 'hb_cubby_cols'
 PROP_CUBBY_ROWS = 'hb_cubby_rows'
@@ -3802,6 +3881,8 @@ class ClosetStarter(GeoNodeCage):
                      and c.get(PROP_OPENING_SIDE, 'FRONT') == side],
                     key=lambda o: (o.get('hb_opening_index', 0),
                                    o.get('hb_col_index', 0)))
+                spans = door_spans(bay_obj, side)
+                self._mark_door_spans(bay_obj, side, openings, spans)
                 for op_obj in openings:
                     k = min(max(int(op_obj.get('hb_opening_index', 0)), 0),
                             len(bottoms) - 1)
@@ -3827,6 +3908,9 @@ class ClosetStarter(GeoNodeCage):
                 # Bay-wide doors span the full interior (all segments).
                 self._layout_bay_doors(bay_obj, side, bay, base_y,
                                        o_depth, scene_props)
+                self._layout_span_doors(bay_obj, side, bay, base_y,
+                                        o_depth, scene_props, spans,
+                                        bottoms, tops)
 
     def _layout_opening_parts(self, opening, width, depth, interior_h,
                               scene_props):
@@ -4133,7 +4217,8 @@ class ClosetStarter(GeoNodeCage):
                       - const.SHOE_FENCE_STANDOFF)
             f_back = min(max(float(_shp.slant_back_inset), 0.0),
                          max(f_room, 0.0))
-            covered = bool(groups.get(PART_ROLE_DOOR))
+            covered = bool(groups.get(PART_ROLE_DOOR)
+                           or opening.get(PROP_DOOR_SPAN))
             if not covered:
                 bay = find_bay_cage(opening)
                 covered = bool(bay is not None and bay_door_swing(
@@ -5008,11 +5093,18 @@ class ClosetStarter(GeoNodeCage):
         doors = self._reconcile_bay_doors(bay_obj, side)
         if not doors:
             return
-        st = scene_props.shelf_thickness
-        pt = scene_props.panel_thickness
         # A door across a whole bay has no opening of its own, so it
         # takes the room's overlays as they come.
-        lo, ro, to, bo = front_overlays(scene_props)
+        self._layout_cover_doors(
+            doors, side, bay['width'], bay['interior_z'],
+            bay['interior_h'], base_y, o_depth,
+            front_overlays(scene_props), scene_props)
+
+    def _layout_cover_doors(self, doors, side, width, floor_z, interior_h,
+                            base_y, o_depth, overlays, scene_props):
+        """Lay out doors hung on the bay: over ``interior_h`` of clear
+        space standing on ``floor_z``, the bay's whole width."""
+        lo, ro, to, bo = overlays
         h_gap = scene_props.horizontal_gap
         # The back face's doors stand off the bay's back the way its
         # openings' doors do, extruding away from it (Mirror Z).
@@ -5020,8 +5112,6 @@ class ClosetStarter(GeoNodeCage):
             front_y = base_y + scene_props.door_to_cabinet_gap
         else:
             front_y = base_y - o_depth - scene_props.door_to_cabinet_gap
-        width = bay['width']
-        interior_h = bay['interior_h']
         full = width + lo + ro
         leaf = (full - h_gap) / 2.0 if len(doors) == 2 else full
         d_h = interior_h + to + bo
@@ -5029,7 +5119,7 @@ class ClosetStarter(GeoNodeCage):
             x = -lo + i * (leaf + h_gap)
             # Cut length-up like an opening's doors, so the grain runs
             # down the door on the sheet; the origin is the top edge.
-            z = bay['interior_z'] - bo + d_h
+            z = floor_z - bo + d_h
             child[PROP_FRONT_LENGTH_UP] = 1
             child.location = (x, front_y, z)
             child.rotation_euler = (math.radians(90),
@@ -5039,7 +5129,7 @@ class ClosetStarter(GeoNodeCage):
             # for whatever needs the opening behind it (hamper basket
             # and flap-stay drilling).
             child[PROP_COVER_WIDTH] = width
-            child[PROP_COVER_BOTTOM_Z] = bay['interior_z']
+            child[PROP_COVER_BOTTOM_Z] = floor_z
             part = GeoNodeCutpart(child)
             part.set_input('Length', d_h)
             part.set_input('Width', leaf)
@@ -5051,7 +5141,7 @@ class ClosetStarter(GeoNodeCage):
             _stash_door_closed(child, x, front_y, z, leaf, side,
                                height=interior_h + to + bo)
             self._layout_hamper_basket(
-                child, width, bay['interior_z'],
+                child, width, floor_z,
                 front_y + (scene_props.door_to_cabinet_gap
                            if side == 'FRONT'
                            else -scene_props.door_to_cabinet_gap),
@@ -5061,10 +5151,92 @@ class ClosetStarter(GeoNodeCage):
                 side)
             apply_door_open(child, current_open_frac(child))
 
+    def _mark_door_spans(self, bay_obj, side, openings, spans):
+        """Stamp which openings a neighbour's door (or their own, running
+        on) covers, and hand a door over between its opening and the bay
+        as its reach is switched on and off, so it keeps its style."""
+        role = {}
+        for row, cover in spans.items():
+            for k in cover:
+                role[k] = 'OWN' if k == row else 'COVERED'
+        rows = _opening_rows(bay_obj, side)
+        for opening in openings:
+            row = int(opening.get('hb_opening_index', 0))
+            mark = role.get(row) if rows.get(row) is opening else None
+            if mark:
+                opening[PROP_DOOR_SPAN] = mark
+            elif PROP_DOOR_SPAN in opening:
+                del opening[PROP_DOOR_SPAN]
+        for door in [c for c in bay_obj.children if c.get(PROP_SPAN_DOOR)
+                     and c.get(PROP_BAY_DOOR_SIDE, 'FRONT') == side]:
+            row = int(door.get(PROP_SPAN_ROW, -1))
+            if row in spans:
+                continue
+            opening = rows.get(row)
+            if (opening is None or opening.get(PROP_DOOR_SPAN)
+                    or bay_door_swing(bay_obj, side)
+                    or not opening.hb_closet_opening.door_swing):
+                _remove_part_tree(door)
+                continue
+            for key in (PROP_SPAN_DOOR, PROP_SPAN_ROW, PROP_BAY_DOOR_SIDE,
+                        PROP_COVER_WIDTH, PROP_COVER_BOTTOM_Z):
+                if key in door:
+                    del door[key]
+            door.parent = opening
+        for row in spans:
+            for door in [c for c in rows[row].children
+                         if c.get('hb_part_role') == PART_ROLE_DOOR]:
+                door.parent = bay_obj
+                door[PROP_SPAN_DOOR] = 1
+                door[PROP_SPAN_ROW] = row
+                door[PROP_BAY_DOOR_SIDE] = side
+
+    def _layout_span_doors(self, bay_obj, side, bay, base_y, o_depth,
+                           scene_props, spans, bottoms, tops):
+        """The doors that cover an opening and its neighbours. They hang
+        on the bay, as a bay-wide door does, so everything that reads a
+        door with no one opening behind it reads these too; their pulls
+        follow the room's settings."""
+        rows = _opening_rows(bay_obj, side)
+        for row, cover in spans.items():
+            opening = rows[row]
+            swing = opening.hb_closet_opening.door_swing
+            doors = sorted(
+                (c for c in bay_obj.children if c.get(PROP_SPAN_DOOR)
+                 and c.get(PROP_BAY_DOOR_SIDE, 'FRONT') == side
+                 and int(c.get(PROP_SPAN_ROW, -1)) == row),
+                key=lambda o: o.get('hb_door_index', 0))
+            qty = FRONT_QTY_BY_SWING.get(swing, 0)
+            while len(doors) > qty:
+                _remove_part_tree(doors.pop())
+            while len(doors) < qty:
+                door = self._make_front(bay_obj, 'Door', PART_ROLE_DOOR,
+                                        side)
+                door[PROP_SPAN_DOOR] = 1
+                door[PROP_SPAN_ROW] = row
+                door[PROP_BAY_DOOR_SIDE] = side
+                door['hb_door_index'] = len(doors)
+                doors.append(door)
+            for i, door in enumerate(doors):
+                door['hb_is_hamper'] = 0
+                if swing == 'DOUBLE':
+                    door['hb_hinge'] = 'LEFT' if i == 0 else 'RIGHT'
+                else:
+                    door['hb_hinge'] = 'TOP' if swing == 'LIFT_UP' else swing
+            floor = bottoms[cover[0]]
+            self._layout_cover_doors(
+                doors, side, bay['width'], bay['interior_z'] + floor,
+                max(tops[cover[-1]] - floor, 0.01), base_y, o_depth,
+                front_overlays(scene_props, opening), scene_props)
+
     def _reconcile_doors(self, opening, side):
         # A bay-wide door supersedes opening doors on its side.
         bay = find_bay_cage(opening)
         if bay is not None and bay_door_swing(bay, side):
+            swing = ''
+        elif opening.get(PROP_DOOR_SPAN):
+            # Its own door hangs on the bay (_layout_span_doors), or a
+            # neighbour's covers it.
             swing = ''
         else:
             swing = opening.hb_closet_opening.door_swing
@@ -8744,6 +8916,8 @@ def behind_door(obj):
             if any(c.get('hb_part_role') == PART_ROLE_DOOR
                    for c in current.children):
                 return True
+            if current.get(PROP_DOOR_SPAN):
+                return True
             bay = find_bay_cage(current)
             try:
                 if bay is not None and bay_door_swing(
@@ -9068,7 +9242,9 @@ def current_open_frac(part):
         _op = parent.hb_closet_opening
         pct = _op.open_door if key == 'hb_door_open' else _op.open_drawer
     elif parent.get(TAG_BAY_CAGE):
-        pct = parent.hb_closet_bay.open_door
+        opening = span_door_opening(part)
+        pct = (opening.hb_closet_opening.open_door if opening is not None
+               else parent.hb_closet_bay.open_door)
     else:
         return 0.0
     return min(max(float(pct) / 100.0, 0.0), 1.0)
@@ -11149,6 +11325,8 @@ def serialize_opening(opening):
                  and not c.get('hb_rollout')),
                 key=lambda o: o.get('hb_drawer_index', 0))],
         'door_swing': opening.hb_closet_opening.door_swing,
+        'door_cover': [int(opening.hb_closet_opening.door_cover_above),
+                       int(opening.hb_closet_opening.door_cover_below)],
         # How far the fronts here are drawn standing open, so a copy
         # reads the way the original did.
         'open_door': float(opening.hb_closet_opening.open_door),
@@ -11356,6 +11534,9 @@ def apply_opening_data(opening, data, recalc=True):
         # own carries the old flag, so it reads back as that front.
         opening.hb_closet_opening.door_swing = (
             'TILT_OUT' if data.get('is_hamper') else data['door_swing'])
+        (opening.hb_closet_opening.door_cover_above,
+         opening.hb_closet_opening.door_cover_below) = data.get(
+             'door_cover', (0, 0))
     if data.get('cubby_cols', 1) > 1 or data.get('cubby_rows', 1) > 1:
         opening.hb_closet_opening.cubby_cols = data.get('cubby_cols', 1)
         opening.hb_closet_opening.cubby_rows = data.get('cubby_rows', 1)
