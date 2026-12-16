@@ -2827,6 +2827,14 @@ def _selected_vent_fronts(context):
     return fronts
 
 
+def _report_vent_limits(op, fronts):
+    """Say what the limits did to the cutouts just set."""
+    notes = [n for n in map(vent_cutouts.limit_note, fronts) if n]
+    if notes:
+        op.report({'WARNING'}, notes[0] if len(notes) == 1 else
+                  "%s (and %d more)" % (notes[0], len(notes) - 1))
+
+
 # As _vent_dialog: what the fronts had when the dialog opened, and a hold
 # while it loads its fields.
 _cutout_dialog = {'before': {}, 'loading': False}
@@ -2870,7 +2878,10 @@ def _apply_cutout_fields(self, context):
 def _cutout_preset_picked(self, context):
     if _cutout_dialog['loading'] or self.preset == 'CUSTOM':
         return
-    _load_cutout_fields(self, vent_cutouts.preset_settings(self.preset))
+    values = vent_cutouts.preset_settings(self.preset)
+    for front in _selected_vent_fronts(context):
+        values = vent_cutouts.fitted(front, values)
+    _load_cutout_fields(self, values)
     _apply_cutout_fields(self, context)
 
 
@@ -2974,7 +2985,8 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
                                     for f in fronts}
         now = vent_cutouts.settings(first)
         vent_cutouts.restore_pattern(now)
-        _load_cutout_fields(self, now or vent_cutouts.DEFAULTS)
+        _load_cutout_fields(self, now or vent_cutouts.fitted(
+            first, vent_cutouts.DEFAULTS))
         if now is None:
             _apply_cutout_fields(self, context)
         return context.window_manager.invoke_props_dialog(self, width=320)
@@ -2986,7 +2998,7 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         for name, values in _cutout_dialog['before'].items():
             front = bpy.data.objects.get(name)
             if front is not None:
-                vent_cutouts.set_settings(front, values)
+                vent_cutouts.set_settings(front, values, limit=False)
 
     def draw(self, context):
         layout = self.layout
@@ -3019,9 +3031,17 @@ class hb_face_frame_OT_vent_cutouts(bpy.types.Operator):
         col.prop(self, "distance", text="Move Up"
                  if self.position == 'CENTER' else "Distance from Edge")
         col.prop(self, "across")
+        notes = {vent_cutouts.limit_note(f)
+                 for f in _selected_vent_fronts(context)} - {''}
+        for note in sorted(notes)[:3]:
+            head, _colon, rest = note.partition(": ")
+            col.label(text=head, icon='ERROR')
+            if rest:
+                col.label(text=rest)
 
     def execute(self, context):
         _apply_cutout_fields(self, context)
+        _report_vent_limits(self, _selected_vent_fronts(context))
         return {'FINISHED'}
 
 
@@ -3065,8 +3085,12 @@ class hb_face_frame_OT_apply_vent_preset(bpy.types.Operator):
                   else vent_cutouts.preset_settings(self.preset))
         if values is None:
             return {'CANCELLED'}
-        for front in _selected_vent_fronts(context):
-            vent_cutouts.set_settings(front, values)
+        fronts = _selected_vent_fronts(context)
+        for front in fronts:
+            vent_cutouts.set_settings(
+                front, values if self.drawn
+                else vent_cutouts.fitted(front, values))
+        _report_vent_limits(self, fronts)
         return {'FINISHED'}
 
 
@@ -3235,7 +3259,9 @@ class hb_face_frame_OT_save_vent_pattern(bpy.types.Operator):
         if room is not None:
             bpy.ops.home_builder_layouts.go_to_layout_view(
                 scene_name=room.name)
-        self.report({'INFO'}, "%s cut through the front" % name)
+        note = vent_cutouts.limit_note(front)
+        self.report({'WARNING'} if note else {'INFO'},
+                    note or "%s cut through the front" % name)
         return {'FINISHED'}
 
 

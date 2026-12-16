@@ -629,6 +629,9 @@ def _front_page(context, part_obj, root):
     if vent_cutouts.is_front(part_obj):
         out.extend(options_panel.field_blocks(
             context, vent_cutouts.fields(), vent_cutouts.owner(part_obj)))
+        note = vent_cutouts.limit_note(part_obj)
+        if note:
+            out.append(('note', note))
         if vent_cutouts.settings(part_obj) is not None:
             out.append(('pick', ("Vent Pattern", _vent_presets)))
             out.append(('actions', (

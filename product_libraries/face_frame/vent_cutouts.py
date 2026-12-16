@@ -22,6 +22,12 @@ openings too.
 Settings are kept per leaf on the front's durable store, as the diamond
 vent's are (door_vents), and sync() re-applies them to a rebuilt front.
 
+A cutout never crosses the joint between a 5-piece front's frame and its
+panel: it stays PANEL_MARGIN inside the panel it is in, and SLAB_MARGIN
+in from the edge of a slab. A pattern set past that is moved in; one with
+no room is not cut. limit_note() says which. Settings from before the
+limits (no 'limits' in them) are still cut as they were, and noted.
+
 Front-local frame (the cutpart convention): X runs up the front, Y across
 it, Z through its thickness.
 """
@@ -60,6 +66,8 @@ FRONT_ROLES = ('DOOR', 'DRAWER_FRONT', 'PULLOUT_FRONT', 'FALSE_FRONT',
 
 MIN_SIZE = inch(0.125)
 MAX_COUNT = 30
+PANEL_MARGIN = inch(1.5)
+SLAB_MARGIN = inch(0.5)
 
 SHAPES = (('SLOT', "Slot (round ends)"), ('RECT', "Rectangle"),
           ('DIAMOND', "Diamond"), ('OVAL', "Oval / Round"),
@@ -79,6 +87,7 @@ DEFAULTS = {
     'across': 0.0,          # right of the centre, seen from the front
     'drawn': '',            # shape DRAWN: the pattern's name, and its
     'outlines': (),         # outlines in a one by one box about 0, 0
+    'limits': False,        # kept inside the panel (see limit_note)
 }
 
 PRESETS = (
@@ -374,7 +383,7 @@ def save_pattern(name, loops):
         for key in ('width', 'height'):
             if abs(s[key] - old[key]) < 1e-5:
                 s[key] = entry[key]
-        set_settings(obj, s)
+        set_settings(obj, s, limit=s['limits'])
     return cx, cy
 
 
@@ -594,15 +603,17 @@ def settings(front_obj):
         return None
 
 
-def set_settings(front_obj, values):
+def set_settings(front_obj, values, limit=True):
     """Keep these settings on the front (None takes the cutouts off) and
-    cut it now."""
+    cut it now. ``limit`` False puts back settings from before the limits
+    as they were."""
     store, key = _store_and_key(front_obj)
     if values is None:
         if key in store:
             del store[key]
     else:
         values = dict(DEFAULTS, **values)
+        values['limits'] = bool(limit or values['limits'])
         if values['shape'] == 'DRAWN':
             _fill_drawn(values, settings(front_obj))
         store[key] = json.dumps(values)
@@ -693,6 +704,234 @@ def _field_height(front_obj):
     return max(xs) - min(xs) if xs else 0.0
 
 
+# ---- Limits --------------------------------------------------------------
+
+def _front_size(front_obj):
+    """(height, width) of the front."""
+    me = front_obj.data
+    if me.vertices:
+        return tuple(max(v.co[a] for v in me.vertices)
+                     - min(v.co[a] for v in me.vertices) for a in (0, 1))
+    try:
+        from ...hb_types import GeoNodeCutpart
+        part = GeoNodeCutpart(front_obj)
+        return abs(part.get_input('Length')), abs(part.get_input('Width'))
+    except Exception:
+        box = front_obj.bound_box
+        return tuple(max(c[a] for c in box) - min(c[a] for c in box)
+                     for a in (0, 1))
+
+
+def _panel_faces(front_obj):
+    """The front's panels, each the faces seen from the front as lists of
+    (up, y) points about the middle of the front."""
+    me = front_obj.data
+    mid = [(min(v.co[a] for v in me.vertices)
+            + max(v.co[a] for v in me.vertices)) / 2.0 for a in (0, 1)]
+    polys = [p for p in me.polygons
+             if p.material_index in door_vents._PANEL_SLOTS]
+    # Faces that share a corner are one panel.
+    group = {}
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+
+    for poly in polys:
+        for i in poly.vertices:
+            group.setdefault(i, i)
+            group[root(i)] = root(poly.vertices[0])
+    panels = {}
+    for poly in polys:
+        pts = [(me.vertices[i].co.x - mid[0], me.vertices[i].co.y - mid[1])
+               for i in poly.vertices]
+        if poly.normal.z > 0.05:
+            panels.setdefault(root(poly.vertices[0]), []).append(pts)
+    return list(panels.values())
+
+
+def _box(points):
+    us, ys = [p[0] for p in points], [p[1] for p in points]
+    return min(us), max(us), min(ys), max(ys)
+
+
+def _room(front_obj):
+    """Where cutouts can go: [(box, faces, margin)], one per panel (one
+    for a whole slab). The box is (bottom, top, y0, y1) about the middle of
+    the front, the margin already off it. Faces are given for a panel that
+    isn't square, with the margin to keep inside them."""
+    high, wide = _front_size(front_obj)
+    if 'HB_DOOR_FRAME' not in front_obj or 'HB_STATIC_SLAB' in front_obj:
+        m = SLAB_MARGIN
+        return [((m - high / 2.0, high / 2.0 - m,
+                  m - wide / 2.0, wide / 2.0 - m), None, m)]
+    frame = front_obj['HB_DOOR_FRAME']
+    sides = [float(frame.get(k, 0.0)) for k in
+             ('bottom_rail', 'top_rail', 'right_stile', 'left_stile')]
+    panels = _panel_faces(front_obj)
+    if not panels:
+        m = PANEL_MARGIN
+        return [((sides[0] + m - high / 2.0, high / 2.0 - sides[1] - m,
+                  sides[2] + m - wide / 2.0, wide / 2.0 - sides[3] - m),
+                 None, m)]
+    boxes = [_box([p for face in faces for p in face]) for faces in panels]
+    # The panel runs into the frame's groove; measure from where it shows.
+    tuck = max(0.0, min(sides[2], sides[3])
+               - min(b[2] for b in boxes) - wide / 2.0)
+    m = PANEL_MARGIN + tuck
+    out = []
+    for faces, b in zip(panels, boxes):
+        area = sum(abs(_area(face)) for face in faces)
+        square = area > 0.999 * (b[1] - b[0]) * (b[3] - b[2])
+        out.append(((b[0] + m, b[1] - m, b[2] + m, b[3] - m),
+                    None if square else faces, m))
+    return out
+
+
+_AROUND = [(math.cos(math.radians(a)), math.sin(math.radians(a)))
+           for a in range(0, 360, 45)]
+
+
+def _fits(points, room):
+    """Whether a cutout's (up, y) points are inside this room."""
+    (u0, u1, y0, y1), faces, margin = room
+    b, eps = _box(points), 1e-5
+    if (b[0] < u0 - eps or b[1] > u1 + eps
+            or b[2] < y0 - eps or b[3] > y1 + eps):
+        return False
+    if faces is None:
+        return True
+    reach = margin - 1e-4
+    return all(any(_inside((u + reach * du, y + reach * dy), face)
+                   for face in faces)
+               for u, y in points[::max(1, len(points) // 16)]
+               for du, dy in _AROUND)
+
+
+def _place(front_obj, s):
+    """(outlines, anchor, offset up, offset y, state) of the pattern on
+    this front. State is 'OK', 'MOVED' when it had to come in to keep the
+    limits, 'PAST' when it is cut past them (settings from before there
+    were any) and 'BIG' when there is no room for it."""
+    outlines, _w, tall = pattern(s, _field_height(front_obj))
+    off_x, off_y = door_vents._panel_offset(front_obj)
+    anchor = {'TOP': 1.0, 'BOTTOM': -1.0}.get(s['position'], 0.0)
+    if anchor:
+        off_x = -anchor * (s['distance'] + tall / 2.0)
+    else:
+        off_x += s['distance']
+    off_y -= s['across']
+    up = anchor * _front_size(front_obj)[0] / 2.0 + off_x
+    rooms = _room(front_obj)
+    cuts = [[(up + y, off_y - x) for x, y in o] for o in outlines]
+
+    def fits(du=0.0, dy=0.0, where=rooms):
+        return all(any(_fits([(u + du, y + dy) for u, y in cut], room)
+                       for room in where) for cut in cuts)
+
+    state = 'OK'
+    if not fits():
+        state = 'BIG'
+        b = _box([p for cut in cuts for p in cut])
+        best = None
+        for room in rooms:
+            r = room[0]
+            if (b[1] - b[0] > r[1] - r[0] + 1e-5
+                    or b[3] - b[2] > r[3] - r[2] + 1e-5):
+                continue
+            du = max(r[0] - b[0], min(r[1] - b[1], 0.0))
+            dy = max(r[2] - b[2], min(r[3] - b[3], 0.0))
+            if room[1] is not None:
+                # Under an arch: away from the curve until it clears.
+                way = (r[0] + r[1]) / 2.0 - (b[0] + b[1]) / 2.0 - du
+                step = math.copysign(inch(0.0625), way)
+                for _i in range(int(abs(way / step))):
+                    if fits(du, dy, (room,)):
+                        break
+                    du += step
+            if fits(du, dy, (room,)) and (
+                    best is None or math.hypot(du, dy) < math.hypot(*best)):
+                best = (du, dy)
+        if not s['limits']:
+            state = 'PAST'
+        elif best is not None:
+            state = 'MOVED'
+            off_x += best[0]
+            off_y += best[1]
+    return outlines, anchor, off_x, off_y, state
+
+
+_notes = {}             # what limit_note worked out, by what it looked at
+
+
+def limit_note(front_obj):
+    """What the limits did to this front's cutouts, in a sentence, or ''
+    when they are where they were put."""
+    s = settings(front_obj)
+    if s is None:
+        return ''
+    key = (front_obj.name_full, front_obj.data.name_full,
+           len(front_obj.data.vertices), _front_size(front_obj), repr(s))
+    if key not in _notes:
+        if len(_notes) > 500:
+            _notes.clear()
+        _notes[key] = _limit_note(front_obj, s)
+    return _notes[key]
+
+
+def _limit_note(front_obj, s):
+    state = _place(front_obj, s)[-1]
+    if state == 'OK':
+        return ''
+    slab = 'HB_DOOR_FRAME' not in front_obj or 'HB_STATIC_SLAB' in front_obj
+    limit = ("1/2\" in from the edge of the front" if slab
+             else "1 1/2\" inside the panel")
+    if state == 'MOVED':
+        return "Vent cutouts moved to stay %s" % limit
+    if state == 'PAST':
+        return ("Vent cutouts run past the limit: they have to stay %s"
+                % limit)
+    _outlines, wide, tall = pattern(s, _field_height(front_obj))
+    note = "Vent cutouts not cut: %s wide x %s high doesn't fit %s" % (
+        _size(wide, True), _size(tall, True), limit)
+    rooms = _room(front_obj)
+    if any(room[1] is not None for room in rooms):
+        return note
+    u0, u1, y0, y1 = max((r[0] for r in rooms), key=lambda b: (
+        max(b[1] - b[0], 0.0) * max(b[3] - b[2], 0.0)))
+    return note + " (room for %s x %s)" % (_size(y1 - y0), _size(u1 - u0))
+
+
+def _size(value, up=False):
+    """A length to the 1/16", rounded down (or ``up``)."""
+    n = max(value, 0.0) / inch(0.0625)
+    n = math.ceil(n - 1e-3) if up else math.floor(n + 1e-3)
+    whole, part = divmod(n, 16)
+    if not part:
+        return '%d"' % whole
+    div = math.gcd(part, 16)
+    return '%s%d/%d"' % ('%d ' % whole if whole else '',
+                         part // div, 16 // div)
+
+
+def fitted(front_obj, values):
+    """Ready-made settings with slots and rectangles too wide for this
+    front narrowed to the room there is."""
+    values = dict(DEFAULTS, **values)
+    if values['layout'] != 'STACK' or values['shape'] not in ('SLOT', 'RECT'):
+        return values
+    room = max(r[0][3] - r[0][2] for r in _room(front_obj))
+    wide = max(values['width'], values['alt_width'])
+    if room < inch(1.0) or wide <= room:
+        return values
+    step = inch(0.125)
+    for key in ('width', 'alt_width'):
+        values[key] = math.floor(values[key] * room / wide / step
+                                 + 1e-6) * step
+    return values
+
+
 def _socket(mod, name):
     for item in mod.node_group.interface.items_tree:
         if (item.item_type == 'SOCKET' and item.in_out == 'INPUT'
@@ -707,6 +946,10 @@ def sync(front_obj):
         return
     mod = _modifier(front_obj)
     s = settings(front_obj)
+    if s is not None:
+        outlines, anchor, off_x, off_y, state = _place(front_obj, s)
+        if state == 'BIG':
+            s = None
     if s is None and mod is None:
         return
     old = (hb_utils.try_get_gn_input(mod, _socket(mod, 'Cutter'), None)
@@ -722,14 +965,6 @@ def sync(front_obj):
     at = front_obj.modifiers.find(mod.name)
     if at != last:
         front_obj.modifiers.move(at, last)
-    outlines, _w, high = pattern(s, _field_height(front_obj))
-    off_x, off_y = door_vents._panel_offset(front_obj)
-    anchor = {'TOP': 1.0, 'BOTTOM': -1.0}.get(s['position'], 0.0)
-    if anchor:
-        off_x = -anchor * (s['distance'] + high / 2.0)
-    else:
-        off_x += s['distance']
-    off_y -= s['across']
     cutter = _cutter(outlines)
     for name, value in (('Cutter', cutter), ('Anchor', anchor),
                         ('Offset X', off_x), ('Offset Y', off_y)):
@@ -760,7 +995,7 @@ def owner(front_obj):
             'on': P.computed(
                 lambda o: settings(o) is not None,
                 lambda o, v: set_settings(
-                    o, (settings(o) or DEFAULTS) if v else None),
+                    o, (settings(o) or fitted(o, DEFAULTS)) if v else None),
                 type='BOOLEAN'),
             'shape': _field('shape', type='ENUM', items=SHAPES),
             'layout': _field('layout', type='ENUM', items=LAYOUTS),
