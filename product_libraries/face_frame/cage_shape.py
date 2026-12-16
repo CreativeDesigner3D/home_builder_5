@@ -19,7 +19,10 @@ into their neighbour; a cabinet whose shape is its box keeps the live
 modifier box.
 
 The reshape runs on a timer after the recalc, once the parts it reads
-have been evaluated, and over every cabinet when a file opens.
+have been evaluated, and over every cabinet when a file opens. Blender
+only evaluates the room on screen: in any other room a part still reads
+as sitting unrotated at the origin, so those cabinets wait until their
+room is shown.
 """
 
 import bmesh
@@ -77,6 +80,10 @@ _STRUCTURE_ROLES = frozenset((
 )) | types_face_frame.FACE_FRAME_PART_ROLES
 
 _pending = set()
+# Cabinets waiting for their room to be shown: {scene session_uid: {names}}.
+_deferred = {}
+# Seconds between looks at which room is on screen while any wait.
+_WATCH_INTERVAL = 0.25
 
 
 # ---------------------------------------------------------------------------
@@ -323,25 +330,57 @@ def reshape(root):
     root[TAG_SHAPED_CAGE] = True
 
 
+def _shown():
+    """(scene uids, object names) of the rooms on screen, evaluated."""
+    uids, names = set(), set()
+    for wm in bpy.data.window_managers:
+        for window in wm.windows:
+            view_layer = window.view_layer
+            try:
+                view_layer.update()
+            except Exception:
+                pass
+            uids.add(window.scene.session_uid)
+            names.update(o.name for o in view_layer.objects)
+    return uids, names
+
+
 def flush():
-    """Reshape every cabinet a recalc queued. One-shot timer."""
+    """Reshape every cabinet a recalc queued; one in a room that isn't
+    on screen is held until it is. One-shot timer."""
     names = list(_pending)
     _pending.clear()
     if not names:
         return None
-    try:
-        bpy.context.view_layer.update()
-    except Exception:
-        pass
+    shown_uids, shown_names = _shown()
     for name in names:
         root = bpy.data.objects.get(name)
         if root is None or not root.get(types_face_frame.TAG_CABINET_CAGE):
+            continue
+        if name not in shown_names:
+            for scene in root.users_scene:
+                if scene.session_uid not in shown_uids:
+                    _deferred.setdefault(scene.session_uid, set()).add(name)
             continue
         try:
             reshape(root)
         except (ReferenceError, RuntimeError):
             pass
+    if _deferred and not bpy.app.timers.is_registered(_watch):
+        bpy.app.timers.register(_watch, first_interval=_WATCH_INTERVAL)
     return None
+
+
+def _watch():
+    """Queue the cabinets held for a room once it is on screen. Runs
+    only while some are held: switching rooms doesn't reliably fire a
+    depsgraph handler."""
+    for wm in bpy.data.window_managers:
+        for window in wm.windows:
+            _pending.update(_deferred.pop(window.scene.session_uid, ()))
+    if _pending:
+        flush()
+    return _WATCH_INTERVAL if _deferred else None
 
 
 def _queue(root):
@@ -354,6 +393,8 @@ def _queue(root):
 
 @persistent
 def _on_load_post(_dummy):
+    _pending.clear()
+    _deferred.clear()
     for obj in bpy.data.objects:
         if obj.get(types_face_frame.TAG_CABINET_CAGE):
             _pending.add(obj.name)
@@ -375,4 +416,7 @@ def unregister():
         bpy.app.handlers.load_post.remove(_on_load_post)
     if bpy.app.timers.is_registered(flush):
         bpy.app.timers.unregister(flush)
+    if bpy.app.timers.is_registered(_watch):
+        bpy.app.timers.unregister(_watch)
     _pending.clear()
+    _deferred.clear()
