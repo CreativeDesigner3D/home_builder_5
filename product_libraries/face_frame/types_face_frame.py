@@ -1931,6 +1931,18 @@ def _overstool_profile_poly():
     return [(inch(x), inch(y)) for x, y in pts]
 
 
+def _overstool_profile_setback(z):
+    """How far back from the side's front the curve runs, ``z`` up from
+    the side's bottom (meters). Zero above the curve."""
+    poly = _overstool_profile_poly()
+    back = 0.0
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        if a[1] != b[1] and min(a[1], b[1]) <= z <= max(a[1], b[1]):
+            back = max(back, a[0] + (b[0] - a[0]) * (z - a[1])
+                       / (b[1] - a[1]))
+    return back
+
+
 # ---------------------------------------------------------------------------
 # Bottom-rail decorative profile cut (Beckony / Heritage / ... valance).
 # A closed 2D Bezier authored with the decorative detail confined to the two
@@ -9179,25 +9191,56 @@ class FaceFrameCabinet(GeoNodeCage):
         shelf_depth = max(layout.dim_y - solver.back_thickness(layout)
                           - OVERSTOOL_SHELF_FRONT_SETBACK,
                           OVERSTOOL_SHELF_MIN_DEPTH)
-        part.set_input('Length', right_inner - left_inner)
-        part.set_input('Width', shelf_depth)
-        part.set_input('Thickness', OVERSTOOL_SHELF_THICKNESS)
         drop = solver.side_extend_down(layout)
         z = max(leg_bottom + drop - OVERSTOOL_CLEAR_OPENING
                 - OVERSTOOL_SHELF_THICKNESS, leg_bottom)
         back_y = (solver.left_side_position(layout)[1]
                   - solver.back_thickness(layout))
+        if getattr(layout, 'side_front_profile', False):
+            shelf_depth = max(
+                min(shelf_depth, self._overstool_shelf_room(
+                    layout, back_y, z)), OVERSTOOL_SHELF_MIN_DEPTH)
+        part.set_input('Length', right_inner - left_inner)
+        part.set_input('Width', shelf_depth)
+        part.set_input('Thickness', OVERSTOOL_SHELF_THICKNESS)
         shelf_obj.location = Vector((left_inner, back_y, z))
         shelf_obj.rotation_euler = (0.0, 0.0, 0.0)
+
+    @staticmethod
+    def _overstool_shelf_radius(layout):
+        """Radius the shelf's front edge is rounded by, 0 when square."""
+        if getattr(layout, 'overstool_shelf_edge', 'BULLNOSE') != 'BULLNOSE':
+            return 0.0
+        return min(getattr(layout, 'overstool_shelf_edge_radius', 0.0),
+                   OVERSTOOL_SHELF_THICKNESS / 2.0)
+
+    def _overstool_shelf_room(self, layout, back_y, z):
+        """Deepest the shelf can be, to the 1/16", with no part of its
+        milled front edge past the curve on the sides beside it."""
+        radius = self._overstool_shelf_radius(layout)
+        t = OVERSTOOL_SHELF_THICKNESS
+        room = float('inf')
+        for pos, dims in (
+                (solver.left_side_position(layout),
+                 solver.left_side_dims(layout)),
+                (solver.right_side_position(layout),
+                 solver.right_side_dims(layout))):
+            front = back_y - (pos[1] - dims[1])
+            for i in range(25):
+                up = t * i / 24
+                # The rounded edge falls back toward the shelf's faces.
+                off = max(radius - min(up, t - up), 0.0)
+                eased = radius - math.sqrt(max(radius ** 2 - off ** 2, 0.0))
+                room = min(room, front + eased
+                           - _overstool_profile_setback(z + up - pos[2]))
+        step = inch(0.0625)
+        return math.floor(room / step + 1e-6) * step
 
     def _apply_overstool_shelf_edge(self, shelf_obj, layout):
         """Mill the shelf's front edge: a bullnose rounds the top and
         bottom arrises by the shelf edge radius, up to half the shelf's
         thickness (a full half round). Square removes the cut."""
-        radius = (min(getattr(layout, 'overstool_shelf_edge_radius', 0.0),
-                      OVERSTOOL_SHELF_THICKNESS / 2.0)
-                  if getattr(layout, 'overstool_shelf_edge', 'BULLNOSE')
-                  == 'BULLNOSE' else 0.0)
+        radius = self._overstool_shelf_radius(layout)
         mod = shelf_obj.modifiers.get(OVERSTOOL_SHELF_EDGE_MOD_NAME)
         if radius <= 1e-5:
             if mod is not None:
