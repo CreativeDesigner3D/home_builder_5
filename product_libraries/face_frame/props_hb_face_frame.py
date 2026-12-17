@@ -13149,6 +13149,7 @@ class Face_Frame_Opening_Props(PropertyGroup):
             ('OVEN', "Wall Oven", "A wall oven"),
             ('MICROWAVE', "Microwave", "A built-in microwave"),
             ('NONE', "None", "No appliance model in this opening"),
+            ('REFRIGERATOR', "Refrigerator", "A refrigerator"),
         ],
         default='AUTO', update=_update_cabinet_dim,
     )  # type: ignore

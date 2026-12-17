@@ -1199,7 +1199,22 @@ def _opening_quick(op):
                None, 'cab_equalize_heights'), None)),
         ((_act("Accessories", 'hb_face_frame.accessory_menu', None,
                'cab_accessories'), _accessories),),
+        ((_act("Add Refrigerator", 'hb_face_frame.add_refrigerator'),
+          _takes_refrigerator),
+         (_act("Remove Refrigerator", 'hb_face_frame.remove_refrigerator'),
+          _has_refrigerator)),
     ))
+
+
+def _takes_refrigerator(op):
+    from .operators import ops_refrigerator
+    return (ops_refrigerator.target(op.id_data) is not None
+            and not ops_refrigerator.removable(op.id_data))
+
+
+def _has_refrigerator(op):
+    from .operators import ops_refrigerator
+    return ops_refrigerator.removable(op.id_data)
 
 
 def _opening_fields(op):

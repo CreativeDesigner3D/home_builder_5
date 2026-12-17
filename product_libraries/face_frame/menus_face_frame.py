@@ -1017,6 +1017,8 @@ class HOME_BUILDER_MT_face_frame_opening_commands(bpy.types.Menu):
         layout.separator()
         layout.menu("HOME_BUILDER_MT_face_frame_change_opening",
                     text="Change Opening")
+        from .operators import ops_refrigerator
+        ops_refrigerator.draw_menu_items(layout, context)
 
         layout.separator()
         layout.operator("hb_face_frame.equalize_opening_heights",

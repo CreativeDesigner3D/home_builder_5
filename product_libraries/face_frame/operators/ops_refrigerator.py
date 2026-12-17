@@ -1,0 +1,455 @@
+"""Add Refrigerator: turn the lowest opening of a built cabinet into a
+refrigerator opening, in one step.
+
+A refrigerator stands on the floor, so its bay has no toe kick, bottom
+rail or bottom, the opening is held at the refrigerator's height and the
+opening above takes what is left. Those fields sit on the bay and the
+opening and lean on each other: picking the bay's Flush toe kick widens
+its bottom rail to cover the kick, and with the bottom removed that width
+moves up to the rail over the refrigerator. Here the kick height and the
+rail are written together, which the bay reads as Flush by itself, and
+both are left unlocked so nothing recalculates them.
+
+Only the bay and the opening are written. The cabinet's refrigerator
+stiles, raised ends and stiles to floor stay as they are. What was there
+before is kept on the opening, and Remove Refrigerator puts it back.
+"""
+import json
+
+import bpy
+from bpy.props import BoolProperty, FloatProperty, StringProperty
+
+from .. import types_face_frame
+from ....units import inch, meter_to_inch
+
+
+STASH = 'hb_before_refrigerator'
+LABEL = "REFRIGERATOR"
+
+# The least that can be left for the openings above.
+MIN_ABOVE = inch(3.0)
+# A refrigerator this much narrower than the opening gets fillers.
+FILLER_MIN = inch(1.0 / 16.0)
+
+_BAY_FIELDS = ('kick_height', 'unlock_kick_height',
+               'bottom_rail_width', 'unlock_bottom_rail')
+# Goes back before the bay's other fields: it moves the rail width and
+# the opening's bottom overlay itself.
+_REMOVE_BOTTOM = 'remove_bottom'
+# front_type first: writing it can seed a shelf, which the saved
+# interior then replaces.
+_OPENING_FIELDS = ('front_type', 'hinge_side', 'is_tilt_out',
+                   'door_mechanism', 'drawer_look_divisions',
+                   'door_look_divisions', 'door_look_direction',
+                   'appliance_kind', 'appliance_fit', 'set_appliance_width',
+                   'appliance_width', 'include_fillers', 'add_cleats',
+                   'bottom_overlay', 'unlock_bottom_overlay')
+_SIZE_FIELDS = ('size', 'unlock_size')
+
+
+# ---- The opening ------------------------------------------------------------
+
+def _node_props(node):
+    """The props holding a bay tree node's size, opening or split."""
+    if node.get(types_face_frame.TAG_OPENING_CAGE):
+        return node.face_frame_opening
+    return node.face_frame_split
+
+
+def _tree_children(node):
+    return sorted(
+        (c for c in node.children
+         if c.get(types_face_frame.TAG_OPENING_CAGE)
+         or c.get(types_face_frame.TAG_SPLIT_NODE)),
+        key=lambda c: c.get('hb_split_child_index', 0))
+
+
+def lowest_opening(bay):
+    """The one opening along the bottom of a bay, or None when the bottom
+    is split side by side or stacked more than one level deep."""
+    top = _tree_children(bay)
+    if len(top) != 1:
+        return None
+    node = top[0]
+    if node.get(types_face_frame.TAG_OPENING_CAGE):
+        return node
+    if node.face_frame_split.axis != 'H':
+        return None
+    rows = _tree_children(node)
+    if rows and rows[-1].get(types_face_frame.TAG_OPENING_CAGE):
+        return rows[-1]
+    return None
+
+
+def _bay_of(opening):
+    node = opening.parent
+    while node is not None and not node.get(types_face_frame.TAG_BAY_CAGE):
+        node = node.parent
+    return node
+
+
+def is_refrigerator(opening):
+    """True when Add Refrigerator set this opening and it still is one."""
+    op = opening.face_frame_opening
+    return (STASH in opening and op.front_type == 'APPLIANCE'
+            and op.appliance_kind == 'REFRIGERATOR')
+
+
+def target(obj):
+    """(root, bay, opening) when ``obj`` is an opening a refrigerator can
+    go in: the lowest one of a base or tall cabinet's bay. Else None.
+    A refrigerator cabinet already has its own."""
+    if obj is None or not obj.get(types_face_frame.TAG_OPENING_CAGE):
+        return None
+    root = types_face_frame.find_cabinet_root(obj)
+    bay = _bay_of(obj)
+    if root is None or bay is None:
+        return None
+    cab = root.face_frame_cabinet
+    if (cab.cabinet_type not in ('BASE', 'TALL')
+            or cab.corner_type != 'NONE'
+            or obj.get('SIZE_ROLE') == 'REFRIGERATOR'
+            or bay.face_frame_bay.floating_bay
+            or lowest_opening(bay) != obj):
+        return None
+    return root, bay, obj
+
+
+def removable(obj):
+    return (obj is not None
+            and bool(obj.get(types_face_frame.TAG_OPENING_CAGE))
+            and is_refrigerator(obj))
+
+
+def _bays(root):
+    return sorted((c for c in root.children
+                   if c.get(types_face_frame.TAG_BAY_CAGE)),
+                  key=lambda c: c.get('hb_bay_index', 0))
+
+
+def default_height(root):
+    """The cabinet's own refrigerator opening height when it has one, else
+    the room's Refrigerator Height."""
+    cab = root.face_frame_cabinet
+    if cab.is_property_set('refrigerator_opening_height'):
+        return cab.refrigerator_opening_height
+    return bpy.context.scene.hb_face_frame.refrigerator_height
+
+
+def _rows(opening):
+    """The stacked rows the opening is one of; empty for a bay that is one
+    opening, whose height is the bay's."""
+    parent = opening.parent
+    if not parent.get(types_face_frame.TAG_SPLIT_NODE):
+        return []
+    return _tree_children(parent)
+
+
+def tallest(bay, opening):
+    """The tallest the opening can be held at once the kick and bottom
+    rail are gone, or None when its height isn't its own to set."""
+    rows = _rows(opening)
+    if not rows:
+        return None
+    bp = bay.face_frame_bay
+    sp = opening.parent.face_frame_split
+    rails = 0.0
+    for i in range(len(rows) - 1):
+        own = sp.splitter_widths[i] if i < len(sp.splitter_widths) else None
+        rails += (own.width if own is not None and own.active
+                  else sp.splitter_width)
+    held = [r for r in rows[:-1] if _node_props(r).unlock_size]
+    free = len(rows) - 1 - len(held)
+    if not free:
+        # The row above is let go to take up the difference.
+        held, free = held[:-1], 1
+    return (bp.height - bp.top_rail_width - rails
+            - sum(_node_props(r).size for r in held)
+            - free * MIN_ABOVE)
+
+
+# ---- Before and after -------------------------------------------------------
+
+def _read(props, fields):
+    return {f: getattr(props, f) for f in fields}
+
+
+def _write(props, values, fields):
+    for f in fields:
+        if f in values:
+            setattr(props, f, values[f])
+
+
+def _item_values(item):
+    """An interior item's own settings, the ones it was given."""
+    out = {}
+    for p in item.bl_rna.properties:
+        if (p.identifier in ('rna_type', 'name') or p.is_readonly
+                or p.type not in ('BOOLEAN', 'INT', 'FLOAT', 'STRING',
+                                  'ENUM')
+                or getattr(p, 'is_array', False)
+                or not item.is_property_set(p.identifier)):
+            continue
+        out[p.identifier] = getattr(item, p.identifier)
+    return out
+
+
+def _snapshot(bay, opening):
+    op = opening.face_frame_opening
+    rows = _rows(opening)
+    above = None
+    if rows and all(_node_props(r).unlock_size for r in rows[:-1]):
+        above = _node_props(rows[-2]).size if len(rows) > 1 else None
+    return {
+        'bay': _read(bay.face_frame_bay, _BAY_FIELDS + (_REMOVE_BOTTOM,)),
+        'opening': _read(op, _OPENING_FIELDS + _SIZE_FIELDS),
+        # The shelves cleared from the opening, and where they were.
+        'shelves': [[i, _item_values(it)]
+                    for i, it in enumerate(op.interior_items)
+                    if it.kind in _SHELVES],
+        'had_label': any(it.kind == 'ACCESSORY'
+                         for it in op.interior_items),
+        'labels': [it.accessory_label for it in op.interior_items
+                   if it.kind == 'ACCESSORY'],
+        # Held height of the row above, when it had to be let go.
+        'above': above,
+    }
+
+
+_SHELVES = ('ADJUSTABLE_SHELF', 'HALF_DEPTH_SHELF', 'QUARTER_DEPTH_SHELF')
+
+
+def add(root, bay, opening, height, width=0.0, cleats=False):
+    """Make ``opening`` a refrigerator opening. ``width`` 0 fills the
+    opening. The caller suspends the recalc."""
+    from . import ops_cabinet
+    if not is_refrigerator(opening):
+        opening[STASH] = json.dumps(_snapshot(bay, opening))
+    bp = bay.face_frame_bay
+    op = opening.face_frame_opening
+    clear = bp.width
+    # Frontless before the bottom goes, so the rail over the refrigerator
+    # keeps its own width (props._update_remove_bottom).
+    ops_cabinet.apply_opening_preset(opening, 'APPLIANCE',
+                                     accessory_label=LABEL)
+    if not bp.remove_bottom:
+        bp.remove_bottom = True
+    # The kick and the rail together: the bay then reads Flush without
+    # its toe kick type being picked, which would widen the rail.
+    bp.kick_height = 0.0
+    bp.unlock_kick_height = True
+    bp.unlock_bottom_rail = True
+    bp.bottom_rail_width = 0.0
+    rows = _rows(opening)
+    if rows:
+        above = [_node_props(r) for r in rows[:-1]]
+        if above and all(p.unlock_size for p in above):
+            above[-1].unlock_size = False
+        op.unlock_size = True
+        op.size = height
+    op.appliance_kind = 'REFRIGERATOR'
+    op.appliance_fit = 'FILLERS'
+    op.set_appliance_width = True
+    op.appliance_width = width if width > 0.0 else clear
+    op.include_fillers = clear - op.appliance_width > FILLER_MIN
+    op.add_cleats = cleats
+    types_face_frame.recalculate_face_frame_cabinet(root)
+
+
+def remove(opening):
+    """Put back what Add Refrigerator changed on the opening and its bay.
+    The caller suspends the recalc."""
+    root = types_face_frame.find_cabinet_root(opening)
+    bay = _bay_of(opening)
+    was = json.loads(opening[STASH])
+    bp = bay.face_frame_bay
+    op = opening.face_frame_opening
+    if bp.remove_bottom != was['bay'][_REMOVE_BOTTOM]:
+        bp.remove_bottom = was['bay'][_REMOVE_BOTTOM]
+    _write(op, was['opening'], _OPENING_FIELDS)
+    # The shelves come back where they were, and the label goes or reads
+    # what it did.
+    items = op.interior_items
+    for i in range(len(items) - 1, -1, -1):
+        if items[i].kind in _SHELVES or (items[i].kind == 'ACCESSORY'
+                                         and not was['had_label']):
+            items.remove(i)
+    labels = iter(was['labels'])
+    for it in items:
+        if it.kind == 'ACCESSORY':
+            it.accessory_label = next(labels, it.accessory_label)
+    for at, values in was['shelves']:
+        item = items.add()
+        for key, value in values.items():
+            setattr(item, key, value)
+        items.move(len(items) - 1, min(at, len(items) - 1))
+    _write(op, was['opening'], _SIZE_FIELDS)
+    op.unlock_size = was['opening']['unlock_size']
+    rows = _rows(opening)
+    if was['above'] is not None and len(rows) > 1:
+        above = _node_props(rows[-2])
+        above.unlock_size = True
+        above.size = was['above']
+    _write(bp, was['bay'], _BAY_FIELDS)
+    # Typing a kick height holds it, so its lock goes back last.
+    bp.unlock_kick_height = was['bay']['unlock_kick_height']
+    del opening[STASH]
+    types_face_frame.recalculate_face_frame_cabinet(root)
+
+
+# ---- Operators --------------------------------------------------------------
+
+def _fmt(meters):
+    return '{:g}"'.format(round(meter_to_inch(meters), 4))
+
+
+class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
+    bl_idname = "hb_face_frame.add_refrigerator"
+    bl_label = "Add Refrigerator"
+    bl_description = (
+        "Make the lowest opening a refrigerator opening: no toe kick, "
+        "bottom rail or bottom in its bay, held at the refrigerator's height, with "
+        "the opening above taking up the difference")
+    bl_options = {'UNDO'}
+
+    opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    height: FloatProperty(
+        name="Opening Height",
+        description="Height of the refrigerator opening, from the floor",
+        default=inch(69.0), min=inch(12.0), unit='LENGTH', precision=4,
+    )  # type: ignore
+    width: FloatProperty(
+        name="Appliance Width",
+        description="Width of the refrigerator. Narrower than the opening "
+                    "adds fillers on both sides",
+        default=inch(36.0), min=inch(6.0), unit='LENGTH', precision=4,
+    )  # type: ignore
+    cleats: BoolProperty(
+        name="Add Cleats",
+        description="Add cleats behind the face frame around the opening",
+        default=False,
+    )  # type: ignore
+    all_bays: BoolProperty(
+        name="Every Bay",
+        description="Do the lowest opening of every bay in the cabinet. "
+                    "The other bays' refrigerators fill their openings",
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return target(context.active_object) is not None
+
+    def _target(self, context):
+        return target(bpy.data.objects.get(self.opening_name)
+                      or context.active_object)
+
+    def invoke(self, context, event):
+        found = self._target(context)
+        if found is None:
+            return {'CANCELLED'}
+        root, bay, opening = found
+        self.opening_name = opening.name
+        self.width = bay.face_frame_bay.width
+        self.height = default_height(root)
+        most = tallest(bay, opening)
+        if most is not None:
+            self.height = min(self.height, most)
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, context):
+        found = self._target(context)
+        if found is None:
+            return
+        root, bay, opening = found
+        col = self.layout.column()
+        col.use_property_split = True
+        col.use_property_decorate = False
+        if _rows(opening):
+            col.prop(self, 'height')
+        col.prop(self, 'width')
+        col.prop(self, 'cleats')
+        if len(_bays(root)) > 1:
+            col.prop(self, 'all_bays')
+
+    def execute(self, context):
+        found = self._target(context)
+        if found is None:
+            self.report({'WARNING'}, "Select the lowest opening of a bay")
+            return {'CANCELLED'}
+        root, bay, opening = found
+        jobs = [(bay, opening, self.width)]
+        skipped = 0
+        if self.all_bays:
+            for other in _bays(root):
+                if other == bay:
+                    continue
+                low = lowest_opening(other)
+                if target(low) is None:
+                    skipped += 1
+                    continue
+                jobs.append((other, low, 0.0))
+        # Nothing is written until every bay is known to take it.
+        for b, o, _w in jobs:
+            most = tallest(b, o)
+            if most is not None and self.height > most + 1e-5:
+                self.report({'ERROR'},
+                            "%s leaves no room above. The tallest this "
+                            "opening can be is %s"
+                            % (_fmt(self.height), _fmt(max(most, 0.0))))
+                return {'CANCELLED'}
+        with types_face_frame.suspend_recalc():
+            for b, o, w in jobs:
+                add(root, b, o, self.height, w, self.cleats)
+        note = ("; %d bay(s) left alone, with no single opening at the "
+                "bottom" % skipped if skipped else "")
+        self.report({'INFO'}, "Refrigerator added to %d opening(s)%s"
+                    % (len(jobs), note))
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_remove_refrigerator(bpy.types.Operator):
+    bl_idname = "hb_face_frame.remove_refrigerator"
+    bl_label = "Remove Refrigerator"
+    bl_description = ("Put back the toe kick, bottom rail, opening size and "
+                      "front this bay had before Add Refrigerator")
+    bl_options = {'UNDO'}
+
+    opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return removable(context.active_object)
+
+    def execute(self, context):
+        active = (bpy.data.objects.get(self.opening_name)
+                  or context.active_object)
+        openings = [o for o in context.selected_objects if removable(o)]
+        if removable(active) and active not in openings:
+            openings.append(active)
+        if not openings:
+            return {'CANCELLED'}
+        with types_face_frame.suspend_recalc():
+            for opening in openings:
+                remove(opening)
+        self.report({'INFO'}, "Removed %d refrigerator(s)" % len(openings))
+        return {'FINISHED'}
+
+
+def draw_menu_items(layout, context):
+    """The opening menu's refrigerator entry, whichever applies."""
+    obj = context.active_object
+    if removable(obj):
+        layout.operator("hb_face_frame.remove_refrigerator",
+                        text="Remove Refrigerator", icon='X')
+    elif target(obj) is not None:
+        layout.operator("hb_face_frame.add_refrigerator",
+                        text="Add Refrigerator...", icon='ADD')
+
+
+classes = (
+    hb_face_frame_OT_add_refrigerator,
+    hb_face_frame_OT_remove_refrigerator,
+)
+
+register, unregister = bpy.utils.register_classes_factory(classes)

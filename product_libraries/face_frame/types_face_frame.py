@@ -15485,7 +15485,8 @@ class FaceFrameCabinet(GeoNodeCage):
                     choice = ('MICROWAVE' if height < inch(20.0)
                               or top_of_stack else 'OVEN')
                 kind = {'OVEN': 'WALL_OVEN',
-                        'MICROWAVE': 'MICROWAVE'}.get(choice)
+                        'MICROWAVE': 'MICROWAVE',
+                        'REFRIGERATOR': 'REFRIGERATOR'}.get(choice)
                 left, right = solver.appliance_filler_widths(rect, props)
                 x0 += left
                 width -= left + right
