@@ -167,13 +167,15 @@ def _leg(root):
                  ('distance', 'depth', "Top Depth")),
                 root.leg_product,
                 (('enum', 'support_thickness', "Thickness"),
-                 ('distance', 'support_foot_depth', "Foot Depth")))
+                 ('distance', 'support_foot_depth', "Foot Depth"),
+                 ('bool', 'sent_loose', "Sent Loose")))
     if kind:
         return ("Square Desk Leg", 'cab_parts',
                 (('distance', 'width', "Thickness"),
                  ('distance', 'height', "Height"),
                  ('distance', 'depth', "Depth")),
-                root.leg_product, ())
+                root.leg_product,
+                (('bool', 'sent_loose', "Sent Loose"),))
     size = (
         ('distance', 'width', "Width"),
         ('distance', 'height', "Height"),

@@ -16190,6 +16190,11 @@ class Face_Frame_Leg_Props(PropertyGroup):
                     "back edge. The moulding under it runs 1/2\" further",
         unit='LENGTH', precision=4, update=_update_cabinet_dim,
     )  # type: ignore
+    sent_loose: BoolProperty(
+        name="Sent Loose", default=True,
+        description="The desk leg is sent loose and fit on site, rather "
+                    "than joined to a support frame",
+    )  # type: ignore
     # The curve a plain leg could be switched to before the desk support
     # legs were products of their own. Legs that have it keep it as built
     # until they are converted or it is switched off; it is not offered on

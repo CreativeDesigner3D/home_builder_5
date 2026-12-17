@@ -1185,11 +1185,13 @@ def draw_leg_product(layout, root):
         col.prop(cab, 'height', text="Overall Height")
         col.prop(cab, 'depth', text="Top Depth")
         col.prop(leg, 'support_foot_depth', text="Foot Depth")
+        layout.prop(leg, 'sent_loose')
         return
     if kind:
         col.prop(cab, 'width', text="Thickness")
         col.prop(cab, 'height', text="Height")
         col.prop(cab, 'depth', text="Depth")
+        layout.prop(leg, 'sent_loose')
         return
     col.prop(cab, 'width', text="Width")
     col.prop(cab, 'height', text="Height")
