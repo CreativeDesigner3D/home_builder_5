@@ -58,7 +58,7 @@ AUTO_COUNT_SHELF_KINDS = ('ADJUSTABLE_SHELF', 'HALF_DEPTH_SHELF',
 # Part kinds built from those items. Anything else an item might emit
 # (a nosing, a workstation top) is left out until the library supports it.
 _BUILT_KINDS = frozenset({
-    'ROLLOUT_BOX', 'ROLLOUT_SPACER',
+    'ROLLOUT_BOX', 'ROLLOUT_FRONT', 'ROLLOUT_SPACER',
     'PULLOUT_SHELF', 'PULLOUT_SPACER',
     'TRAY_DIVIDER', 'TRAY_LOCKED_SHELF',
     'ADJUSTABLE_SHELF', 'GLASS_SHELF', 'CLOSET_ROD',
@@ -107,9 +107,11 @@ def _seed_rollouts(interior_obj, item, dim_z):
     types_ff.seed_rollout_boxes(item, dim_z)
     _sync_rollout_heights(interior_obj, item)
     # A bought box can be taller than the standard one counted.
+    system = rollout_system(interior_obj)
     while (len(item.rollout_boxes) > 1
            and types_ff.rollout_stack_height(
-               item, [b.height for b in item.rollout_boxes]) > dim_z):
+               item, [b.height for b in item.rollout_boxes])
+           + _front_rise(system, item.rollout_boxes[0].height) > dim_z):
         item.rollout_boxes.remove(len(item.rollout_boxes) - 1)
 
 
@@ -224,13 +226,66 @@ def _sync_rollout_heights(interior_obj, item):
             box.height_preset, box.height = max(under, key=lambda p: p[1])
 
 
-def _system_rollout(desc, system):
+# A bought box has no front of its own: these systems take a drawer front
+# style panel across it, cut from the board its bottom and back are and
+# banded all round. The panel is as wide as the room the box and its slides
+# stand in, level with the underside of the box, and rises past its top.
+# system -> (board finish, band finish)
+_FRONT_LOOK = {
+    'AVANTECH': ('Storm Silver Gray', 'Black'),
+    'AVANTECH_ILL': ('Storm Silver Gray', 'Black'),
+}
+FRONT_THICKNESS = inch(0.625)
+_FRONT_RISE = inch(0.25)
+_FRONT_STEP = inch(0.25)
+
+
+def rollout_front_height(system, box_height):
+    """How tall the front on a roll-out box is: at least 1/4" over the
+    box, taken up to the next 1/4". 0 when the system takes none."""
+    if system not in _FRONT_LOOK:
+        return 0.0
+    steps = (box_height + _FRONT_RISE) / _FRONT_STEP
+    return math.ceil(steps - 1e-3) * _FRONT_STEP
+
+
+def _front_rise(system, box_height):
+    """How far a roll-out's front stands over the top of its box."""
+    return max(rollout_front_height(system, box_height) - box_height, 0.0)
+
+
+def _rollout_front(desc, system):
+    """The descriptor of the front on a sized system roll-out, or None."""
+    from ..closets import drawer_boxes_closets as boxes
+    height = rollout_front_height(system, desc['dims'][2])
+    if height <= 0.0:
+        return None
+    x, y, z = desc['position']
+    gap = boxes.side_gap(system)
+    return {
+        'kind': 'ROLLOUT_FRONT',
+        'role': 'ROLLOUT_FRONT',
+        'name': desc['name'].replace('Box', 'Front'),
+        'orientation': 'FRONT',
+        'position': (x - gap, y, z),
+        'dims': (desc['dims'][0] + gap * 2.0, height, FRONT_THICKNESS),
+        'item_index': desc.get('item_index', -1),
+        'box_index': desc.get('box_index', -1),
+        'system': system,
+    }
+
+
+def _system_rollout(desc, system, cavity_dy):
     """A roll-out box descriptor sized as the system's box: the longest
-    runner the depth takes, and the system's gap at each side."""
+    runner the depth takes, and the system's gap at each side. A box that
+    takes a front starts far enough back for it to stay in the cabinet."""
     from ..closets import drawer_boxes_closets as boxes
     solver_ff, _types_ff = _face_frame()
     x, y, z = desc['position']
     dx, dy, dz = desc['dims']
+    if system in _FRONT_LOOK and y < FRONT_THICKNESS:
+        y = FRONT_THICKNESS
+        dy = max(min(dy, cavity_dy - y), 0.0)
     _h, length, _tag = boxes.size_box(system, dz, dy, dz, dy)
     inset = boxes.side_gap(system) - solver_ff.ASSEMBLY_SLIDE_GAP
     desc['position'] = (x + inset, y, z)
@@ -344,7 +399,10 @@ def descriptors(interior_obj):
             x, y, z = desc['position']
             desc['position'] = (x + x_offset, y, z)
         if system and kind == 'ROLLOUT_BOX':
-            _system_rollout(desc, system)
+            _system_rollout(desc, system, door['cage_dim_y'])
+            front = _rollout_front(desc, system)
+            if front is not None:
+                out.append(front)
         out.append(desc)
     return out
 
@@ -416,11 +474,41 @@ def _create_mesh_part(interior_obj, desc):
         part.obj.rotation_euler.y = math.radians(-90)
         part.set_input('Mirror Y', True)
         part.set_input('Mirror Z', True)
+    elif desc.get('orientation') == 'FRONT':
+        # Stands on its bottom edge with its back at the position given.
+        part.obj.rotation_euler.x = math.radians(90)
     length, width, thickness = desc['dims']
     part.set_input('Length', max(length, 0.0))
     part.set_input('Width', max(width, 0.0))
     part.set_input('Thickness', max(thickness, 0.0))
     return part.obj
+
+
+def _create_rollout_front(interior_obj, desc):
+    """The panel across a bought roll-out box, in the board and banding
+    its system's boxes are made with rather than the cabinet's."""
+    from ..closets import pulls_closets
+    from ...hb_types import GeoNodeObject
+    _solver_ff, types_ff = _face_frame()
+    obj = _create_mesh_part(interior_obj, desc)
+    obj[types_ff.TAG_ROLLOUT_ITEM_INDEX] = desc['item_index']
+    obj[types_ff.TAG_ROLLOUT_BOX_INDEX] = desc['box_index']
+    obj[solver_frameless.OWN_BOARD_KEY] = True
+    part = GeoNodeObject(obj)
+    board, band = _FRONT_LOOK[desc['system']]
+    for mat, names in (
+            (pulls_closets.load_finish_material(board),
+             ('Top Surface', 'Bottom Surface')),
+            (pulls_closets.load_finish_material(band),
+             ('Edge W1', 'Edge W2', 'Edge L1', 'Edge L2'))):
+        if mat is None:
+            continue
+        for name in names:
+            try:
+                part.set_input(name, mat)
+            except Exception:
+                pass
+    return obj
 
 
 def _create_glass_shelf(interior_obj, desc):
@@ -492,6 +580,8 @@ def _create_rollout_box(interior_obj, desc):
     if system:
         from ..closets import drawer_boxes_closets as boxes
         boxes.style_box(box, system)
+        if system in _FRONT_LOOK:
+            box.set_input('Remove Subfront', True)
         box.obj[ROLLOUT_SYSTEM_KEY] = system
         box.obj[ROLLOUT_SIZE_KEY] = desc['size']
         if desc['warning']:
@@ -662,6 +752,8 @@ def solve(interior_obj, force=False):
         for desc in descs:
             if desc['kind'] == 'ROLLOUT_BOX':
                 built.append(_create_rollout_box(interior_obj, desc))
+            elif desc['kind'] == 'ROLLOUT_FRONT':
+                built.append(_create_rollout_front(interior_obj, desc))
             elif desc['kind'] == 'GLASS_SHELF':
                 built.append(_create_glass_shelf(interior_obj, desc))
             elif desc['kind'] == 'CLOSET_ROD':

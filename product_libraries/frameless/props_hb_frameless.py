@@ -2280,10 +2280,12 @@ class Frameless_Cabinet_Style(PropertyGroup):
         from . import edgebanding_frameless
         from . import part_material
         from . import sheet_faces
+        from . import solver_frameless
         two_sided = self.exterior_two_sided()
 
         parts = [child for child in cabinet_obj.children_recursive
-                 if 'CABINET_PART' in child]
+                 if 'CABINET_PART' in child
+                 and not child.get(solver_frameless.OWN_BOARD_KEY)]
         if (cabinet_obj.get('IS_FRAMELESS_MISC_PART')
                 and 'CABINET_PART' in cabinet_obj):
             parts.append(cabinet_obj)

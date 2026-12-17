@@ -50,6 +50,7 @@ def takes_override(obj):
             and bool(obj.get(solver_frameless.PART_ROLE_KEY)
                      or obj.get('IS_FRAMELESS_MISC_PART'))
             and 'CABINET_PART' in obj
+            and not obj.get(solver_frameless.OWN_BOARD_KEY)
             and not obj.get('IS_CABINET_FRONT'))
 
 

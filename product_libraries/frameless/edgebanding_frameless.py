@@ -338,7 +338,7 @@ def _native_edge(obj):
     """The banding the part's style gives its kind of part: a loose
     shelf its shelf banding, the rest the cabinet banding."""
     style = _style(obj)
-    if style is None:
+    if style is None or obj.get(solver_frameless.OWN_BOARD_KEY):
         return None
     try:
         if is_loose_shelf(obj):

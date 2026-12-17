@@ -32,6 +32,10 @@ from ...units import inch
 # each pass, which survives a rename or a duplicate where matching on the
 # object name does not.
 PART_ROLE_KEY = 'hb_part_role'
+# Set on a part made from its own board and banding, whatever the cabinet
+# is made from (the front on a bought roll-out box): the style passes leave
+# its materials alone.
+OWN_BOARD_KEY = 'hb_own_board'
 
 # Which carcass a cabinet cage was built as: BASE, TALL, UPPER or
 # LAP_DRAWER. Cages from before the tag are typed from CABINET_TYPE.

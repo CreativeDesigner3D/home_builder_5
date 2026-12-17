@@ -1658,7 +1658,8 @@ class hb_frameless_OT_finish_interior(bpy.types.Operator):
         if cabinet_bp['Finished Interior']:
             # Apply finish material to all surfaces
             for child in cabinet_bp.children_recursive:
-                if 'CABINET_PART' in child:
+                if ('CABINET_PART' in child
+                        and not child.get(solver_frameless.OWN_BOARD_KEY)):
                     part = hb_types.GeoNodeObject(child)
                     part.set_input("Top Surface", finish_mat)
                     part.set_input("Bottom Surface", finish_mat)
