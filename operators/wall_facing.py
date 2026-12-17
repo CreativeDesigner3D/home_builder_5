@@ -186,6 +186,23 @@ def _join_neighbours(wraps, points, others):
             hb_types.GeoNodeWall(last[0]).connect_to_wall(wraps[-1])
 
 
+def join_neighbours(scene, run):
+    """Join a run of walls to the free wall ends it starts or ends at, for
+    a run built from points rather than drawn off those walls. One that is
+    already joined is left as it is."""
+    from . import walls as W
+    run = [o for o in run if o is not None]
+    if not run or any(c.type == 'COPY_LOCATION' for c in run[0].constraints):
+        return
+    points = [_ends(o)[0] for o in run] + [_ends(run[-1])[1]]
+    if len(run) > 2 and (points[0] - points[-1]).length < SAME_POINT:
+        return
+    _join_neighbours([hb_types.GeoNodeWall(o) for o in run], points,
+                     _other_walls(scene, run))
+    W._update_scene(scene)
+    W.refresh_wall_junctions(scene, hb_house.level_of(run[0]))
+
+
 def face_room(scene, run):
     """Turn a run just drawn to face the room it is round. Returns True
     when it was turned. A house's walls are left alone: they have rooms on
