@@ -202,6 +202,9 @@ CATALOG = [
        'intermediate-leg behaviour are all options on its prompts '
        '(Finish Type / Only Stile).',
        _ff('Leg Product'), tags=['leg', 'stile', 'end']),
+    _e('parts', 'Loose Back',
+       'Finished back placed on its own, behind an island or between legs.',
+       _ff('Loose Back'), tags=['back', 'island', 'finished', 'panel']),
     _e('parts', 'Vanity End Leg Assembly',
        'Vanity end leg assembly.',
        _todo('Vanity End Leg Assembly'), tags=['vanity', 'leg']),

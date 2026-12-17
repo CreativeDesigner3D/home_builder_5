@@ -31,7 +31,7 @@ from bpy.app.handlers import persistent
 from mathutils import Vector
 
 from ... import hb_utils
-from . import types_face_frame
+from . import loose_back, types_face_frame
 
 # Two boundaries closer than this are the same boundary.
 _EPS = 0.0008
@@ -77,6 +77,7 @@ _STRUCTURE_ROLES = frozenset((
     types_face_frame.PART_ROLE_LEG_NAILER_RIGHT,
     types_face_frame.PART_ROLE_LEG_CURVED_PANEL,
     types_face_frame.PART_ROLE_LEG_FOOT_MOULDING,
+    loose_back.ROLE,
 )) | types_face_frame.FACE_FRAME_PART_ROLES
 
 _pending = set()

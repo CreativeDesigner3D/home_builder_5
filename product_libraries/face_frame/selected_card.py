@@ -37,7 +37,7 @@ PART_MENU = 'HOME_BUILDER_MT_face_frame_part_commands'
 # their pages are selected_products'.
 _OWN_FORMS = ('IS_LEG_PRODUCT', 'IS_FLOATING_SHELF', 'IS_END_SHELVES',
               'IS_MANTLE_PRODUCT', 'IS_VALANCE_PRODUCT',
-              'IS_COLUMN_BEAM_PRODUCT')
+              'IS_COLUMN_BEAM_PRODUCT', 'IS_LOOSE_BACK')
 
 
 # ---- Finding what is picked -------------------------------------------------

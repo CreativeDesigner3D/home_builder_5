@@ -134,8 +134,9 @@ SECTIONS = (
         'label': "Parts",
         'prop': 'show_part_library',
         'rows': (
-            ("", (("Panel", "Panel"), ("Leg", "Leg Product"),
-                  ("Door / Drawer", "Door"))),
+            ("", (("Panel", "Panel"), ("Loose Back", "Loose Back"),
+                  ("Leg", "Leg Product"))),
+            ("", (("Door / Drawer", "Door"),)),
             ("", (("Misc", "Misc Part"),
                   ("Floating Shelf", "Floating Shelves"),
                   ("Valance", "Valance"))),

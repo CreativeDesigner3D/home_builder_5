@@ -20968,6 +20968,70 @@ def sync_floating_shelf_group(src):
         _shelf_group_syncing = False
 
 
+def _finished_mesh_part(root, role, name, verts, faces, menu_id):
+    """(Re)build one finished mesh of a product in place. The mesh data is
+    regenerated every recalc so prop edits reshape the existing object
+    (parenting, role and tags survive)."""
+    obj = next((c for c in root.children
+                if c.get('hb_part_role') == role), None)
+    if obj is None:
+        obj = hb_utils.new_object(name, bpy.data.meshes.new(name))
+        bpy.context.scene.collection.objects.link(obj)
+        obj.parent = root
+        obj['hb_part_role'] = role
+        obj['IS_FINISHED'] = True
+        obj['MENU_ID'] = menu_id
+    obj.hide_viewport = False
+    obj.hide_render = False
+    obj.location = (0.0, 0.0, 0.0)
+    me = obj.data
+    me.clear_geometry()
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return obj
+
+
+class LooseBackFaceFrameCabinet(PanelFaceFrameCabinet):
+    """A finished back placed on its own behind a row of cabinets
+    (loose_back.py): one flat panel, with no frame or openings. The cage
+    depth is its thickness."""
+    fill_no_bays = True
+    scribe_options = False
+
+    def __init__(self):
+        super().__init__()
+        scene = bpy.context.scene
+        if hasattr(scene, 'hb_face_frame'):
+            self.default_height = scene.hb_face_frame.base_cabinet_height
+
+    def create(self, name="Loose Back", bay_qty=1):
+        from . import loose_back
+        self.create_cabinet_root(name)
+        self.obj[loose_back.TAG] = True
+        self.obj['MENU_ID'] = 'HOME_BUILDER_MT_face_frame_loose_back_commands'
+        self.recalculate()
+
+    @hb_utils.with_children_index
+    def recalculate(self):
+        from . import loose_back
+        cab = self.obj.face_frame_cabinet
+        depth = max(cab.depth, loose_back.MIN_THICKNESS)
+        if cab.depth < depth - 1e-6:
+            cab.depth = depth
+        self.set_input('Dim X', cab.width)
+        self.set_input('Dim Y', depth)
+        self.set_input('Dim Z', cab.height)
+        _finished_mesh_part(
+            self.obj, loose_back.ROLE, 'Loose Back Panel',
+            *loose_back.slab_mesh(cab.width, depth, cab.height),
+            'HOME_BUILDER_MT_face_frame_loose_back_commands')
+
+
 class DeskSupportLegFaceFrameCabinet(LegProductFaceFrameCabinet):
     """A desk / vanity support leg: one finished panel under a lap drawer
     or seating, with none of the post's stile, kick or back.
@@ -20984,31 +21048,9 @@ class DeskSupportLegFaceFrameCabinet(LegProductFaceFrameCabinet):
         super().create(name, bay_qty=bay_qty)
 
     def _leg_mesh_part(self, role, name, verts, faces):
-        """(Re)build one mesh of the leg in place. The mesh data is
-        regenerated every recalc so prop edits reshape the existing
-        object (parenting, role and tags survive)."""
-        obj = next((c for c in self.obj.children
-                    if c.get('hb_part_role') == role), None)
-        if obj is None:
-            obj = hb_utils.new_object(name, bpy.data.meshes.new(name))
-            bpy.context.scene.collection.objects.link(obj)
-            obj.parent = self.obj
-            obj['hb_part_role'] = role
-            obj['IS_FINISHED'] = True
-            obj['MENU_ID'] = 'HOME_BUILDER_MT_face_frame_leg_product_commands'
-        obj.hide_viewport = False
-        obj.hide_render = False
-        obj.location = (0.0, 0.0, 0.0)
-        me = obj.data
-        me.clear_geometry()
-        me.from_pydata(verts, [], faces)
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        bm.to_mesh(me)
-        bm.free()
-        me.update()
-        return obj
+        return _finished_mesh_part(
+            self.obj, role, name, verts, faces,
+            'HOME_BUILDER_MT_face_frame_leg_product_commands')
 
     def _leg_width(self, width):
         from . import support_leg
@@ -24183,6 +24225,7 @@ CABINET_NAME_DISPATCH = {
     "Leg Product": LegProductFaceFrameCabinet,
     "Curved Desk Leg": CurvedDeskSupportLegFaceFrameCabinet,
     "Square Desk Leg": DeskSupportLegFaceFrameCabinet,
+    "Loose Back": LooseBackFaceFrameCabinet,
     "Floating Shelves": FloatingShelfFaceFrameCabinet,
     "Base End Shelves": BaseEndShelvesFaceFrameCabinet,
     "Wall End Shelves": WallEndShelvesFaceFrameCabinet,
@@ -24499,6 +24542,7 @@ WRAP_CLASS_REGISTRY.update({
     'FaceFrameAndDoorsCabinet': FaceFrameAndDoorsCabinet,
     'LegProductFaceFrameCabinet': LegProductFaceFrameCabinet,
     'DeskSupportLegFaceFrameCabinet': DeskSupportLegFaceFrameCabinet,
+    'LooseBackFaceFrameCabinet': LooseBackFaceFrameCabinet,
     'CurvedDeskSupportLegFaceFrameCabinet':
         CurvedDeskSupportLegFaceFrameCabinet,
     'FloatingShelfFaceFrameCabinet': FloatingShelfFaceFrameCabinet,

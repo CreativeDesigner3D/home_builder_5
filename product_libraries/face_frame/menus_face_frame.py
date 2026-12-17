@@ -1222,6 +1222,28 @@ class HOME_BUILDER_MT_face_frame_leg_product_commands(bpy.types.Menu):
                         text="Delete Leg", icon='X')
 
 
+class HOME_BUILDER_MT_face_frame_loose_back_commands(bpy.types.Menu):
+    """Right-click menu for a loose back."""
+    bl_label = "Loose Back Commands"
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator("hb_face_frame.loose_back_prompts",
+                        text="Loose Back Properties...", icon='WINDOW')
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        if root is not None:
+            op = layout.operator("hb_face_frame.place_cabinet",
+                                 text="Duplicate", icon='DUPLICATE')
+            op.source_cabinet_name = root.name
+            op = layout.operator("hb_face_frame.place_cabinet",
+                                 text="Place Loose Back", icon='SNAP_ON')
+            op.source_cabinet_name = root.name
+            op.move_source = True
+        layout.separator()
+        layout.operator("hb_face_frame.delete_cabinet",
+                        text="Delete Loose Back", icon='X')
+
+
 class HOME_BUILDER_MT_face_frame_floating_shelf_commands(bpy.types.Menu):
     """Right-click menu for a floating shelf root."""
     bl_label = "Floating Shelf Commands"
@@ -1503,6 +1525,7 @@ classes = (
     HOME_BUILDER_MT_face_frame_misc_part_commands,
     HOME_BUILDER_MT_face_frame_door_part_commands,
     HOME_BUILDER_MT_face_frame_leg_product_commands,
+    HOME_BUILDER_MT_face_frame_loose_back_commands,
     HOME_BUILDER_MT_face_frame_cabinet_group_commands,
     HOME_BUILDER_MT_face_frame_bay_commands,
     HOME_BUILDER_MT_face_frame_bay_back_type,

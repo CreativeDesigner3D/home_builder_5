@@ -31,6 +31,7 @@ from . import finish_colors, wood_materials, style_options, shelf_nosing
 from . import wood_top_edge
 from . import decorative_corner
 from . import gothic_stile
+from . import loose_back
 from . import cabinet_column
 from ..common import bun_foot
 from ..common import door_hinges
@@ -4035,6 +4036,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                  'BLIND_SECTION_TAMBOUR',
                                  'LEG_CURVED_PANEL',
                                  'LEG_FOOT_MOULDING',
+                                 'LOOSE_BACK_PANEL',
                                  # End shelves kick: a board bent
                                  # round the shelves' radius.
                                  'END_SHELF_KICK',
@@ -16129,6 +16131,18 @@ class Face_Frame_Scene_Props(PropertyGroup):
 # ---------------------------------------------------------------------------
 # Module registration
 # ---------------------------------------------------------------------------
+class Face_Frame_Loose_Back_Props(PropertyGroup):
+    """A Loose Back's own settings; its size is on face_frame_cabinet."""
+    distance_behind: FloatProperty(
+        name="Distance Behind",
+        description="From the back of the cabinets in front of it to the "
+                    "near face of this back. Changing it slides the back",
+        unit='LENGTH', precision=4, min=0.0,
+        get=lambda self: loose_back.distance(self.id_data),
+        set=lambda self, value: loose_back.set_distance(self.id_data, value),
+    )  # type: ignore
+
+
 def _get_leg_thickness(self):
     from . import support_leg
     return support_leg.THICKNESSES.index(support_leg.nearest_thickness(
@@ -17309,6 +17323,7 @@ class Face_Frame_End_Shelves_Props(PropertyGroup):
 
 classes = (
     Face_Frame_Leg_Props,
+    Face_Frame_Loose_Back_Props,
     Face_Frame_Floating_Shelf_Props,
     Face_Frame_Mantle_Props,
     Face_Frame_Wood_Top_Props,
@@ -17379,6 +17394,7 @@ def register():
     # The style section of a styled pick that is not a cabinet.
     bpy.types.Object.hb_style_section = _style_section_prop()
     bpy.types.Object.leg_product = PointerProperty(type=Face_Frame_Leg_Props)
+    bpy.types.Object.loose_back = PointerProperty(type=Face_Frame_Loose_Back_Props)
     bpy.types.Object.floating_shelf = PointerProperty(type=Face_Frame_Floating_Shelf_Props)
     bpy.types.Object.mantle_product = PointerProperty(type=Face_Frame_Mantle_Props)
     bpy.types.Object.wood_top = PointerProperty(type=Face_Frame_Wood_Top_Props)
@@ -17419,6 +17435,8 @@ def unregister():
         del bpy.types.Object.end_shelves
     if hasattr(bpy.types.Object, 'wood_top'):
         del bpy.types.Object.wood_top
+    if hasattr(bpy.types.Object, 'loose_back'):
+        del bpy.types.Object.loose_back
     if hasattr(bpy.types.Object, 'leg_product'):
         del bpy.types.Object.leg_product
     if hasattr(bpy.types.Object, 'face_frame_cabinet'):

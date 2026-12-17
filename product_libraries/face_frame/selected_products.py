@@ -10,7 +10,7 @@ as that menu's first command.
 
 import bpy
 
-from . import types_face_frame
+from . import loose_back, types_face_frame
 from ... import units
 
 
@@ -22,9 +22,10 @@ END_SHELVES_TAG = 'IS_END_SHELVES'
 MANTLE_TAG = types_face_frame.MANTLE_TAG
 VALANCE_TAG = types_face_frame.VALANCE_TAG
 COLUMN_BEAM_TAG = 'IS_COLUMN_BEAM_PRODUCT'
+LOOSE_BACK_TAG = loose_back.TAG
 
 TAGS = (LEG_TAG, SHELF_TAG, END_SHELVES_TAG, MANTLE_TAG, VALANCE_TAG,
-        COLUMN_BEAM_TAG)
+        COLUMN_BEAM_TAG, LOOSE_BACK_TAG)
 
 # Loose parts with settings of their own: a wood top, a misc part, a
 # door part. Each is the part itself, not a cabinet root.
@@ -423,6 +424,17 @@ def _column_beam(root):
     return label, 'cab_parts', size, cb, options
 
 
+def _loose_back(root):
+    options = ()
+    if loose_back.behind(root) is not None:
+        options = (('distance', 'distance_behind', "Behind Cabinets"),)
+    return ("Loose Back", 'cab_parts',
+            (('distance', 'width', "Width"),
+             ('distance', 'height', "Height"),
+             ('distance', 'depth', "Thickness")),
+            root.loose_back, options)
+
+
 _BUILDERS = {
     LEG_TAG: _leg,
     SHELF_TAG: _floating_shelf,
@@ -430,6 +442,7 @@ _BUILDERS = {
     MANTLE_TAG: _mantle,
     VALANCE_TAG: _valance,
     COLUMN_BEAM_TAG: _column_beam,
+    LOOSE_BACK_TAG: _loose_back,
 }
 
 

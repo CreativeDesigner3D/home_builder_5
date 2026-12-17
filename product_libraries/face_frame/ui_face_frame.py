@@ -1158,6 +1158,20 @@ def draw_valance_product(layout, root):
     srow.prop(val, 'top_scribe', text="Top Scribe")
 
 
+def draw_loose_back(layout, root):
+    """Loose back prompts: its size and where it stands behind the
+    cabinets. Shown in the right-click "Loose Back Properties..." popup."""
+    from . import loose_back
+    cab = root.face_frame_cabinet
+    col = layout.column(align=True)
+    col.prop(cab, 'width', text="Width")
+    col.prop(cab, 'height', text="Height")
+    col.prop(cab, 'depth', text="Thickness")
+    if loose_back.behind(root) is not None:
+        layout.prop(root.loose_back, 'distance_behind',
+                    text="Behind Cabinets")
+
+
 def _is_leg_product(obj):
     """True when obj (or its cabinet root) is a leg product."""
     root = types_face_frame.find_cabinet_root(obj)
@@ -2878,7 +2892,8 @@ class HB_FACE_FRAME_PT_dimensions(bpy.types.Panel):
         root = types_face_frame.find_cabinet_root(context.active_object)
         return (root is not None and not root.get('IS_LEG_PRODUCT')
                 and not root.get('IS_FLOATING_SHELF')
-                and not root.get('IS_END_SHELVES'))
+                and not root.get('IS_END_SHELVES')
+                and not root.get('IS_LOOSE_BACK'))
 
     def draw(self, context):
         root = types_face_frame.find_cabinet_root(context.active_object)
@@ -2901,7 +2916,8 @@ class HB_FACE_FRAME_PT_construction(bpy.types.Panel):
         root = types_face_frame.find_cabinet_root(context.active_object)
         return (root is not None and not root.get('IS_LEG_PRODUCT')
                 and not root.get('IS_FLOATING_SHELF')
-                and not root.get('IS_END_SHELVES'))
+                and not root.get('IS_END_SHELVES')
+                and not root.get('IS_LOOSE_BACK'))
 
     def draw(self, context):
         root = types_face_frame.find_cabinet_root(context.active_object)
@@ -2928,7 +2944,8 @@ class HB_FACE_FRAME_PT_face_frame_defaults(bpy.types.Panel):
         root = types_face_frame.find_cabinet_root(context.active_object)
         return (root is not None and not root.get('IS_LEG_PRODUCT')
                 and not root.get('IS_FLOATING_SHELF')
-                and not root.get('IS_END_SHELVES'))
+                and not root.get('IS_END_SHELVES')
+                and not root.get('IS_LOOSE_BACK'))
 
     def draw(self, context):
         root = types_face_frame.find_cabinet_root(context.active_object)
@@ -2984,7 +3001,8 @@ class HB_FACE_FRAME_PT_all_bays(bpy.types.Panel):
         root = types_face_frame.find_cabinet_root(context.active_object)
         return (root is not None and not root.get('IS_LEG_PRODUCT')
                 and not root.get('IS_FLOATING_SHELF')
-                and not root.get('IS_END_SHELVES'))
+                and not root.get('IS_END_SHELVES')
+                and not root.get('IS_LOOSE_BACK'))
 
     def draw(self, context):
         root = types_face_frame.find_cabinet_root(context.active_object)
