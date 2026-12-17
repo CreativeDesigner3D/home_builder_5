@@ -1834,7 +1834,10 @@ def layout_slab_countertop(obj):
     the front overhang forward. The left overhang is room taken to the
     left of what it covers, so the part moves left by it and back when
     it shrinks. Splashes stand on the top at the back, and at each end
-    that is not finished - built like the run's own."""
+    that is not finished - built like the run's own. Over base cabinets
+    the two run past each other into a corner, so either can be the one
+    that goes through, and one splash can carry on over the next top
+    round the corner (slab_joints.splash_runs)."""
     if not is_slab_countertop(obj):
         return
     sp = obj.hb_closet_slab
@@ -1885,17 +1888,22 @@ def layout_slab_countertop(obj):
         right_done and not slab_joints.is_joined(obj, 'right'))
     obj['hb_ctop_corner_radius'] = 0.0
     splash = sp.include_backsplash
-    reach = max(deep - s_thk, 0.001)
+    back = 0.0 if obj.get(PROP_SLAB_SEEDED) else s_thk
+    reach = max(deep - back, 0.001)
+    on_l, on_r = slab_joints.splash_runs(obj)
+    given_l, given_r = slab_joints.splashes_given(obj)
     specs = (
         # slot, show, label, location, rotation, length, width, mirror z
-        ('REAR', splash, "Backsplash", (in_l, 0.0, thk),
-         (math.radians(-90), 0.0, 0.0), run - in_l - in_r,
+        ('REAR', splash, "Backsplash", (in_l - on_l, 0.0, thk),
+         (math.radians(-90), 0.0, 0.0), run - in_l - in_r + on_l + on_r,
          sp.backsplash_height, True),
-        ('LEFT', splash and not left_done, "Left Backsplash",
-         (in_l, -s_thk, thk), (math.radians(-90), 0.0, math.radians(-90)),
+        ('LEFT', splash and not left_done and not given_l,
+         "Left Backsplash",
+         (in_l, -back, thk), (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, False),
-        ('RIGHT', splash and not right_done, "Right Backsplash",
-         (run - in_r, -s_thk, thk),
+        ('RIGHT', splash and not right_done and not given_r,
+         "Right Backsplash",
+         (run - in_r, -back, thk),
          (math.radians(-90), 0.0, math.radians(-90)),
          reach, sp.backsplash_height, True),
     )

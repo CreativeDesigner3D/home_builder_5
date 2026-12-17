@@ -1001,7 +1001,7 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
         obj[countertop_common.SPLASH_KEY] = {
             'height': props.countertop_splash_height,
             'thickness': LAMINATE_SPLASH_THICKNESS,
-            'left': walls[0], 'right': walls[1],
+            'left': walls[0], 'right': walls[1], 'overlap': True,
             'back': not finished_back}
     elif countertop_common.SPLASH_KEY in obj:
         del obj[countertop_common.SPLASH_KEY]

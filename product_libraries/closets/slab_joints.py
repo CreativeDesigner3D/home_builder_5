@@ -27,6 +27,12 @@ PROP_JOINED = 'hb_slab_joined_'
 # How much of the end reaches under the banding of the edge it butts: the
 # top's only, its backsplash stops at the edge.
 PROP_REACH = 'hb_slab_reach_'
+# At an inside corner the end splash of the top running into it and the
+# backsplash of the one butting its front are made as one: how far the
+# butting top's backsplash runs on past that end, and on the other top that
+# its end splash is part of that piece.
+PROP_SPLASH_RUN = 'hb_slab_splash_run_'
+PROP_SPLASH_GIVEN = 'hb_slab_splash_given_'
 # What the pockets were last cut with, flat (x, y, angle).
 PROP_POCKETS = 'hb_slab_pockets'
 POCKET_FLAG = 'IS_SLAB_BOLT_CUTTER'
@@ -59,6 +65,18 @@ def trims(obj):
 
 def reaches(obj):
     return tuple(float(obj.get(PROP_REACH + s, 0.0)) for s in _SIDES)
+
+
+def splash_runs(obj):
+    """(left, right) how far a slab's backsplash runs on past its ends,
+    over the top round the corner."""
+    return tuple(float(obj.get(PROP_SPLASH_RUN + s, 0.0)) for s in _SIDES)
+
+
+def splashes_given(obj):
+    """(left, right) whether a slab's end splash is part of the next
+    top's backsplash."""
+    return tuple(bool(obj.get(PROP_SPLASH_GIVEN + s)) for s in _SIDES)
 
 
 def is_joined(obj, side):
@@ -225,6 +243,78 @@ def _reach(top):
     raw = (top.obj.hb_closet_slab.edge_front == 'OFF'
            or slab_buildup.is_self_edge(top.obj))
     return 0.0 if raw else BANDED_BUTT_EXTRA
+
+
+def _wears(obj):
+    from ... import hb_types
+    try:
+        return hb_types.GeoNodeCutpart(obj).get_input('Top Surface')
+    except Exception:
+        return None
+
+
+def _merged_splashes(ends, joints):
+    """({(name, side): run}, {(name, side)}): each backsplash that takes
+    in the end splash of the top its slab butts, and those end splashes.
+    Only where both stand on the same wall at one height in one laminate,
+    and come out no longer than the countertop Options' Max Length."""
+    from ... import hb_project
+    types = _types()
+    most = float(hb_project.get_main_scene().hb_frameless
+                 .countertop_max_length)
+    runs, given = {}, set()
+    for kind, a, side, b in joints:
+        if kind != 'BUTT':
+            continue
+        sa, sb = a.obj.hb_closet_slab, b.obj.hb_closet_slab
+        if (not sa.include_backsplash or not sb.include_backsplash
+                or abs(sa.backsplash_height - sb.backsplash_height) > 1e-5
+                or sa.backsplash_height <= 0.0
+                or _wears(a.obj) != _wears(b.obj)):
+            continue
+        # The end of b that a's back comes to, and its splash's wall face.
+        to_b = b.inverse @ a.frame
+        x = (to_b @ Vector((a.end_x(side), 0.0, 0.0))).x
+        end = 'left' if x < b.length / 2.0 else 'right'
+        if ((b.obj.name, end) in ends
+                or getattr(sb, end + '_finished_end')):
+            continue
+        scribe = float(b.obj.get(types.PROP_SLAB_SCRIBE + end, 0.0))
+        face = scribe if end == 'left' else b.length - scribe
+        if abs(x - face) > inch(1.0 / 16.0):
+            continue
+        long = a.length
+        for s in _SIDES:
+            key = (a.obj.name, s)
+            if key in ends:
+                # Cut to the joint, less what reaches under a banding.
+                long -= ends[key] + (_reach(b) if s == side else next(
+                    (_reach(t) for k, o, os, t in joints if k == 'BUTT'
+                     and o is a and os == s), 0.0))
+            elif not getattr(sa, s + '_finished_end'):
+                long -= float(a.obj.get(types.PROP_SLAB_SCRIBE + s, 0.0))
+            long += runs.get(key, 0.0)
+        if most > 0.0 and long + b.depth > most + 1e-6:
+            continue
+        runs[(a.obj.name, side)] = b.depth
+        given.add((b.obj.name, end))
+    return runs, given
+
+
+def _set_splash(obj, side, run, given):
+    """Note how a slab's splashes are made up at one end. True when that
+    changed."""
+    was = float(obj.get(PROP_SPLASH_RUN + side, 0.0))
+    had = bool(obj.get(PROP_SPLASH_GIVEN + side))
+    if abs(was - run) <= 1e-6 and had == given:
+        return False
+    for key, value in ((PROP_SPLASH_RUN + side, run),
+                       (PROP_SPLASH_GIVEN + side, int(given))):
+        if value:
+            obj[key] = value
+        elif key in obj:
+            del obj[key]
+    return True
 
 
 def _pockets(tops, ends, joints):
@@ -444,6 +534,7 @@ def split(obj, x, scene=None):
             other[key] = obj[key]
     # What was worked out or noted for the right end goes with it.
     for prefix in (PROP_TRIM, PROP_JOINED, PROP_REACH,
+                   PROP_SPLASH_RUN, PROP_SPLASH_GIVEN,
                    types.PROP_SLAB_RANGE_END, types.PROP_SLAB_WALL_END,
                    types.PROP_SLAB_SCRIBE, slab_corners.PROP_SQUARE):
         key = prefix + 'right'
@@ -477,6 +568,7 @@ def sync(scene=None):
     pockets = _pockets(tops, ends, joints)
     reach_of = {(a.obj.name, side): _reach(b)
                 for kind, a, side, b in joints if kind == 'BUTT'}
+    splash_run, splash_given = _merged_splashes(ends, joints)
     types = _types()
     for top in tops:
         obj = top.obj
@@ -488,6 +580,10 @@ def sync(scene=None):
                     or abs((trim or 0.0) - was) > 1e-6
                     or abs(reach - obj.get(PROP_REACH + side, 0.0)) > 1e-6):
                 _set_end(obj, side, None if trim is None else (trim, reach))
+                changed = True
+            key = (obj.name, side)
+            if _set_splash(obj, side, splash_run.get(key, 0.0),
+                           key in splash_given):
                 changed = True
         if changed:
             types.layout_slab_countertop(obj)

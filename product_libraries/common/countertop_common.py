@@ -1348,9 +1348,10 @@ def splash_boxes(rect, spec):
     (+Y) edge, and one across each end that runs into a wall. 'left' /
     'right' are how far in from that end the wall face is, -1 for an end
     with no wall. The back splash runs wall face to wall face; an end
-    splash runs from the front edge to the back splash. 'back' False (a
-    finished back) leaves the back splash off, and an end splash then
-    runs the full depth."""
+    splash runs from the front edge to the back splash, or on past it to
+    the wall with 'overlap', so either can go through at the corner.
+    'back' False (a finished back) leaves the back splash off, and an end
+    splash then runs the full depth."""
     x0, x1, y0, y1 = rect
     th = float(spec.get('thickness', 0.0))
     left = float(spec.get('left', -1.0))
@@ -1360,7 +1361,8 @@ def splash_boxes(rect, spec):
     bx1 = x1 - max(right, 0.0)
     has_back = spec.get('back', True)
     boxes = [('BACK', bx0, bx1, y1 - th, y1)] if has_back else []
-    end_y1 = y1 - th - g if has_back else y1
+    end_y1 = (y1 - th - g if has_back and not spec.get('overlap')
+              else y1)
     if left >= 0.0:
         boxes.append(('END', bx0, bx0 + th, y0, end_y1))
     if right >= 0.0:
