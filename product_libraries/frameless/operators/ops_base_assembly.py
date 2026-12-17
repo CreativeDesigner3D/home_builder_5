@@ -740,6 +740,10 @@ def remember_finish_options(bases):
         options = {key: obj[key]
                    for key in types_products.BASE_ASSEMBLY_OPTION_KEYS
                    if key in obj}
+        if (obj.get(types_products.LOOSE_SKIN_KEY)
+                and types_products.LINEAR_SKIN_KEY not in obj):
+            # Skins made before the choice existed are cut to size.
+            options[types_products.LINEAR_SKIN_KEY] = False
         names = set(obj.get(MEMBERS_KEY) or ())
         if options and names:
             remembered.append((names, options))

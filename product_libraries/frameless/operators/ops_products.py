@@ -310,6 +310,12 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         row = col.row(align=True)
         row.enabled = not by_others
         row.prop(obj, '["%s"]' % tp.LOOSE_SKIN_KEY, text="Loose Finished Skin")
+        if tp.LINEAR_SKIN_KEY in obj:
+            row = col.row(align=True)
+            row.enabled = (not by_others
+                           and bool(obj.get(tp.LOOSE_SKIN_KEY, False)))
+            row.prop(obj, '["%s"]' % tp.LINEAR_SKIN_KEY,
+                     text="Toe Skins in Linear Lengths")
         col.prop(obj, '["%s"]' % tp.BASE_BY_OTHERS_KEY, text="Base by Others")
         row = col.row(align=True)
         row.enabled = by_others

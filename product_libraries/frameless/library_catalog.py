@@ -436,6 +436,8 @@ OPTION_PAGES = {
             ('distance', 'default_leg_leveler_inset', "Leveler Inset",
              {'when': lambda p: p.default_toe_kick_type == 'Leg Levelers'}),
             ('bool', 'default_loose_finished_skin', "Loose Finished Skin"),
+            ('bool', 'default_linear_toe_skins', "Toe Skins in Linear Lengths",
+             {'when': lambda p: p.default_loose_finished_skin}),
             # One base under each run of Ladder Style cabinets.
             ('actions', (("Add Base Assemblies",
                           'hb_frameless.add_base_assemblies',

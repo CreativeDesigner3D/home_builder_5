@@ -1714,6 +1714,9 @@ BASE_ASSEMBLY_FINISH = {
 # loose skin: the two are never both on.
 FINISH_REAR_KEY = 'Finish Rear'
 LOOSE_SKIN_KEY = 'Loose Finished Skin'
+# Toe Skins in Linear Lengths: the loose skins are sent as full lengths
+# and cut on site. They are drawn at the size they end up either way.
+LINEAR_SKIN_KEY = 'Toe Skins in Linear Lengths'
 BASE_BY_OTHERS_KEY = 'Base by Others'
 BASE_BY_OTHERS_THICKNESS_KEY = 'Base by Others Thickness'
 # Cleats, both off (zero wide) on a new base; 3 in is the usual width.
@@ -1738,7 +1741,8 @@ BASE_ASSEMBLY_TOE_SKIN_SCRIBE = inch(0.5)
 BASE_ASSEMBLY_OPTION_KEYS = (FINISH_REAR_KEY, LOOSE_SKIN_KEY,
                              BASE_BY_OTHERS_KEY, BASE_BY_OTHERS_THICKNESS_KEY,
                              SLEEPER_CLEAT_KEY, FLOOR_CLEAT_KEY,
-                             CORNER_WALL_GAP_KEY, TOE_SKIN_SCRIBE_KEY)
+                             CORNER_WALL_GAP_KEY, TOE_SKIN_SCRIBE_KEY,
+                             LINEAR_SKIN_KEY)
 BASE_ASSEMBLY_SKIN_THICKNESS = inch(0.75)
 BASE_BY_OTHERS_THICKNESS = inch(0.125)
 
@@ -1823,6 +1827,9 @@ def add_base_assembly_options(root):
     for key, kind, value in (
             (FINISH_REAR_KEY, 'CHECKBOX', False),
             (LOOSE_SKIN_KEY, 'CHECKBOX', False),
+            # Skins a base already has stay cut to size.
+            (LINEAR_SKIN_KEY, 'CHECKBOX',
+             not bool(_prompt(root, LOOSE_SKIN_KEY, False))),
             (BASE_BY_OTHERS_KEY, 'CHECKBOX', False),
             (BASE_BY_OTHERS_THICKNESS_KEY, 'DISTANCE',
              BASE_BY_OTHERS_THICKNESS),
@@ -2024,7 +2031,8 @@ def _solve_base_assembly_capped(root, parts, dim_x, dim_y, dim_z, mt,
     base finish applied by others, the frame is held back from each face
     that shows -- the front, an exposed end, a finished rear -- by that
     finish's thickness, so the finished face stays where it was."""
-    if FINISH_REAR_KEY not in root or TOE_SKIN_SCRIBE_KEY not in root:
+    if (FINISH_REAR_KEY not in root or TOE_SKIN_SCRIBE_KEY not in root
+            or LINEAR_SKIN_KEY not in root):
         add_base_assembly_options(root)
     add_end_conditions(root)
     gap = max(float(_prompt(root, BACK_GAP_KEY, 0.0)), 0.0)
@@ -2275,6 +2283,9 @@ class BaseAssembly(Product):
         self.obj[LOOSE_SKIN_KEY] = bool(getattr(
             bpy.context.scene.hb_frameless,
             'default_loose_finished_skin', False))
+        self.obj[LINEAR_SKIN_KEY] = bool(getattr(
+            bpy.context.scene.hb_frameless,
+            'default_linear_toe_skins', True))
         add_end_conditions(self.obj, END_FLUSH, END_FLUSH)
 
         self.add_part('Front', 'BASE_FRONT', rotation=(90, 0, 0), mirror='Z',

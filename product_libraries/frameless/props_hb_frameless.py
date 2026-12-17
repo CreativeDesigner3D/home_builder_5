@@ -3394,6 +3394,14 @@ class Frameless_Scene_Props(PropertyGroup):
                     "room keep their own setting",
         default=False)  # type: ignore
 
+    default_linear_toe_skins: BoolProperty(
+        name="Toe Skins in Linear Lengths",
+        description="Loose finished toe skins on new base assemblies are "
+                    "sent as full lengths to cut on site, rather than cut "
+                    "to size. Bases already in the room keep their own "
+                    "setting",
+        default=True)  # type: ignore
+
     default_toe_kick_type: EnumProperty(name="Toe Kick Type",
                        items=[('Notch Ends to Floor',"Notch Ends to Floor","Notch Ends to Floor"),
                               ('Ladder Style',"Ladder Style","Ladder Style"),
@@ -4102,6 +4110,9 @@ class Frameless_Scene_Props(PropertyGroup):
             row.prop(self,'default_leg_leveler_inset',text="Leveler Inset")
         row = size_box.row()
         row.prop(self,'default_loose_finished_skin')
+        if self.default_loose_finished_skin:
+            row = size_box.row()
+            row.prop(self,'default_linear_toe_skins')
         row = size_box.row(align=True)
         row.operator('hb_frameless.add_base_assemblies',text="Add Base Assemblies").selected_only = False
         row.operator('hb_frameless.add_base_assemblies',text="Selected").selected_only = True
