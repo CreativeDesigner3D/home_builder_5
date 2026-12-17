@@ -82,6 +82,7 @@ class HOME_BUILDER_MT_wall_commands(bpy.types.Menu):
         layout.operator("home_builder_walls.split_wall", text="Split Wall", icon='MOD_EDGESPLIT')
         layout.separator()
         layout.operator("home_builder_walls.update_wall_miters", text="Recalculate Wall Corners", icon='FILE_REFRESH')
+        layout.operator("home_builder_walls.reverse_walls", text="Reverse Wall Direction", icon='UV_SYNC_SELECT')
         layout.separator()
         layout.operator("home_builder_walls.hide_wall", text="Hide Wall", icon='HIDE_ON')
         layout.operator("home_builder_walls.isolate_selected_walls", text="Isolate Selected Walls", icon='ZOOM_SELECTED')

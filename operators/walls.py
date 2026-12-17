@@ -6026,6 +6026,35 @@ class home_builder_walls_OT_update_wall_thickness(bpy.types.Operator):
 
 
 
+class home_builder_walls_OT_reverse_walls(bpy.types.Operator):
+    """Swap the front and back faces of this wall and the walls joined to it"""
+    bl_idname = "home_builder_walls.reverse_walls"
+    bl_label = "Reverse Wall Direction"
+    bl_description = ("Turn this wall and the walls joined to it so their "
+                      "front faces are where their back faces were, for a "
+                      "room drawn counterclockwise. The walls and everything "
+                      "on them stay where they are")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return obj is not None and bool(obj.get('IS_WALL_BP'))
+
+    def execute(self, context):
+        run = wall_facing.run_of(context.scene, context.object)
+        problem = wall_facing.why_not(context.scene, run)
+        if problem:
+            self.report({'WARNING'}, "Walls not reversed. " + problem)
+            return {'CANCELLED'}
+        wall_facing.reverse_in_place(context.scene, run)
+        if context.area is not None:
+            context.area.tag_redraw()
+        self.report({'INFO'}, "%d wall%s reversed" % (
+            len(run), "" if len(run) == 1 else "s"))
+        return {'FINISHED'}
+
+
 class home_builder_walls_OT_update_wall_miters(bpy.types.Operator):
     """Recalculate every wall corner from the walls that are actually there"""
     bl_idname = "home_builder_walls.update_wall_miters"
@@ -7806,6 +7835,7 @@ classes = (
     home_builder_walls_OT_update_room_lights,
     home_builder_walls_OT_update_wall_height,
     home_builder_walls_OT_update_wall_thickness,
+    home_builder_walls_OT_reverse_walls,
     home_builder_walls_OT_update_wall_miters,
     home_builder_walls_OT_apply_wall_material,
     home_builder_walls_OT_add_soffit,

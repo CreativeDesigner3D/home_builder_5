@@ -739,6 +739,8 @@ def _wall_act(label, op_id, kwargs=None, icon=None, weight=1.0):
 
 def _wall_more(context):
     return [("Wall Prompts", "home_builder_walls.wall_prompts", {'INVOKE': True}),
+            ("Reverse Wall Direction", "home_builder_walls.reverse_walls",
+             {'INVOKE': True}),
             ("Delete All Snap Lines", "hb_frameless.delete_all_snap_lines",
              {'INVOKE': True})]
 
