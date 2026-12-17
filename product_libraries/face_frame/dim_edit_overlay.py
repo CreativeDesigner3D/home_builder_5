@@ -388,6 +388,63 @@ def _bay_depth_points(bay):
                  for y in (-depth, -depth / 2.0, 0.0))
 
 
+def _leg_drop(cabinet):
+    """How far an upper's sides run below its box as legs (an overstool
+    cabinet), or 0.0."""
+    props = cabinet.face_frame_cabinet
+    if props.cabinet_type != 'UPPER' or not props.extend_sides_down:
+        return 0.0
+    return max(props.extend_sides_down_amount, 0.0)
+
+
+def _front_line_world(cabinet, x, z0, z1):
+    """(bottom, top) world points of a height line on the cabinet's front
+    plane, in cabinet-local X / Z."""
+    mw = split_preview._world_matrix(cabinet)
+    y = -cabinet.face_frame_cabinet.depth - 0.003
+    return mw @ Vector((x, y, z0)), mw @ Vector((x, y, z1))
+
+
+def _leg_height_lines(cabinet):
+    """{kind: (value, line)} for an upper on legs: CAB_OH the height from
+    the bottom of the sides to the top, CAB_LEG the section below the
+    box. Empty for any other cabinet."""
+    drop = _leg_drop(cabinet)
+    dim_x, dim_z = split_preview._cage_dims(cabinet)
+    if drop <= 1e-4 or dim_x <= 0.0 or dim_z <= 0.0:
+        return {}
+    return {
+        'CAB_OH': (cabinet.face_frame_cabinet.overall_height,
+                   _front_line_world(cabinet, dim_x * _height_dim_fx(cabinet),
+                                     -drop, dim_z)),
+        'CAB_LEG': (drop, _front_line_world(cabinet, dim_x / 2.0,
+                                            -drop, 0.0)),
+    }
+
+
+def _leg_opening_target(cabinet):
+    """A read-only height label for the clear opening between an upper's
+    box and the shelf hung under it, or None."""
+    if _leg_drop(cabinet) <= 1e-4:
+        return None
+    dim_x, _dim_z = split_preview._cage_dims(cabinet)
+    for child in cabinet.children:
+        if child.get('hb_part_role') != types_face_frame.PART_ROLE_OVERSTOOL_SHELF \
+                or child.hide_viewport:
+            continue
+        try:
+            top = child.location.z + GeoNodeCutpart(child).get_input(
+                'Thickness')
+        except Exception:
+            return None
+        if dim_x <= 0.0 or top >= -1e-4:
+            return None
+        line = _front_line_world(cabinet, dim_x / 2.0, top, 0.0)
+        return (cabinet, 'LEG_OPENING', False, False, -top, "H ",
+                (line[0] + line[1]) / 2.0, line)
+    return None
+
+
 def _cabinet_label_targets(cabinet):
     """(kind, anchor, value, prefix) for a cabinet root's three dims.
     Each label sits at the middle of its dimension line (see
@@ -396,12 +453,19 @@ def _cabinet_label_targets(cabinet):
     cabinet's FRONT plane (via _root_anchor_world) to match bay-mode
     labels. Values come from the SAME props a commit writes
     (face_frame_cabinet.width / height / depth) so typing back the
-    shown value is a no-op."""
+    shown value is a no-op. An upper on legs reads its height to the
+    bottom of them, and the section below the box on its own."""
     props = cabinet.face_frame_cabinet
     depth_pts = _root_depth_points(cabinet)
-    return [
-        ('CAB_H', _root_anchor_world(cabinet, _height_dim_fx(cabinet), 0.5),
-         props.height, "H "),
+    heights = [(kind, (line[0] + line[1]) / 2.0, value, "H ")
+               for kind, (value, line)
+               in _leg_height_lines(cabinet).items()]
+    if not heights:
+        heights = [
+            ('CAB_H', _root_anchor_world(cabinet, _height_dim_fx(cabinet),
+                                         0.5),
+             props.height, "H ")]
+    return heights + [
         ('CAB_W', _root_anchor_world(cabinet, 0.5, 0.5), props.width, "W "),
         ('CAB_D', depth_pts[1] if depth_pts else None, props.depth, "D "),
     ]
@@ -500,6 +564,11 @@ def _dim_line_world(obj, kind, value):
         fx = _height_dim_fx(obj)
         a = _root_anchor_world(obj, fx, 0.0)
         b = _root_anchor_world(obj, fx, 1.0)
+    elif kind in ('CAB_OH', 'CAB_LEG'):
+        line = _leg_height_lines(obj).get(kind)
+        if line is None:
+            return None
+        a, b = line[1]
     elif kind == 'CAB_D':
         pts = _root_depth_points(obj)
         if pts is None:
@@ -1135,6 +1204,9 @@ def _compute_labels(context, region, rv3d, lines_out=None):
                     targets.append((op, 'OPENING', editable,
                                     editable and props.unlock_size,
                                     value, "H ", None))
+            leg_opening = _leg_opening_target(cabinet)
+            if leg_opening is not None:
+                targets.append(leg_opening)
         else:
             # Face Frame: member widths. Editable labels read
             # _get_current_width -- the same per-role props the Set Width
@@ -1324,6 +1396,15 @@ def _commit(obj, kind, value):
         props.columns[column].width = value
         props.columns[column].width_hold = True
         return True
+    if kind in ('CAB_OH', 'CAB_LEG'):
+        # The inspector's own fields: the overall height gives or takes
+        # at the box, the section below it keeps its size.
+        props = obj.face_frame_cabinet
+        if kind == 'CAB_OH':
+            props.overall_height = value
+        else:
+            props.extend_sides_down_amount = value
+        return True
     if kind in ('CAB_W', 'CAB_H', 'CAB_D'):
         # Same props the Cabinet Properties dialog edits; the update
         # callbacks run the recalc and bay redistribution.
@@ -1458,6 +1539,8 @@ class hb_face_frame_OT_edit_dim_label(bpy.types.Operator):
                ('CAB_W', "Cabinet Width", ""),
                ('CAB_H', "Cabinet Height", ""),
                ('CAB_D', "Cabinet Depth", ""),
+               ('CAB_OH', "Overall Height", ""),
+               ('CAB_LEG', "Bottom Section Height", ""),
                ('BAY_H', "Bay Height", ""),
                ('BAY_D', "Bay Depth", ""),
                ('AP_FACE', "Panel Height", ""),

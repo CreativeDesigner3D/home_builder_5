@@ -1870,6 +1870,9 @@ OVERSTOOL_SHELF_MIN_DEPTH = inch(2.0)
 OVERSTOOL_SHELF_THICKNESS = inch(0.75)
 OVERSTOOL_CLEAR_OPENING = inch(6.0)  # box bottom down to shelf top
 OVERSTOOL_LEG_DROP = inch(7.0)  # overall height less the face frame
+# The side curve moves at most this far to center its bump on the shelf.
+# Past it (legs run well below the shelf) the curve stays at the bottom.
+OVERSTOOL_PROFILE_MAX_LIFT = inch(1.0)
 # The shelf's front edge is milled round: a cutter takes the stock in
 # front of the profile off the board.
 PART_ROLE_OVERSTOOL_SHELF_EDGE_CUTTER = 'OVERSTOOL_SHELF_EDGE_CUTTER'
@@ -1931,6 +1934,15 @@ def _overstool_profile_poly():
     pts.extend((foot[:2], (foot[0], -clear), (-clear, -clear),
                 (-clear, top[1])))
     return [(inch(x), inch(y)) for x, y in pts]
+
+
+def _overstool_profile_nose():
+    """Height (meters, up from the curve's foot) of the point the bump at
+    the bottom of the curve reaches furthest forward. The shelf between
+    the sides centers on it."""
+    a, b = _OVERSTOOL_PROFILE[5], _OVERSTOOL_PROFILE[6]
+    k = (1.0 - a[2] * a[2]) / (4.0 * a[2])
+    return inch((a[1] + b[1]) / 2.0 + (b[0] - a[0]) * k)
 
 
 def _overstool_profile_setback(z):
@@ -8034,7 +8046,9 @@ class FaceFrameCabinet(GeoNodeCage):
             dims = solver.left_side_dims(layout)
         depth, thickness = dims[1], dims[2]
         corner_y = pos[1] - depth          # front edge (front = -Y)
-        corner_z = pos[2]                  # dropped side bottom
+        # The dropped side's bottom, or as near it as centers the curve's
+        # bump on the shelf.
+        corner_z = pos[2] + self._overstool_profile_lift(layout)
         margin = inch(2.0)
         x0 = pos[0] - thickness - margin   # span the full panel thickness
         x1 = pos[0] + thickness + margin   # (both directions; panel is thin)
@@ -9193,9 +9207,7 @@ class FaceFrameCabinet(GeoNodeCage):
         shelf_depth = max(layout.dim_y - solver.back_thickness(layout)
                           - OVERSTOOL_SHELF_FRONT_SETBACK,
                           OVERSTOOL_SHELF_MIN_DEPTH)
-        drop = solver.side_extend_down(layout)
-        z = max(leg_bottom + drop - OVERSTOOL_CLEAR_OPENING
-                - OVERSTOOL_SHELF_THICKNESS, leg_bottom)
+        z = leg_bottom + self._overstool_shelf_height(layout)
         back_y = (solver.left_side_position(layout)[1]
                   - solver.back_thickness(layout))
         if getattr(layout, 'side_front_profile', False):
@@ -9207,6 +9219,24 @@ class FaceFrameCabinet(GeoNodeCage):
         part.set_input('Thickness', OVERSTOOL_SHELF_THICKNESS)
         shelf_obj.location = Vector((left_inner, back_y, z))
         shelf_obj.rotation_euler = (0.0, 0.0, 0.0)
+
+    @staticmethod
+    def _overstool_shelf_height(layout):
+        """The shelf's underside, up from the bottom of the sides: the
+        clear opening over it is held, and the shelf never drops below
+        the sides."""
+        return max(solver.side_extend_down(layout) - OVERSTOOL_CLEAR_OPENING
+                   - OVERSTOOL_SHELF_THICKNESS, 0.0)
+
+    def _overstool_profile_lift(self, layout):
+        """How far the side curve stands off the bottom of the sides so
+        its bump centers on the shelf. 0 with no shelf at the curve: a
+        towel bar only, or a shelf well above the bottom of the sides."""
+        if getattr(layout, 'overstool_accessory', 'SHELF') != 'SHELF':
+            return 0.0
+        lift = (self._overstool_shelf_height(layout)
+                + OVERSTOOL_SHELF_THICKNESS / 2.0 - _overstool_profile_nose())
+        return lift if abs(lift) <= OVERSTOOL_PROFILE_MAX_LIFT else 0.0
 
     @staticmethod
     def _overstool_shelf_radius(layout):
@@ -9221,6 +9251,7 @@ class FaceFrameCabinet(GeoNodeCage):
         milled front edge past the curve on the sides beside it."""
         radius = self._overstool_shelf_radius(layout)
         t = OVERSTOOL_SHELF_THICKNESS
+        lift = self._overstool_profile_lift(layout)
         room = float('inf')
         for pos, dims in (
                 (solver.left_side_position(layout),
@@ -9234,7 +9265,8 @@ class FaceFrameCabinet(GeoNodeCage):
                 off = max(radius - min(up, t - up), 0.0)
                 eased = radius - math.sqrt(max(radius ** 2 - off ** 2, 0.0))
                 room = min(room, front + eased
-                           - _overstool_profile_setback(z + up - pos[2]))
+                           - _overstool_profile_setback(
+                               z + up - pos[2] - lift))
         step = inch(0.0625)
         return math.floor(room / step + 1e-6) * step
 
