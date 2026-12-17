@@ -103,12 +103,14 @@ def _appliance_size(name):
 
 
 def _after_appliance(obj, context):
-    from ..product_libraries.common import appliance_geo
+    from ..product_libraries.common import appliance_geo, wood_hoods
     # Cabinet door panels are solved from the cage, not driven.
     if appliance_geo.supports_panels(obj) and appliance_geo.is_panel_ready(obj):
         panels = appliance_geo._panels_module()
         if panels is not None:
             panels.rebuild(obj)
+    # An angled wood hood's parts are cut to the cage, not driven.
+    wood_hoods.rebuild_if_static(obj)
 
 
 # The options of the appliance's 3D model, kept by its right-click
@@ -136,10 +138,8 @@ def _set_appliance_label(obj, value):
     text = str(value).strip()
     if not text:
         return
-    obj['APPLIANCE_LABEL'] = text
-    for child in obj.children:
-        if child.get('IS_APPLIANCE_TEXT') and child.type == 'FONT':
-            child.data.body = text
+    from ..product_libraries.common import appliance_geo
+    appliance_geo.set_label(obj, text)
 
 
 def _appliance_label(obj):

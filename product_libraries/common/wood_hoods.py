@@ -1935,9 +1935,7 @@ def _build_custom_angled(hood_obj, opts):
     H = max(w.get_input('Dim Z'), inch(1.0))
     mt = HOOD_MATERIAL
     band = opts['mantle_height'] if opts['include_mantle'] else 0.0
-    td = min(max(opts['top_depth'], inch(1.0)), D) if opts['angle_front'] else D
-    tw = min(max(opts['top_width'], 2.0 * mt + inch(2.0)), W) \
-        if opts['angle_sides'] else W
+    tw, td = _custom_top_size(opts, W, D)
     side_in = (W - tw) / 2.0
     fz = band
     # Straight bottom section (the mantle zone -- the angle starts at the
@@ -2454,6 +2452,58 @@ def remove_wood_hood(hood_obj):
         del hood_obj[HOOD_STYLE_PROP]
 
 
+# Called as fn(hood_obj) after a wood hood is built or rebuilt, so
+# anything fitted to it (a moulding round its top) can follow.
+POST_BUILD_HOOKS = []
+
+
+def _custom_top_size(opts, W, D):
+    """(width, depth) of a Wood Hood's top: the base size, brought in on
+    the sides and front it angles."""
+    depth = min(max(opts['top_depth'], inch(1.0)), D) \
+        if opts['angle_front'] else D
+    width = min(max(opts['top_width'], 2.0 * HOOD_MATERIAL + inch(2.0)), W) \
+        if opts['angle_sides'] else W
+    return width, depth
+
+
+# Top depth of the older named styles that angle the front.
+_STYLE_TOP_DEPTHS = {'TRADITIONAL': inch(12.0), 'VILLA': inch(12.0),
+                     'CHIMNEY': inch(6.0)}
+
+
+def hood_top_section(hood_obj):
+    """(x0, x1, depth) of the top of a hood in its own frame: where its
+    sides and front end up at the top, which on an angled hood is inside
+    the cage. The whole cage when the hood is straight or unbuilt."""
+    w = _HoodWrap(hood_obj)
+    W = w.get_input('Dim X')
+    D = w.get_input('Dim Y')
+    style = hood_obj.get(HOOD_STYLE_PROP)
+    if style == 'CUSTOM':
+        width, depth = _custom_top_size(_get_custom_opts(hood_obj), W, D)
+    else:
+        width, depth = W, min(_STYLE_TOP_DEPTHS.get(style, D), D)
+    x0 = (W - width) / 2.0
+    return x0, x0 + width, depth
+
+
+def rebuild_if_static(hood_obj):
+    """Rebuild a hood whose parts were cut to the cage size (any angled
+    one) after the cage was resized; a straight hood's parts are driven
+    and follow by themselves."""
+    style = hood_obj.get(HOOD_STYLE_PROP)
+    if not style:
+        return False
+    if style == 'CUSTOM':
+        opts = _get_custom_opts(hood_obj)
+        if not (opts['angle_front'] or opts['angle_sides']):
+            return False
+    elif style not in _STYLE_TOP_DEPTHS:
+        return False
+    return rebuild_built_hood(hood_obj)
+
+
 def build_wood_hood(hood_obj, style):
     """Wipe + rebuild the hood's parts for ``style``. Parts are driven, so
     they resize with the hood cage afterward. 'NONE' removes the wood
@@ -2473,6 +2523,11 @@ def build_wood_hood(hood_obj, style):
     builder(hood_obj)
     hood_obj[HOOD_STYLE_PROP] = style
     _reapply_cabinet_style_finish(hood_obj)
+    for hook in list(POST_BUILD_HOOKS):
+        try:
+            hook(hood_obj)
+        except Exception as exc:
+            print(f"Home Builder: wood hood hook failed: {exc}")
 
 
 def rebuild_built_hood(hood_obj):
