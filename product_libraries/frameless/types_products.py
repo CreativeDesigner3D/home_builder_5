@@ -1760,6 +1760,22 @@ END_CONDITIONS = ("Wall", "Finished", "Flush")
 END_WALL, END_FINISHED, END_FLUSH = range(3)
 REAR_SETBACK_KEY = 'Rear Setback'
 
+# An end at an inside corner where two bases meet. The role says whether
+# this base runs through to the wall or butts the front of the other
+# one; the other base is kept by name. The stop, on the base that runs
+# through, is how far in from its end the front of the other base comes.
+# The frames meet frame to frame, so the butting one is longer by
+# whatever the other is held back for its finish. The loose skins are
+# fit afterwards: each runs to the face of the other frame, overlapping
+# by a skin's thickness, so either can lap the other and be scribed.
+CORNER_ROLE_KEY = '%s Corner Role'
+CORNER_BASE_KEY = '%s Corner Base'
+CORNER_STOP_KEY = '%s Corner Stop'
+CORNER_THROUGH = 'THROUGH'
+CORNER_BUTT = 'BUTT'
+# What the frame was last held back by, to see when it changes.
+SOLVED_HOLD_KEY = 'Solved Finish Hold'
+
 # Marks a part that ships loose to be fit on site.
 SENT_LOOSE_KEY = 'SENT_LOOSE'
 
@@ -1849,6 +1865,56 @@ def end_condition(root, key):
     except (TypeError, ValueError):
         return END_FLUSH
     return value if 0 <= value < len(END_CONDITIONS) else END_FLUSH
+
+
+def set_corner_end(root, side, role, stop=0.0):
+    """Say what the ``side`` ('Left' / 'Right') end of a base does at an
+    inside corner: see ``CORNER_ROLE_KEY``."""
+    root[CORNER_ROLE_KEY % side] = role
+    root[CORNER_STOP_KEY % side] = float(stop)
+
+
+def link_corner_bases(base, side, other, other_side):
+    """Tell two bases meeting in a corner about each other."""
+    base[CORNER_BASE_KEY % side] = other.name
+    other[CORNER_BASE_KEY % other_side] = base.name
+
+
+def corner_base(root, side):
+    """The base meeting this one at its ``side`` end, or None."""
+    name = root.get(CORNER_BASE_KEY % side)
+    other = bpy.data.objects.get(name) if name else None
+    if other is None or other is root or not other.get('IS_BASE_ASSEMBLY'):
+        return None
+    if root.name not in (other.get(CORNER_BASE_KEY % 'Left'),
+                         other.get(CORNER_BASE_KEY % 'Right')):
+        return None
+    return other
+
+
+def finish_hold(root):
+    """How far a base's frame is held back from each face that shows."""
+    if bool(_prompt(root, BASE_BY_OTHERS_KEY, False)):
+        return max(float(_prompt(root, BASE_BY_OTHERS_THICKNESS_KEY, 0.0)),
+                   0.0)
+    if bool(_prompt(root, LOOSE_SKIN_KEY, False)):
+        return BASE_ASSEMBLY_SKIN_THICKNESS
+    return 0.0
+
+
+def _corner_reach(root, side, cond, hold):
+    """(frame, skin) at a corner end: how far the frame runs past the
+    end of the cage, and the skin past it (negative: it stops short).
+    (0, None) where no other base is met."""
+    role = root.get(CORNER_ROLE_KEY % side)
+    wanted = {CORNER_THROUGH: END_WALL, CORNER_BUTT: END_FLUSH}.get(role)
+    if wanted is None or cond != wanted:
+        return 0.0, None
+    other = corner_base(root, side)
+    other_hold = finish_hold(other) if other is not None else hold
+    if role == CORNER_BUTT:
+        return other_hold, other_hold
+    return 0.0, other_hold - float(root.get(CORNER_STOP_KEY % side, 0.0))
 
 
 def _skin_part(root, parts, role, wanted):
@@ -1987,18 +2053,22 @@ def _solve_base_assembly_capped(root, parts, dim_x, dim_y, dim_z, mt,
         root[LOOSE_SKIN_KEY] = False
         skinned = False
     skin_t = BASE_ASSEMBLY_SKIN_THICKNESS
-    if by_others:
-        hold = max(float(_prompt(root, BASE_BY_OTHERS_THICKNESS_KEY, 0.0)),
-                   0.0)
-    else:
-        hold = skin_t if skinned else 0.0
+    hold = finish_hold(root)
+    # Meeting another base in a corner, the skin ends at that one's frame
+    # rather than at the wall.
+    reach_l, skin_l = _corner_reach(root, 'Left', cond_l, hold)
+    reach_r, skin_r = _corner_reach(root, 'Right', cond_r, hold)
+    if skin_l is None:
+        skin_l = ext_l + scribe_l
+    if skin_r is None:
+        skin_r = ext_r + scribe_r
 
     shows_l = cond_l == END_FINISHED
     shows_r = cond_r == END_FINISHED
     root[LEFT_END_EXPOSED_KEY] = shows_l
     root[RIGHT_END_EXPOSED_KEY] = shows_r
-    x_l = hold if shows_l else 0.0
-    x_r = dim_x - (hold if shows_r else 0.0)
+    x_l = hold if shows_l else -reach_l
+    x_r = dim_x - (hold if shows_r else -reach_r)
     # The kick face's ends; the rest of the frame stands in from a
     # corner wall by its gap.
     face_l, face_r = x_l, x_r
@@ -2101,11 +2171,12 @@ def _solve_base_assembly_capped(root, parts, dim_x, dim_y, dim_z, mt,
 
     # Loose skins: the front and the rear run the full length, the kick
     # face's run under a wall filler included, and on past a wall end
-    # by the scribe; an end skin stands between them.
+    # by the scribe, or to the frame of a base met in a corner; an end
+    # skin stands between them.
     part = _skin_part(root, parts, 'LOOSE_KICK_FRONT', skinned)
     if part is not None:
-        _set_part(part, (-ext_l - scribe_l, -dim_y, 0.0),
-                  length=dim_x + ext_l + ext_r + scribe_l + scribe_r,
+        _set_part(part, (-skin_l, -dim_y, 0.0),
+                  length=max(dim_x + skin_l + skin_r, 0.0),
                   width=dim_z, thickness=skin_t)
 
     part = _skin_part(root, parts, 'LOOSE_KICK_REAR', skinned and finish_rear)
@@ -2122,6 +2193,14 @@ def _solve_base_assembly_capped(root, parts, dim_x, dim_y, dim_z, mt,
 
     _name_base_frame(parts, cond_l, cond_r, ext_l + gap_l, ext_r + gap_r,
                      gap, finish_rear)
+
+    # A base met in a corner is cut to this one's finish.
+    if abs(float(root.get(SOLVED_HOLD_KEY, -1.0)) - hold) > 1e-6:
+        root[SOLVED_HOLD_KEY] = hold
+        for side in ('Left', 'Right'):
+            other = corner_base(root, side)
+            if other is not None:
+                recalculate_product(other)
 
 
 def _inch_text(value):

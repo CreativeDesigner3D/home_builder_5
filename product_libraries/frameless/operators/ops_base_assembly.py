@@ -23,7 +23,7 @@ past the shallower cabinet, so its base is held in there and the
 shallower run's base carries on under it to meet it.
 Where two runs meet at an inside corner one base runs on through the
 corner to the wall and the other stops against its front: see
-``corner_joins``.
+``corner_joins``. Their loose skins meet at the front and overlap.
 """
 import bpy
 import math
@@ -361,12 +361,19 @@ class CornerJoin:
     """What one end of a stretch does at an inside corner. ``x`` is where
     its base ends, in the stretch's frame; ``through`` when it runs on to
     the wall, otherwise it stops against the other run's base.
-    ``fillers`` stand over the bases there and need no kicks of their own."""
+    ``fillers`` stand over the bases there and need no kicks of their own.
+    ``stop`` is how far in from a through base's end the front of the
+    other one comes, ``other`` the other base's join, and ``base`` the
+    base built to this one."""
 
-    def __init__(self, x, through, fillers):
+    def __init__(self, x, through, fillers, side, stop=0.0):
         self.x = x
         self.through = through
         self.fillers = fillers
+        self.side = side
+        self.stop = stop
+        self.other = None
+        self.base = None
 
 
 class _CornerRun:
@@ -497,10 +504,13 @@ def corner_joins(context):
         blocked, fillers = _corner_contents(context, through, butting)
         if blocked:
             continue
-        joins[(through.first.obj, through.side)] = CornerJoin(
-            through.x_at(0.0), True, fillers)
-        joins[(butting.first.obj, butting.side)] = CornerJoin(
-            butting.x_at(through.base_front), False, fillers)
+        on = CornerJoin(through.x_at(0.0), True, fillers, through.side,
+                        stop=butting.base_front)
+        off = CornerJoin(butting.x_at(through.base_front), False, fillers,
+                         butting.side)
+        on.other, off.other = off, on
+        joins[(through.first.obj, through.side)] = on
+        joins[(butting.first.obj, butting.side)] = off
     return joins
 
 
@@ -621,6 +631,19 @@ def create_base_assemblies(context, frame, members, joins=None):
             obj[key] = hb_types.GeoNodeCage(filler).get_input('Dim X')
             filler['Toe Kick Piece'] = False
             types_products.recalculate_product(filler)
+        for join, at_end in ((join_left, first_piece),
+                             (join_right, last_piece)):
+            if join is None or not at_end:
+                continue
+            join.base = obj
+            types_products.set_corner_end(
+                obj, join.side.title(),
+                types_products.CORNER_THROUGH if join.through
+                else types_products.CORNER_BUTT, join.stop)
+            if join.other.base is not None:
+                types_products.link_corner_bases(
+                    obj, join.side.title(),
+                    join.other.base, join.other.side.title())
         # Solved again for its end conditions and any run-on face.
         types_products.recalculate_product(obj)
         created.append(obj)
