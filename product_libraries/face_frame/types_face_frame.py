@@ -15286,9 +15286,15 @@ class FaceFrameCabinet(GeoNodeCage):
                                           - rect['reveal_top']
                                           - rect['reveal_bottom'])
             self._update_fronts_in_opening(cage, layout, rect, bay_index)
-            self._update_interior_items_in_opening(cage, layout, rect)
+            # The appliance first: the opening's label is named after it.
             self._update_appliance_in_opening(cage, rect,
                                               appliance_zs=appliance_zs)
+            self._update_interior_items_in_opening(cage, layout, rect)
+            # The label was just rebuilt; a shown model stands in for it.
+            from ..common import appliance_geo
+            housed = appliance_geo.opening_appliance(cage)
+            if housed is not None:
+                appliance_geo.refresh_labels(housed)
 
         # Pass 2: splitters (mid rails / mid stiles) - delete & recreate
         self._reconcile_bay_splitters(bay_obj, parts['splitters'])

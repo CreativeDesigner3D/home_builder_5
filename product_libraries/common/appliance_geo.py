@@ -1566,6 +1566,25 @@ def _label_objects(cage_obj):
                 yield child
 
 
+def set_label(cage_obj, text):
+    """Name an appliance: the stored label, its own text in the room, and
+    for one housed in a face frame opening the label that opening draws
+    in its place."""
+    cage_obj['APPLIANCE_LABEL'] = text
+    for child in cage_obj.children:
+        if child.get('IS_APPLIANCE_TEXT') and child.type == 'FONT':
+            child.data.body = text
+    parent = cage_obj.parent
+    if (not cage_obj.get(CABINET_APPLIANCE_FLAG) or parent is None
+            or not parent.get('IS_FACE_FRAME_OPENING_CAGE')):
+        return
+    from ..face_frame import solver_face_frame, types_face_frame
+    if solver_face_frame.type_housed_appliance_label(parent, text):
+        root = types_face_frame.find_cabinet_root(parent)
+        if root is not None:
+            types_face_frame.recalculate_face_frame_cabinet(root)
+
+
 def refresh_labels(cage_obj):
     """An appliance's label shows only while its model does not: the
     word stands in for a bare cage. Hidden in this view layer alone, so

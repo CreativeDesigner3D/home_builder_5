@@ -92,10 +92,8 @@ class hb_frameless_OT_set_appliance_label(bpy.types.Operator):
         text = self.label_text.strip()
         if not text:
             return {'CANCELLED'}
-        bp['APPLIANCE_LABEL'] = text
-        for child in bp.children:
-            if child.get('IS_APPLIANCE_TEXT') and child.type == 'FONT':
-                child.data.body = text
+        from ...common import appliance_geo
+        appliance_geo.set_label(bp, text)
         return {'FINISHED'}
 
 

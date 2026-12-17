@@ -6632,8 +6632,32 @@ def _housed_appliance_label(opening_props):
         kind = child.get('APPLIANCE_TYPE') if child.get('IS_APPLIANCE')             else None
         if kind:
             kind = str(kind)
+            # A name the user gave the appliance itself comes first.
+            own = str(child.get('APPLIANCE_LABEL') or '').strip()
+            if own and own.upper().replace('_', ' ') != kind.replace('_', ' '):
+                return own
             return HOUSED_APPLIANCE_LABELS.get(kind, kind.replace('_', ' '))
     return None
+
+
+def type_housed_appliance_label(opening_obj, text):
+    """Give the label an appliance opening draws the text the user typed
+    for the appliance it houses. Returns False when the opening has no
+    label naming its appliance. The caller recalculates the cabinet."""
+    items = _opening_accessory_items(opening_obj)
+    if len(items) > 1:
+        names = {APPLIANCE_LABEL, REFRIGERATOR_LABEL}
+        for child in opening_obj.children:
+            if child.get('IS_APPLIANCE'):
+                names.add(str(child.get('APPLIANCE_TYPE') or '')
+                          .replace('_', ' '))
+        items = ([i for i in items if i.accessory_label.upper() in names]
+                 or [i for i in items if i.get(LABEL_TYPED_KEY)])
+    if not items:
+        return False
+    items[0].accessory_label = text
+    items[0][LABEL_TYPED_KEY] = True
+    return True
 
 
 def _opening_accessory_items(opening_obj):

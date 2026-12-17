@@ -216,6 +216,8 @@ class Refrigerator(Appliance):
     depth = inch(30)
     variable_width = True
 
+    APPLIANCE_TYPE = 'REFRIGERATOR'
+
     def create(self, name="Refrigerator"):
         self.create_appliance(name, 'REFRIGERATOR')
         
