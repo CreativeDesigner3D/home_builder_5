@@ -26,7 +26,7 @@ valances ...) get their size and height off the floor.
 
 import bpy
 
-from ... import hb_utils, hb_project, units
+from ... import hb_types, hb_utils, hb_project, units
 from ..common import misc_part
 
 
@@ -440,6 +440,15 @@ def _solve_product(obj, context):
         tl = ops_products._turned_leg()
         if tl.LEG_STYLE_PROP in obj:
             tl.sync_frame_legs(obj)
+
+
+def _solve_misc(obj, context):
+    """A misc part is as thick as the board it is cut from."""
+    from . import edgebanding_frameless as eb
+    from . import props_hb_frameless
+    style = eb._style(obj)
+    if style is not None:
+        props_hb_frameless.push_misc_part_thickness(style, obj)
 
 
 def _toe_kick_type():
@@ -1216,17 +1225,18 @@ def _register_schemas():
         'left_width': _angled_filler_width('LEFT'),
         'right_width': _angled_filler_width('RIGHT'),
     }, after=_solve_product)
-    # A misc part is a cut part: its size is length, width and thickness.
+    # A misc part is a cut part: its size is length and width, and its
+    # thickness that of the board it is cut from.
     P.register(MISC_PART_SCHEMA, {
         'name': _name_prop(),
         'width': P.node_input('Length'),
         'depth': P.node_input('Width'),
-        'height': P.node_input('Thickness'),
+        'height': P.computed(_misc_thickness, unit='LENGTH'),
         'height_off_floor': P.height_off_floor(),
         **misc_part.place_props(),
         **{'band_' + socket.lower(): _misc_band(socket)
            for socket in ('W1', 'W2', 'L1', 'L2')},
-    }, after=_solve_product)
+    }, after=_solve_misc)
     P.register(FRONT_SCHEMA, {
         'hinge': _front_hinge(),
         'handle': _front_handle(),
@@ -1731,6 +1741,17 @@ def product_option_blocks(context, root):
     return options_panel.field_blocks(context, groups, owner)
 
 
+def _misc_thickness(obj):
+    try:
+        return float(hb_types.GeoNodeCutpart(obj).get_input('Thickness'))
+    except Exception:
+        return 0.0
+
+
+def _misc_thickness_text(owner):
+    return _dist(_misc_thickness(owner.id_data))
+
+
 def _misc_band(socket):
     """One edge of a misc part: banded or bare."""
     from ...operators import prop_proxy
@@ -1764,7 +1785,7 @@ MISC_PART_FIELDS = (
     ('text', 'name', "Part Name"),
     ('distance', 'width', "Length"),
     ('distance', 'depth', "Width"),
-    ('distance', 'height', "Thickness"),
+    ('value', _misc_thickness_text, "Thickness"),
 )
 
 MISC_PLACE_FIELDS = misc_part.place_fields(

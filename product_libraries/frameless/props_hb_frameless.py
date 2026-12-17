@@ -1267,9 +1267,10 @@ def push_cabinet_thickness(style, cabinet_obj):
     return changed
 
 
-# The thickness a misc part was last given from its material. While the
-# part is still at it, the part follows its material; a thickness typed
-# in by hand is the part's own and is kept.
+# The thickness a misc part or product was last given from its material.
+# While a product is still at it, it follows its material; a thickness
+# typed in by hand is the product's own and is kept. A misc part is one
+# board, so it is always the thickness of its material.
 MISC_THICKNESS_KEY = 'hb_material_thickness'
 
 
@@ -1289,17 +1290,12 @@ def misc_part_thickness(style, obj):
 
 
 def push_misc_part_thickness(style, obj):
-    """Give a misc part the thickness of its material, unless it was
-    given one of its own. Says whether it changed."""
+    """Give a misc part the thickness of its material. Says whether it
+    changed."""
     try:
         part = hb_types.GeoNodeCutpart(obj)
         current = float(part.get_input('Thickness'))
     except Exception:
-        return False
-    given = obj.get(MISC_THICKNESS_KEY)
-    following = (abs(current - float(given)) <= 1e-6 if given is not None
-                 else abs(current - _room_thickness()) <= 1e-6)
-    if not following:
         return False
     value = misc_part_thickness(style, obj)
     obj[MISC_THICKNESS_KEY] = value
@@ -1331,7 +1327,7 @@ def product_thickness(style, obj):
 
 def push_product_thickness(style, obj):
     """Give a product the thickness of its material, unless it was given
-    one of its own (the same rule as a misc part), and re-solve it.
+    one of its own, and re-solve it.
     Says whether it changed."""
     if 'Material Thickness' not in obj:
         return False

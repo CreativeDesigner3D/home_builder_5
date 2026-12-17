@@ -119,6 +119,7 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         if product_bp.get('IS_FRAMELESS_MISC_PART'):
             self.product = hb_types.GeoNodeCutpart(product_bp)
             self.width = self.product.get_input('Length')
+            self._follow_material(product_bp)
             self.height = self.product.get_input('Thickness')
             self.depth = self.product.get_input('Width')
             self.part_name = product_bp.name
@@ -141,10 +142,18 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         wm = context.window_manager
         return wm.invoke_props_dialog(self, width=350)
 
+    @staticmethod
+    def _follow_material(obj):
+        """A misc part is as thick as the board it is cut from."""
+        from .. import edgebanding_frameless as eb
+        from .. import props_hb_frameless
+        style = eb._style(obj)
+        if style is not None:
+            props_hb_frameless.push_misc_part_thickness(style, obj)
+
     def check(self, context):
         if self.product.obj.get('IS_FRAMELESS_MISC_PART'):
             self.product.set_input('Length', self.width)
-            self.product.set_input('Thickness', self.height)
             self.product.set_input('Width', self.depth)
             from .. import edgebanding_frameless as eb
             obj = self.product.obj
@@ -281,7 +290,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         col.prop(self, 'part_name')
         col.prop(self, 'width', text="Part Length")
         col.prop(self, 'depth', text="Part Width")
-        col.prop(self, 'height', text="Part Thickness")
+        # Thickness comes from the board the part is cut from.
+        row = col.row()
+        row.enabled = False
+        row.prop(self, 'height', text="Part Thickness")
         misc_part.draw_place(layout, self, vertical='height_off_floor')
         misc_part.draw_banding(layout, self)
 
