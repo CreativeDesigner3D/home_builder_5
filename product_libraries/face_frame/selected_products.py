@@ -320,6 +320,8 @@ def _end_shelves(root):
         ('bool', 'peninsula', "Peninsula", {'when': _base}),
         ('bool', 'include_back', "Finished Back",
          {'when': lambda es: not (es.kind == 'BASE' and es.peninsula)}),
+        ('bool', 'square_kick', "Square Toe Kick",
+         {'when': lambda es: _kicked(es) and es.corner_radius > 0.0}),
     )
     return "End Shelves", 'cab_parts', size, root.end_shelves, options
 

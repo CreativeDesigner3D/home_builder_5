@@ -1006,6 +1006,11 @@ def draw_end_shelves(layout, root):
     row = col.row()
     row.enabled = not (es.kind == 'BASE' and es.peninsula)
     row.prop(es, 'include_back')
+    if es.kind in ('BASE', 'TALL'):
+        # With no radius the kick is square either way.
+        row = col.row()
+        row.enabled = es.corner_radius > 0.0
+        row.prop(es, 'square_kick')
 
 
 def _is_mantle(obj):

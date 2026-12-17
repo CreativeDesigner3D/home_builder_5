@@ -1561,6 +1561,19 @@ def auto_floating_shelf_finish(shelf_obj):
     return (left_finished, right_finished)
 
 
+def auto_end_shelves_side(shelves_obj):
+    """The side end shelves open to from where they sit: away from the
+    one cabinet beside them, or away from the one covered end. None when
+    neither end settles it (between two cabinets, or standing alone)."""
+    left, right = _find_immediate_face_frame_neighbors(shelves_obj)
+    if (left is None) != (right is None):
+        return 'RIGHT' if right is None else 'LEFT'
+    open_left, open_right = auto_floating_shelf_finish(shelves_obj)
+    if open_left != open_right:
+        return 'LEFT' if open_left else 'RIGHT'
+    return None
+
+
 def _refit_cabinet_group_of(obj):
     """Refit the cabinet group cage obj belongs to, if any."""
     from ..common import cabinet_groups

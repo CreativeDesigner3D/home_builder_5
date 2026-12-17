@@ -1320,6 +1320,11 @@ def _try_auto_merge_with_neighbor(context, cab_obj):
     if cab_obj.get('IS_VALANCE_PRODUCT'):
         return None
 
+    # End shelves have no bays to hand over - joined, they would turn
+    # into plain cabinet width.
+    if cab_obj.get('IS_END_SHELVES'):
+        return None
+
     # cab_obj was parented and positioned by _finalize a moment ago, so
     # its matrix_world is stale until the next depsgraph pass; every
     # world-space read here and in merge_cabinets goes through
@@ -1368,6 +1373,8 @@ def _try_auto_merge_with_neighbor(context, cab_obj):
         if sib.get('IS_FLOATING_SHELF'):
             continue
         if sib.get('IS_VALANCE_PRODUCT'):
+            continue
+        if sib.get('IS_END_SHELVES'):
             continue
         sib_run = hb_utils.world_matrix(sib).to_3x3() @ Vector((1.0, 0.0, 0.0))
         sib_run.z = 0.0
@@ -2264,6 +2271,9 @@ def _mirror_cabinet_config(root):
     with types_face_frame.suspend_recalc():
         _swap_lr_props(props)
         _reverse_collection(props.mid_stile_widths)
+        if root.get('IS_END_SHELVES'):
+            es = root.end_shelves
+            es.rounded_side = 'LEFT' if es.rounded_side == 'RIGHT' else 'RIGHT'
         bays = sorted(
             [c for c in root.children
              if c.get(types_face_frame.TAG_BAY_CAGE)],
@@ -4766,6 +4776,12 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
             selection_target.leg_product.finish_type = \
                 exposure.auto_leg_finish_type(selection_target)
 
+        # End shelves open away from the cabinet they were set against.
+        if selection_target.get('IS_END_SHELVES'):
+            side = exposure.auto_end_shelves_side(selection_target)
+            if side is not None:
+                selection_target.end_shelves.rounded_side = side
+
         # Auto-set a floating shelf's finished ends: an end gets a panel
         # when it's exposed, none when a cabinet / wall abuts it.
         if selection_target.get('IS_FLOATING_SHELF'):
@@ -5015,6 +5031,11 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
         # its new neighbours the way a freshly placed leg's do.
         if cab_obj.get('IS_LEG_PRODUCT'):
             cab_obj.leg_product.finish_type =                 exposure.auto_leg_finish_type(cab_obj)
+        # Copied end shelves open away from the cabinet they land against.
+        if cab_obj.get('IS_END_SHELVES'):
+            side = exposure.auto_end_shelves_side(cab_obj)
+            if side is not None:
+                cab_obj.end_shelves.rounded_side = side
 
         for o in context.selected_objects:
             o.select_set(False)

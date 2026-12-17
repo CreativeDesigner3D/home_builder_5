@@ -21478,7 +21478,8 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
     parts directly from the cage width / depth / height and the
     ``end_shelves`` propgroup. 3/4" shelves spaced evenly from the kick
     (or the bottom) to the top, a 3/4" finished back against the wall,
-    and on base / tall a 3/4" kick bent round the shelves' radius. Wall
+    and on base / tall a 3/4" kick bent round the shelves' radius, or
+    square when the shelves are or ``square_kick`` asks for it. Wall
     and tall take a square top shelf. A peninsula opens both front and
     back, rounding both outer corners, and has no back.
 
@@ -21674,8 +21675,9 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
 
         # --- Kick ---
         if has_kick and tkh > 0.0:
+            square = es.square_kick or r <= inch(1 / 32)
             self._build_kick(W, D, tkh, cab.toe_kick_setback, t, r, right,
-                             pen, y_rear)
+                             pen, y_rear, square)
         else:
             self._remove_child(PART_ROLE_END_SHELF_KICK)
 
@@ -21698,8 +21700,18 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
         """The kick's line set back `off` from the shelves' exposed
         edges, bent round radius rho: along the front from the run, round
         the outer corner, then back to the wall (or round the back corner
-        and along the back to the run, on a peninsula)."""
+        and along the back to the run, on a peninsula). A rho of 0 turns
+        a square corner."""
         segs = self._ARC_SEGMENTS
+        if rho <= 0.0:
+            pts = [(0.0, -D + off), (W - off, -D + off)]
+            if pen:
+                pts += [(W - off, -off), (0.0, -off)]
+            else:
+                pts.append((W - off, y_end))
+            if not right:
+                pts = [(W - x, y) for (x, y) in pts]
+            return pts
         pts = [(0.0, -D + off)]
         cx, cy = W - off - rho, -D + off + rho
         for k in range(segs + 1):
@@ -21718,15 +21730,19 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
             pts = [(W - x, y) for (x, y) in pts]
         return pts
 
-    def _build_kick(self, W, D, tkh, setback, t, r, right, pen, y_end):
+    def _build_kick(self, W, D, tkh, setback, t, r, right, pen, y_end,
+                    square=False):
         """A 3/4" kick board following the shelves' outline, set back by
-        the toe kick setback and bent to the shelves' radius less it."""
+        the toe kick setback and bent to the shelves' radius less it, or
+        with square corners."""
         span = (D - 2.0 * setback) / 2.0 if pen else D + y_end - setback
         rho = min(max(r - setback, t + inch(0.25)),
                   W - setback - inch(0.25), span - inch(0.25))
         rho = max(rho, t + inch(0.0625))
-        outer = self._kick_path(W, D, setback, rho, right, pen, y_end)
-        inner = self._kick_path(W, D, setback + t, rho - t, right, pen,
+        outer = self._kick_path(W, D, setback, 0.0 if square else rho,
+                                right, pen, y_end)
+        inner = self._kick_path(W, D, setback + t,
+                                0.0 if square else rho - t, right, pen,
                                 y_end)
 
         kick = self._child(PART_ROLE_END_SHELF_KICK)
@@ -25144,6 +25160,9 @@ def merge_cabinets(anchor, absorbed, side):
     if anchor is None or absorbed is None or anchor is absorbed:
         return False
     if not anchor.get(TAG_CABINET_CAGE) or not absorbed.get(TAG_CABINET_CAGE):
+        return False
+    # End shelves are built without bays, so there is nothing to merge.
+    if anchor.get(END_SHELVES_TAG) or absorbed.get(END_SHELVES_TAG):
         return False
 
     a_props = anchor.face_frame_cabinet

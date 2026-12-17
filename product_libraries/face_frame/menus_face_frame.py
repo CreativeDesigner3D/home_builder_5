@@ -150,8 +150,17 @@ class HOME_BUILDER_MT_face_frame_cabinet_commands(bpy.types.Menu):
 
     def draw(self, context):
         layout = self.layout
-        layout.operator("hb_face_frame.cabinet_prompts",
-                        text="Cabinet Properties...", icon='WINDOW')
+        # End shelves have no bays or face frame, so they open their own
+        # options and can't be joined or equalized.
+        _es_root = types_face_frame.find_cabinet_root(context.active_object)
+        is_end_shelves = (_es_root is not None
+                          and bool(_es_root.get('IS_END_SHELVES')))
+        if is_end_shelves:
+            layout.operator("hb_face_frame.end_shelves_prompts",
+                            text="End Shelves Properties...", icon='WINDOW')
+        else:
+            layout.operator("hb_face_frame.cabinet_prompts",
+                            text="Cabinet Properties...", icon='WINDOW')
         # Corners have no opening cages; their Config is the opening
         # choice, offered under the same name as on other cabinets.
         if types_face_frame_corner.corner_opening_root(
@@ -204,10 +213,11 @@ class HOME_BUILDER_MT_face_frame_cabinet_commands(bpy.types.Menu):
             op.source_cabinet_name = _dup_root.name
             op.move_source = True
         layout.separator()
-        layout.operator("hb_face_frame.join_cabinets",
-                        text="Join Cabinets", icon='AUTOMERGE_ON')
-        layout.operator("hb_face_frame.equalize_bays",
-                        text="Equalize Bays", icon='ALIGN_JUSTIFY')
+        if not is_end_shelves:
+            layout.operator("hb_face_frame.join_cabinets",
+                            text="Join Cabinets", icon='AUTOMERGE_ON')
+            layout.operator("hb_face_frame.equalize_bays",
+                            text="Equalize Bays", icon='ALIGN_JUSTIFY')
         from ..common import recessed
         recessed.draw_menu_item(layout, context)
 

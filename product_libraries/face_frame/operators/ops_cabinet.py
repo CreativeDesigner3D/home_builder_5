@@ -8170,6 +8170,36 @@ class hb_face_frame_OT_mantle_prompts(bpy.types.Operator):
         ui_face_frame.draw_mantle_product(self.layout, root)
 
 
+class hb_face_frame_OT_end_shelves_prompts(bpy.types.Operator):
+    """Popup properties dialog for end shelves (right-click entry)."""
+    bl_idname = "hb_face_frame.end_shelves_prompts"
+    bl_label = "End Shelves Properties"
+    bl_description = ("Edit the end shelves' size, open side, corner radius, "
+                      "shelves, back and toe kick")
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        return root is not None and bool(root.get('IS_END_SHELVES'))
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def execute(self, context):
+        return {'FINISHED'}
+
+    def draw(self, context):
+        from .. import ui_face_frame
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        if root is None:
+            self.layout.label(text="No end shelves selected", icon='INFO')
+            return
+        ui_face_frame.draw_identity(self.layout, root)
+        self.layout.separator()
+        ui_face_frame.draw_end_shelves(self.layout, root)
+
+
 class hb_face_frame_OT_valance_prompts(bpy.types.Operator):
     """Popup properties dialog for a valance (right-click entry)."""
     bl_idname = "hb_face_frame.valance_prompts"
@@ -9513,6 +9543,7 @@ classes = (
     hb_face_frame_OT_convert_curved_leg,
     hb_face_frame_OT_floating_shelf_prompts,
     hb_face_frame_OT_valance_prompts,
+    hb_face_frame_OT_end_shelves_prompts,
     hb_face_frame_OT_mantle_prompts,
     hb_face_frame_OT_panel_layout_prompts,
     hb_face_frame_OT_panel_remove_stile,

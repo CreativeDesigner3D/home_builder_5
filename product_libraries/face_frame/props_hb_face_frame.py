@@ -17293,6 +17293,12 @@ class Face_Frame_End_Shelves_Props(PropertyGroup):
         name="Finished Back", default=True, update=_update_cabinet_dim,
         description="Add a 3/4\" finished back against the wall",
     )  # type: ignore
+    square_kick: BoolProperty(
+        name="Square Toe Kick", default=False, update=_update_cabinet_dim,
+        description="Build the toe kick with square corners under rounded "
+                    "shelves. Shelves with no corner radius always get a "
+                    "square toe kick",
+    )  # type: ignore
 
 
 classes = (
