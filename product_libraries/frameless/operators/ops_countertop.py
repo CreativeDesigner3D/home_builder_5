@@ -39,6 +39,10 @@ def front_proud(cabinets):
         for part in cab.children_recursive:
             if part.type != 'MESH' or not part.get('IS_CABINET_FRONT'):
                 continue
+            # A leaf the opening does not use (the blind half of a corner
+            # cabinet) is kept hidden, at a size and place that mean nothing.
+            if part.hide_viewport:
+                continue
             for corner in part.bound_box:
                 y = (to_cab @ (part.matrix_world @ Vector(corner))).y
                 proud = max(proud, -y - dim_y)
