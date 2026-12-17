@@ -11,6 +11,7 @@ commands follow under Quick Actions, as on every other page.
 import bpy
 
 from ... import hb_types, units
+from ..common import misc_part
 from . import materials_closets, slab_corners, types_closets
 
 
@@ -97,18 +98,10 @@ def _register_schemas():
                           lambda o, v: o.__setitem__(key, float(v)),
                           unit='LENGTH', precision=4, hard_min=0.0)
 
-    def axis(attr, index, unit):
-        def get(obj):
-            return float(getattr(obj, attr)[index])
-
-        def set(obj, value):
-            getattr(obj, attr)[index] = float(value)
-        return P.computed(get, set, unit=unit, precision=4)
-
     P.register(WALL_ROD_SCHEMA, {
         'width': P.computed(rod_width_get, rod_width_set, unit='LENGTH',
                             precision=4, hard_min=0.0),
-        'height': axis('location', 2, 'LENGTH'),
+        'height': misc_part.place_props()['loc_z'],
         'set_from_front': id_flag(types_closets.PROP_WALL_ROD_SET_FROM_FRONT),
         'from_front': rod_depth(types_closets.PROP_WALL_ROD_FROM_FRONT),
         'from_rear': rod_depth(types_closets.PROP_WALL_ROD_FROM_REAR),
@@ -133,12 +126,7 @@ def _register_schemas():
             lambda o, v: o.__setitem__(types_closets.PROP_LOOSE_L_ROUND, bool(v)),
             type='BOOLEAN'),
         'l_corner_radius': l_value(types_closets.PROP_LOOSE_L_RADIUS),
-        'loc_x': axis('location', 0, 'LENGTH'),
-        'loc_y': axis('location', 1, 'LENGTH'),
-        'loc_z': axis('location', 2, 'LENGTH'),
-        'rot_x': axis('rotation_euler', 0, 'ROTATION'),
-        'rot_y': axis('rotation_euler', 1, 'ROTATION'),
-        'rot_z': axis('rotation_euler', 2, 'ROTATION'),
+        **misc_part.place_props(),
     }
     for edge in materials_closets.MISC_BAND_EDGES:
         key = 'hb_band_' + edge
@@ -213,16 +201,7 @@ MISC_FIELDS = (
         ('bool', 'l_use_radius', "Radius Front Corner"),
         ('distance', 'l_corner_radius', "Corner Radius", {'when': _l_rounded}),
     )}),
-    ('group', 'cl_misc_location', "Location", {'summary': _place_summary, 'fields': (
-        ('distance', 'loc_x', "Horizontal"),
-        ('distance', 'loc_z', "Vertical"),
-        ('distance', 'loc_y', "Off Wall"),
-    )}),
-    ('group', 'cl_misc_rotation', "Rotation", {'fields': (
-        ('number', 'rot_x', "X"),
-        ('number', 'rot_y', "Y"),
-        ('number', 'rot_z', "Z"),
-    )}),
+    *misc_part.place_fields('cl_misc', _place_summary),
     # Only a true misc part picks its banding; a loose back, cleat or
     # shelf bands the way that part always does.
     ('group', 'cl_misc_banding', "Edgebanding", {

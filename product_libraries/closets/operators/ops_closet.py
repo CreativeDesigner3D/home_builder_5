@@ -5515,27 +5515,13 @@ class hb_closets_OT_misc_part_prompts(bpy.types.Operator):
             sub = col.column(align=True)
             sub.enabled = self.l_use_radius
             sub.prop(self, 'l_corner_radius')
-        box = layout.box()
-        box.label(text="Location", icon='ORIENTATION_LOCAL')
-        col = box.column(align=True)
-        col.prop(self, 'loc_x')
-        col.prop(self, 'loc_z')
-        col.prop(self, 'loc_y')
-        box = layout.box()
-        box.label(text="Rotation", icon='ORIENTATION_GIMBAL')
-        col = box.column(align=True)
-        col.prop(self, 'rot_x')
-        col.prop(self, 'rot_y')
-        col.prop(self, 'rot_z')
+        from ...common import misc_part
+        misc_part.draw_place(layout, self)
         # Only a true misc part picks its banding; a loose back, cleat
         # or shelf bands the way that part always does.
         obj = context.active_object
         if obj is not None and materials_closets.is_bandable_misc_part(obj):
-            box = layout.box()
-            box.label(text="Edgebanding", icon='MOD_EDGESPLIT')
-            row = box.row()
-            for key in MISC_BAND_EDGES:
-                row.prop(self, 'band_' + key.lower())
+            misc_part.draw_banding(layout, self)
 
     def execute(self, context):
         obj = context.active_object

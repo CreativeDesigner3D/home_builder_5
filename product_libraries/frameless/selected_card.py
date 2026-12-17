@@ -27,6 +27,7 @@ valances ...) get their size and height off the floor.
 import bpy
 
 from ... import hb_utils, hb_project, units
+from ..common import misc_part
 
 
 SOURCE_KEY = 'FRAMELESS'
@@ -1222,6 +1223,7 @@ def _register_schemas():
         'depth': P.node_input('Width'),
         'height': P.node_input('Thickness'),
         'height_off_floor': P.height_off_floor(),
+        **misc_part.place_props(),
         **{'band_' + socket.lower(): _misc_band(socket)
            for socket in ('W1', 'W2', 'L1', 'L2')},
     }, after=_solve_product)
@@ -1748,6 +1750,25 @@ def _band_summary(owner):
     on = [e for e in eb.EDGE_SOCKETS if owner.id_data.get(eb.MISC_FLAG + e)]
     return ", ".join(on) if on else "None"
 
+
+def _misc_size_summary(owner):
+    return f"{_dist(owner.width)} x {_dist(owner.depth)} x {_dist(owner.height)}"
+
+
+def _misc_place_summary(owner):
+    return "%s, %s off floor" % (_dist(owner.id_data.location.x),
+                                 _dist(owner.height_off_floor))
+
+
+MISC_PART_FIELDS = (
+    ('text', 'name', "Part Name"),
+    ('distance', 'width', "Length"),
+    ('distance', 'depth', "Width"),
+    ('distance', 'height', "Thickness"),
+)
+
+MISC_PLACE_FIELDS = misc_part.place_fields(
+    'fl_misc', _misc_place_summary, vertical='height_off_floor')
 
 MISC_BAND_FIELDS = (
     ('group', 'fl_misc_banding', "Edgebanding", {'summary': _band_summary, 'fields': (
@@ -2455,16 +2476,18 @@ def _product_page(context, out, root):
         out.extend(ff_card.style_blocks(context, root, 'hb_style_section'))
     else:
         out.extend(style_blocks(context, root))
-    schema = (MISC_PART_SCHEMA if root.get('IS_FRAMELESS_MISC_PART')
-              else PRODUCT_SCHEMA)
+    misc = bool(root.get('IS_FRAMELESS_MISC_PART'))
+    schema = MISC_PART_SCHEMA if misc else PRODUCT_SCHEMA
     label = _type_label(root)
     out.extend(options_panel.field_blocks(context, (
         ('group', PRODUCT_GROUP, label or "Product",
-         {'icon': 'cab_parts', 'summary': _size_summary, 'fields': PRODUCT_FIELDS}),
+         {'icon': 'cab_parts',
+          'summary': _misc_size_summary if misc else _size_summary,
+          'fields': MISC_PART_FIELDS if misc else PRODUCT_FIELDS}),
     ), prop_proxy.owner(root, schema)))
-    if root.get('IS_FRAMELESS_MISC_PART'):
+    if misc:
         out.extend(options_panel.field_blocks(
-            context, MISC_BAND_FIELDS, prop_proxy.owner(root, schema)))
+            context, MISC_PLACE_FIELDS + MISC_BAND_FIELDS, prop_proxy.owner(root, schema)))
         out.extend(material_blocks(context, root))
     out.extend(product_option_blocks(context, root))
     from . import page_dialogs

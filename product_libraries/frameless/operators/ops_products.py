@@ -53,6 +53,25 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
     band_w2: bpy.props.BoolProperty(name="W2")  # type: ignore
     band_l1: bpy.props.BoolProperty(name="L1")  # type: ignore
     band_l2: bpy.props.BoolProperty(name="L2")  # type: ignore
+    # A misc part's name, and where it stands under its wall or room.
+    part_name: bpy.props.StringProperty(
+        name="Part Name",
+        description="What this part is called")  # type: ignore
+    loc_x: bpy.props.FloatProperty(
+        name="Horizontal",
+        description="How far along the wall the part stands, or east "
+                    "of the origin when it stands off a wall",
+        unit='LENGTH', precision=4)  # type: ignore
+    loc_y: bpy.props.FloatProperty(
+        name="Off Wall",
+        description="How far out from the wall the part stands",
+        unit='LENGTH', precision=4)  # type: ignore
+    rot_x: bpy.props.FloatProperty(
+        name="X", unit='ROTATION', precision=4)  # type: ignore
+    rot_y: bpy.props.FloatProperty(
+        name="Y", unit='ROTATION', precision=4)  # type: ignore
+    rot_z: bpy.props.FloatProperty(
+        name="Z", unit='ROTATION', precision=4)  # type: ignore
 
     product = None
     part_type = ""
@@ -102,6 +121,9 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             self.width = self.product.get_input('Length')
             self.height = self.product.get_input('Thickness')
             self.depth = self.product.get_input('Width')
+            self.part_name = product_bp.name
+            self.loc_x, self.loc_y = product_bp.location[:2]
+            self.rot_x, self.rot_y, self.rot_z = product_bp.rotation_euler
             from .. import edgebanding_frameless as eb
             for key in eb.EDGE_SOCKETS:
                 setattr(self, 'band_' + key.lower(),
@@ -126,6 +148,12 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             self.product.set_input('Width', self.depth)
             from .. import edgebanding_frameless as eb
             obj = self.product.obj
+            name = self.part_name.strip()
+            if name and name != obj.name:
+                obj.name = name
+            obj.location.x = self.loc_x
+            obj.location.y = self.loc_y
+            obj.rotation_euler = (self.rot_x, self.rot_y, self.rot_z)
             for key in eb.EDGE_SOCKETS:
                 obj[eb.MISC_FLAG + key] = bool(
                     getattr(self, 'band_' + key.lower()))
@@ -197,6 +225,9 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
     def draw(self, context):
         layout = self.layout
         obj = self.product.obj
+        if obj.get('IS_FRAMELESS_MISC_PART'):
+            self.draw_misc_part(layout)
+            return
 
         # --- Dimensions ---
         box = layout.box()
@@ -219,13 +250,6 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         row.label(text="Height Off Floor:")
         row.prop(self, 'height_off_floor', text="")
 
-        if obj.get('IS_FRAMELESS_MISC_PART'):
-            box = layout.box()
-            box.label(text="Edgebanding", icon='MOD_EDGESPLIT')
-            row = box.row()
-            for key in ('W1', 'W2', 'L1', 'L2'):
-                row.prop(self, 'band_' + key.lower())
-
         # --- Product-specific properties ---
         if self.part_type == 'FLOATING_SHELF':
             self.draw_floating_shelf(layout, obj)
@@ -247,6 +271,19 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             self.draw_l_crown(layout, obj)
         elif self.part_type == 'BASE_ASSEMBLY':
             self.draw_base_assembly(layout, obj)
+
+    def draw_misc_part(self, layout):
+        """Laid out as the closet library's misc part is."""
+        from ...common import misc_part
+        box = layout.box()
+        box.label(text="Part", icon='MESH_PLANE')
+        col = box.column(align=True)
+        col.prop(self, 'part_name')
+        col.prop(self, 'width', text="Part Length")
+        col.prop(self, 'depth', text="Part Width")
+        col.prop(self, 'height', text="Part Thickness")
+        misc_part.draw_place(layout, self, vertical='height_off_floor')
+        misc_part.draw_banding(layout, self)
 
     def draw_base_assembly(self, layout, obj):
         tp = types_products
