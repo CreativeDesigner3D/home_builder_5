@@ -8681,20 +8681,21 @@ class FaceFrameCabinet(GeoNodeCage):
 
     def _base_molding_top(self):
         """World Z of the top of a base molding sweep run along this
-        cabinet's foot, or None. A sweep names the cabinets it covers in
-        'hb_base_molding_members' (comma separated) and hangs from one of
+        cabinet's foot, or None. A sweep names the cabinets it covers
+        (molding.ops.base_molding_members) and hangs from one of
         the run's cabinets, which may stand on another wall (a run that
         wraps a corner), so the cabinet's whole scene is searched."""
+        from ...molding.ops import base_molding_members
         name = self.obj.name
         seen = set()
         top = None
         for scene in self.obj.users_scene:
             for child in scene.objects:
-                members = child.get('hb_base_molding_members')
+                members = base_molding_members(child)
                 if not members or child.name in seen:
                     continue
                 seen.add(child.name)
-                if name not in str(members).split(','):
+                if name not in members:
                     continue
                 mw = child.matrix_world
                 z = max((mw @ Vector(c)).z for c in child.bound_box)

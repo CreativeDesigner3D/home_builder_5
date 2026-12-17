@@ -24,6 +24,41 @@ _TYPES = (
 )
 
 
+def base_molding_members(obj):
+    """Names of the cabinets a base molding sweep runs along, empty for
+    any other object. Sweeps built elsewhere carry their own list in
+    'hb_base_molding_members'."""
+    names = obj.get('hb_base_molding_members')
+    if not names and obj.get(MOLDING_TAG) and obj.get(MOLDING_TYPE) == 'BASE':
+        names = obj.get(MOLDING_MEMBERS)
+    return str(names).split(',') if names else []
+
+
+def _refresh_leg_stiles(names):
+    """Rebuild the named cabinets with a stile standing on the floor in
+    place of a leg: its edge treatment starts above the base molding, so
+    it moves when the molding comes, goes or changes height."""
+    from ..product_libraries.face_frame import types_face_frame as tff
+    roots = []
+    for name in names:
+        root = bpy.data.objects.get(name)
+        if root is None or not root.get(tff.TAG_CABINET_CAGE):
+            continue
+        cab = root.face_frame_cabinet
+        if (cab.refrigerator_stile_left or cab.refrigerator_stile_right
+                or (cab.cabinet_type == 'TALL'
+                    and any(c.get(tff.TAG_BAY_CAGE)
+                            and c.face_frame_bay.remove_bottom
+                            for c in root.children))):
+            roots.append(root)
+    if not roots:
+        return
+    # The sweeps just built are measured where they stand.
+    bpy.context.view_layer.update()
+    for root in roots:
+        tff.recalculate_face_frame_cabinet(root)
+
+
 def clear_scene_molding(scene, molding_type=None):
     """Remove package sweeps (and their hidden profiles) from the
     scene, optionally scoped to one molding type."""
@@ -581,6 +616,7 @@ def apply_scene_packages(scene):
         solver_frameless.apply_room_light_rail(scene)
     except Exception as ex:  # pragma: no cover - defensive
         print(f"Home Builder molding: frameless light rail failed: {ex}")
+    on_base = {n for o in scene.objects for n in base_molding_members(o)}
     clear_scene_molding(scene)
 
     def _override(prop_name):
@@ -633,6 +669,11 @@ def apply_scene_packages(scene):
     if getattr(hb, 'molding_crown_furniture_cap', False):
         made += _apply_type(scene, 'CAP', 'top',
                             packages.FURNITURE_CAP_STACK, opts)
+    on_base |= {n for o in scene.objects for n in base_molding_members(o)}
+    try:
+        _refresh_leg_stiles(sorted(on_base))
+    except Exception as ex:  # pragma: no cover - defensive
+        print(f"Home Builder molding: leg stiles not refreshed: {ex}")
     for hook in list(POST_APPLY_HOOKS):
         try:
             hook(scene)
