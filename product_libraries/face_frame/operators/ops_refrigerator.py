@@ -13,6 +13,7 @@ both are left unlocked so nothing recalculates them.
 Only the bay and the opening are written. The cabinet's refrigerator
 stiles, raised ends and stiles to floor stay as they are. What was there
 before is kept on the opening, and Remove Refrigerator puts it back.
+Refrigerator Changes lists it against what is there now.
 """
 import json
 
@@ -194,6 +195,16 @@ def _item_values(item):
     return out
 
 
+def _label(props, field, value=None):
+    """The wording of an enum setting's value, its current one unless
+    given."""
+    value = getattr(props, field) if value is None else value
+    for item in props.bl_rna.properties[field].enum_items:
+        if item.identifier == value:
+            return item.name
+    return str(value)
+
+
 def _snapshot(bay, opening):
     op = opening.face_frame_opening
     rows = _rows(opening)
@@ -213,6 +224,11 @@ def _snapshot(bay, opening):
                    if it.kind == 'ACCESSORY'],
         # Held height of the row above, when it had to be let go.
         'above': above,
+        # Only to be listed: what nothing is put back from.
+        'shown': {
+            'toe_kick': _label(bay.face_frame_bay, 'toe_kick_type'),
+            'above': _node_props(rows[-2]).size if len(rows) > 1 else None,
+        },
     }
 
 
@@ -297,10 +313,151 @@ def remove(opening):
     types_face_frame.recalculate_face_frame_cabinet(root)
 
 
-# ---- Operators --------------------------------------------------------------
+# ---- What changed -----------------------------------------------------------
 
 def _fmt(meters):
     return '{:g}"'.format(round(meter_to_inch(meters), 4))
+
+
+def _size(value, held):
+    return _fmt(value) + (" (held)" if held else "")
+
+
+def _yes(value):
+    return "On" if value else "Off"
+
+
+# The opening's settings that say nothing until its front is an
+# appliance, as the opening's page has them.
+_APPLIANCE_ROWS = (
+    ('appliance_kind', "Appliance", None),
+    ('appliance_fit', "Fit With", None),
+    ('set_appliance_width', "Set Appliance Width", _yes),
+    ('appliance_width', "Appliance Width", _fmt),
+    ('include_fillers', "Include Fillers", _yes),
+    ('add_cleats', "Add Cleats", _yes),
+)
+_FRONT_ROWS = (
+    ('hinge_side', "Hinge Side", None),
+    ('is_tilt_out', "Tilt-Out", _yes),
+    ('door_mechanism', "Mechanism", None),
+    ('drawer_look_divisions', "Drawer-Look", None),
+    ('door_look_divisions', "Door-Look", None),
+    ('door_look_direction', "Door-Look Layout", None),
+)
+
+
+def changes(opening):
+    """[(tab, setting, before, now)] for what Add Refrigerator changed on
+    an opening and its bay, with the values as they stand now."""
+    bay = _bay_of(opening)
+    was = json.loads(opening[STASH])
+    old_bay, old_op = was['bay'], was['opening']
+    shown = was.get('shown', {})
+    bp = bay.face_frame_bay
+    op = opening.face_frame_opening
+    out = []
+
+    def row(tab, label, before, now):
+        if before != now:
+            out.append((tab, label, before, now))
+
+    row("Bay", "Kick Height",
+        _size(old_bay['kick_height'], old_bay['unlock_kick_height']),
+        _size(bp.kick_height, bp.unlock_kick_height))
+    row("Bay", "Bottom Rail",
+        _size(old_bay['bottom_rail_width'], old_bay['unlock_bottom_rail']),
+        _size(bp.bottom_rail_width, bp.unlock_bottom_rail))
+    if 'toe_kick' in shown:
+        row("Bay", "Toe Kick", shown['toe_kick'],
+            _label(bp, 'toe_kick_type'))
+    row("Bay", "Remove Bottom", _yes(old_bay[_REMOVE_BOTTOM]),
+        _yes(bp.remove_bottom))
+
+    rows = _rows(opening)
+    if rows:
+        row("Opening", "Size", _size(old_op['size'], old_op['unlock_size']),
+            _size(op.size, op.unlock_size))
+    row("Opening", "Front", _label(op, 'front_type', old_op['front_type']),
+        _label(op, 'front_type'))
+    was_appliance = old_op['front_type'] == 'APPLIANCE'
+    for fields, applied in ((_APPLIANCE_ROWS, was_appliance),
+                            (_FRONT_ROWS, True)):
+        for field, label, text in fields:
+            def value(v, text=text, field=field):
+                return text(v) if text else _label(op, field, v)
+            row("Opening", label,
+                value(old_op[field]) if applied else "Not set",
+                value(getattr(op, field)))
+    if was['shelves']:
+        left = sum(it.kind in _SHELVES for it in op.interior_items)
+        row("Opening", "Interior Shelves", str(len(was['shelves'])),
+            str(left) if left else "None")
+    if len(rows) > 1:
+        above = _node_props(rows[-2])
+        if shown.get('above') is not None:
+            row("Opening above", "Size",
+                _size(shown['above'], was['above'] is not None),
+                _size(above.size, above.unlock_size))
+    return out
+
+
+# The cabinet's own refrigerator and floor settings, which Add
+# Refrigerator reads at most, worded as on the cabinet's page.
+_KEPT = (
+    ('toe_kick_type', "Toe Kick"),
+    ('extend_left_stile_to_floor', "Left Stile to Floor"),
+    ('extend_right_stile_to_floor', "Right Stile to Floor"),
+)
+_KEPT_REFRIGERATOR = (
+    ('refrigerator_opening_height', "Opening Height"),
+    ('raise_left_to_refrigerator_height', "Raise Left Side"),
+    ('raise_right_to_refrigerator_height', "Raise Right Side"),
+    ('refrigerator_stile_left', "Left Stile In Lieu Of Leg"),
+    ('refrigerator_stile_right', "Right Stile In Lieu Of Leg"),
+)
+
+
+def left_alone(root):
+    """[(setting, value)] on the cabinet that stays as it was. The
+    refrigerator group is only on a refrigerator cabinet's page."""
+    from .. import cabinet_options
+    cab = root.face_frame_cabinet
+    out = []
+    for field, label in _KEPT + _KEPT_REFRIGERATOR:
+        kind = cab.bl_rna.properties[field].type
+        value = getattr(cab, field)
+        text = (_label(cab, field) if kind == 'ENUM'
+                else _yes(value) if kind == 'BOOLEAN' else _fmt(value))
+        if ((field, label) in _KEPT_REFRIGERATOR
+                and not cabinet_options._refrigerator(cab)):
+            text += " (Refrigerator cabinets)"
+        out.append((label, text))
+    out.append(("Finished ends and stile edges", "As they were"))
+    return out
+
+
+def summary(root):
+    """[(heading, changes)] for every refrigerator bay of the cabinet;
+    bays changed the same way share one entry."""
+    groups = []
+    for number, bay in enumerate(_bays(root), 1):
+        opening = lowest_opening(bay)
+        if opening is None or not is_refrigerator(opening):
+            continue
+        rows = changes(opening)
+        for numbers, other in groups:
+            if other == rows:
+                numbers.append(number)
+                break
+        else:
+            groups.append(([number], rows))
+    return [("Bay %d" % n[0] if len(n) == 1
+             else "Bays " + ", ".join(str(i) for i in n), rows)
+            for n, rows in groups]
+
+
+# ---- Operators --------------------------------------------------------------
 
 
 class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
@@ -328,6 +485,12 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
         name="Add Cleats",
         description="Add cleats behind the face frame around the opening",
         default=False,
+    )  # type: ignore
+    show_changes: BoolProperty(
+        name="Show What Changed",
+        description="List every setting this changes, before and now, when "
+                    "it is done",
+        default=True,
     )  # type: ignore
     all_bays: BoolProperty(
         name="Every Bay",
@@ -371,6 +534,7 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
         col.prop(self, 'cleats')
         if len(_bays(root)) > 1:
             col.prop(self, 'all_bays')
+        col.prop(self, 'show_changes')
 
     def execute(self, context):
         found = self._target(context)
@@ -405,7 +569,72 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
                 "bottom" % skipped if skipped else "")
         self.report({'INFO'}, "Refrigerator added to %d opening(s)%s"
                     % (len(jobs), note))
+        if self.show_changes and not bpy.app.background:
+            bpy.ops.hb_face_frame.refrigerator_changes(
+                'INVOKE_DEFAULT', opening_name=opening.name)
         return {'FINISHED'}
+
+
+class hb_face_frame_OT_refrigerator_changes(bpy.types.Operator):
+    bl_idname = "hb_face_frame.refrigerator_changes"
+    bl_label = "Refrigerator Changes"
+    bl_description = ("List the settings Add Refrigerator changed on this "
+                      "cabinet, before and now, with the tab each one is "
+                      "on, and the settings it left alone")
+    bl_options = {'INTERNAL'}
+
+    opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return removable(context.active_object)
+
+    def _root(self, context):
+        opening = (bpy.data.objects.get(self.opening_name)
+                   or context.active_object)
+        return (types_face_frame.find_cabinet_root(opening)
+                if removable(opening) else None)
+
+    def invoke(self, context, event):
+        if self._root(context) is None:
+            return {'CANCELLED'}
+        return context.window_manager.invoke_props_dialog(
+            self, width=480, confirm_text="Done")
+
+    def execute(self, context):
+        return {'FINISHED'}
+
+    def draw(self, context):
+        root = self._root(context)
+        if root is None:
+            return
+        layout = self.layout
+
+        def line(col, *texts):
+            # Tab, setting, before, now.
+            row = col.split(factor=0.2)
+            row.label(text=texts[0])
+            row = row.split(factor=0.36)
+            row.label(text=texts[1])
+            row = row.split(factor=0.5)
+            row.label(text=texts[2])
+            row.label(text=texts[3])
+
+        for heading, rows in summary(root):
+            box = layout.box()
+            box.label(text=heading + " changed")
+            col = box.column(align=True)
+            line(col, "Tab", "Setting", "Before", "Now")
+            for entry in rows:
+                line(col, *entry)
+        box = layout.box()
+        box.label(text="Left alone, on the Cabinet tab")
+        col = box.column(align=True)
+        for label, value in left_alone(root):
+            row = col.split(factor=0.5)
+            row.label(text=label)
+            row.label(text=value)
+        layout.label(text="Remove Refrigerator puts the Before values back")
 
 
 class hb_face_frame_OT_remove_refrigerator(bpy.types.Operator):
@@ -440,6 +669,8 @@ def draw_menu_items(layout, context):
     """The opening menu's refrigerator entry, whichever applies."""
     obj = context.active_object
     if removable(obj):
+        layout.operator("hb_face_frame.refrigerator_changes",
+                        text="Refrigerator Changes...", icon='INFO')
         layout.operator("hb_face_frame.remove_refrigerator",
                         text="Remove Refrigerator", icon='X')
     elif target(obj) is not None:
@@ -449,6 +680,7 @@ def draw_menu_items(layout, context):
 
 classes = (
     hb_face_frame_OT_add_refrigerator,
+    hb_face_frame_OT_refrigerator_changes,
     hb_face_frame_OT_remove_refrigerator,
 )
 

@@ -1203,6 +1203,8 @@ def _opening_quick(op):
           _takes_refrigerator),
          (_act("Remove Refrigerator", 'hb_face_frame.remove_refrigerator'),
           _has_refrigerator)),
+        ((_act("Refrigerator Changes", 'hb_face_frame.refrigerator_changes'),
+          _has_refrigerator),),
     ))
 
 
