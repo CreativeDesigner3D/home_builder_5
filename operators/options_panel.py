@@ -254,11 +254,15 @@ _parser = _DistanceParser()
 def field_distance_text(unit_settings, value):
     """A distance field's value as it reads. Inches normally show to the
     nearest 1/16", but a value typed off that grid (0.76") shows to the
-    thousandth, so the field doesn't look like it threw the entry away."""
+    thousandth, so the field doesn't look like it threw the entry away.
+    A whole 1/32" shows in full (0.09375")."""
     if (unit_settings.system == 'IMPERIAL'
             and unit_settings.length_unit not in ('FEET', 'MILES')):
         inches = units.meter_to_inch(value)
         if abs(inches * 16 - round(inches * 16)) > 0.008:
+            if abs(inches * 32 - round(inches * 32)) < 0.008:
+                inches = round(inches * 32) / 32
+                return units.format_number(inches) + '"'
             return units.format_number(round(inches, 3)) + '"'
     return units.unit_to_string(unit_settings, value)
 

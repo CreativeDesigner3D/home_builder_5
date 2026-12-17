@@ -1865,8 +1865,9 @@ def draw_opening_properties(layout, opening_obj):
                 # (ignored) stored overlay -- which would otherwise misread
                 # as the 0.5" property default.
                 eff = solver_face_frame.resolved_overlay(ov_cab, op, side)
+                # Exact: inset reveals run in 1/32" (0.09375").
                 field.label(text=side.capitalize() + ":  " + units.unit_to_string(
-                    bpy.context.scene.unit_settings, eff))
+                    bpy.context.scene.unit_settings, eff, exact=True, places=5))
             lock_icon = 'UNLOCKED' if unlocked else 'LOCKED'
             row.prop(op, f'unlock_{side}_overlay', text="", icon=lock_icon)
 
