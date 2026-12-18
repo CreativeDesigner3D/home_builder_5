@@ -21041,7 +21041,8 @@ def _finished_mesh_part(root, role, name, verts, faces, menu_id):
 
 class LooseBackFaceFrameCabinet(PanelFaceFrameCabinet):
     """A finished back placed on its own behind a row of cabinets
-    (loose_back.py): one flat panel, with no frame or openings. The cage
+    (loose_back.py): one flat panel, with no frame or openings, or when
+    Paneled a child panel of rails, stiles and inset panels. The cage
     depth is its thickness."""
     fill_no_bays = True
     scribe_options = False
@@ -21077,6 +21078,12 @@ class LooseBackFaceFrameCabinet(PanelFaceFrameCabinet):
         if cond in loose_back.TEXTURED:
             loose_back.carve(part, cab, cond, cab.width, depth, cab.height)
         part[loose_back.CONDITION_KEY] = cond
+        if cond == 'PANELED':
+            part.hide_viewport = True
+            part.hide_render = True
+            loose_back.build_paneled(self.obj, cab.width, depth, cab.height)
+        else:
+            loose_back.remove_paneled(self.obj)
 
 
 class DeskSupportLegFaceFrameCabinet(LegProductFaceFrameCabinet):

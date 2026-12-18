@@ -33,8 +33,12 @@ CONDITION_ITEMS = [
     ('BEADBOARD', "Beadboard", "Vertical quirk-bead grooves"),
     ('SHIPLAP', "Shiplap", "Nickel-gap plank reveals"),
     ('V_GROOVE', "V-Groove", "Vertical v-groove cuts"),
+    ('PANELED', "Paneled", "Rails and stiles with inset panels"),
 ]
 TEXTURED = ('BEADBOARD', 'SHIPLAP', 'V_GROOVE')
+# A paneled back is a standalone panel (rails, stiles, inset panels) kept
+# as a child of the back and sized to it; the flat panel is hidden.
+PANELED_MEMBER = 'hb_loose_back_member'
 # Stamped on the panel so drawings and lists can read the condition
 # without the property group.
 CONDITION_KEY = 'hb_loose_back_condition'
@@ -81,6 +85,50 @@ def carve(part_obj, cab, cond, width, depth, height):
                    (0.0, 0.0, 0.0, 1.0)))
     part_obj.data.transform(turn)
     part_obj.data.update()
+
+
+def paneled_member(root):
+    return next((c for c in root.children if c.get(PANELED_MEMBER)), None)
+
+
+def build_paneled(root, width, depth, height):
+    """Make or resize the paneled member: a panel on the back's own
+    footprint, its frame face on the back's face (y=0)."""
+    from . import types_face_frame as tff
+    member = paneled_member(root)
+    stale = member is None
+    if member is None:
+        panel = tff.PanelFaceFrameCabinet()
+        panel.create("Loose Back Paneled", bay_qty=1)
+        member = panel.obj
+        member.parent = root
+        member[PANELED_MEMBER] = True
+    # The style's finish reaches the panel's parts when it rebuilds.
+    style = root.get('STYLE_NAME')
+    if style and member.get('STYLE_NAME') != style:
+        member['STYLE_NAME'] = style
+        stale = True
+    member[CONDITION_KEY] = 'PANELED'
+    member.location = (0.0, 0.0, 0.0)
+    member.rotation_euler = (0.0, 0.0, 0.0)
+    pp = member.face_frame_cabinet
+    # One rebuild for the whole change, queued with any the writes start.
+    with tff.suspend_recalc():
+        for attr, value in (('width', width), ('height', height),
+                            ('depth', depth)):
+            if abs(getattr(pp, attr) - value) > 1e-6:
+                setattr(pp, attr, value)
+                stale = True
+        if stale:
+            tff.recalculate_face_frame_cabinet(member)
+    return member
+
+
+def remove_paneled(root):
+    member = paneled_member(root)
+    if member is not None:
+        from . import types_face_frame as tff
+        tff._remove_root_with_children(member)
 
 
 def _cabinets(root):
