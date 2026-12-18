@@ -5644,6 +5644,11 @@ def apply_opening_preset(opening_obj, config, **overrides):
       finish_opening   - turn on the opening's finished interior
                          (liners + shelves in the exterior finish).
                          Used by the bookcase presets.
+      appliance_kind   - the appliance an APPLIANCE opening houses.
+      fit_bay_width    - set the appliance width to the bay's width
+                         (Set Appliance Width on), so the opening reads
+                         what it holds the same way an opening set up
+                         by Add Refrigerator does.
     """
     preset = _OPENING_PRESETS[config]
     op_props = opening_obj.face_frame_opening
@@ -5704,6 +5709,17 @@ def apply_opening_preset(opening_obj, config, **overrides):
 
     if overrides.get('finish_opening'):
         op_props.finish_opening = True
+
+    appliance_kind = overrides.get('appliance_kind')
+    if appliance_kind is not None and op_props.appliance_kind != appliance_kind:
+        op_props.appliance_kind = appliance_kind
+    if overrides.get('fit_bay_width'):
+        bay = opening_obj.parent
+        while bay is not None and not bay.get(types_face_frame.TAG_BAY_CAGE):
+            bay = bay.parent
+        if bay is not None and bay.face_frame_bay.width > 0.0:
+            op_props.set_appliance_width = True
+            op_props.appliance_width = bay.face_frame_bay.width
 
     # Apply post-preset overrides. accessory_label targets the most
     # recent ACCESSORY item - for fresh openings the preset just added

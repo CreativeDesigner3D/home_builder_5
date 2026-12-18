@@ -201,7 +201,9 @@ TALL_PRESETS = {
     # to refrigerator_height so the door zone flexes with cabinet height.
     'BUILT_IN_REFRIGERATOR':      H(L('DOUBLE_DOOR'),
                                     L('APPLIANCE', size_role='REFRIGERATOR',
-                                      accessory_label='REFRIGERATOR')),
+                                      accessory_label='REFRIGERATOR',
+                                      appliance_kind='REFRIGERATOR',
+                                      fit_bay_width=True)),
     # Laundry cabinet: the same, the zone housing a stacked washer/dryer.
     'BUILT_IN_LAUNDRY':           H(L('DOUBLE_DOOR'),
                                     L('APPLIANCE', size_role='REFRIGERATOR',
