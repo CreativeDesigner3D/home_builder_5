@@ -304,6 +304,42 @@ def _floor_flush_spans(cage):
     return merged
 
 
+_FLOOR_STILE_ROLES = ('LEFT_STILE', 'MID_STILE', 'RIGHT_STILE')
+
+
+def _refrigerator_skip_spans(cage):
+    """LOCAL width spans (x0, x1) of the bays holding a refrigerator
+    opening along their bottom: the refrigerator stands there on the
+    floor, so the base molding covers the stiles either side and stops
+    square at the opening. The span is the gap between the bay's two
+    stiles, read from the built stiles (bays + 1 of them, left to
+    right)."""
+    from ..product_libraries.face_frame import solver_face_frame as sff
+    bays = sorted((c for c in cage.children
+                   if c.get('IS_FACE_FRAME_BAY_CAGE')),
+                  key=lambda c: c.get('hb_bay_index', 0))
+    fridge = [i for i, bay in enumerate(bays)
+              if sff._refrigerator_back_top(bay) > 0.0]
+    if not fridge:
+        return []
+    inv = cage.matrix_world.inverted()
+    stiles = []
+    for child in _own_parts(cage):
+        if child.get('hb_part_role') not in _FLOOR_STILE_ROLES:
+            continue
+        corners = [inv @ (child.matrix_world @ mathutils.Vector(c))
+                   for c in child.bound_box]
+        xs = [c.x for c in corners]
+        if max(xs) - min(xs) < 1e-4:
+            continue
+        stiles.append((min(xs), max(xs)))
+    stiles.sort()
+    if len(stiles) != len(bays) + 1:
+        return []
+    return [(stiles[i][1], stiles[i + 1][0]) for i in fridge
+            if stiles[i + 1][0] - stiles[i][1] > 1e-4]
+
+
 # Kick-face parts the base molding mounts against, front-most wins:
 # the finish kick skin sits on the subfront, a loose kick carries its
 # own front.
@@ -630,6 +666,10 @@ def build_facts(scene, members):
                 flush = _floor_flush_spans(obj)
                 if flush:
                     kick['flush_spans'] = flush
+            if not kick.get('middle_skip') and not obj.get('IS_LEG_PRODUCT'):
+                skips = _refrigerator_skip_spans(obj)
+                if skips:
+                    kick['skip_spans'] = skips
             fin_l = getattr(ffc, 'left_finished_end_condition',
                             'UNFINISHED') not in ('UNFINISHED', '', None)
             fin_r = getattr(ffc, 'right_finished_end_condition',

@@ -15,7 +15,9 @@ Facts, one dict per member object (keyed by id(obj)):
     kick:  {'skip', 'setback', 'stile_left', 'stile_right',
            'stile_left_w', 'stile_right_w', 'middle_skip'} - base
            molding only; middle_skip makes the between-stiles span a
-           hard SKIP (refrigerator openings) instead of a RECESS
+           hard SKIP (refrigerator openings) instead of a RECESS;
+           skip_spans lists LOCAL (x0, x1) spans cut out the same way
+           (refrigerator bays of an ordinary cabinet)
     finished_left / finished_right: bool - end treatments
 
 Paths are built as raw front polylines, offset to the RIGHT of travel
@@ -779,6 +781,25 @@ def raised_rail_runs(obj, f, face_offset, end_offset,
 # Kick-level span sweep (base molding)
 # ---------------------------------------------------------------------------
 
+def _carve_skips(x0, x1, skips):
+    """[(a, b, kind)] covering x0..x1 left to right: 'SKIP' where a
+    skip span covers it, 'FRONT' elsewhere."""
+    out = []
+    cursor = x0
+    for s0, s1 in sorted(skips):
+        s0 = max(s0, cursor)
+        s1 = min(s1, x1)
+        if s1 - s0 < 1e-5:
+            continue
+        if s0 - cursor > 1e-5:
+            out.append((cursor, s0, 'FRONT'))
+        out.append((s0, s1, 'SKIP'))
+        cursor = s1
+    if x1 - cursor > 1e-5 or not out:
+        out.append((cursor, x1, 'FRONT'))
+    return out
+
+
 def _kick_spans_local(obj, f):
     """Canonical (left -> right) LOCAL kick-level spans for a straight
     member: [(points, kind)] with kind 'FRONT' (always carries
@@ -803,8 +824,10 @@ def _kick_spans_local(obj, f):
         # kick line.
         r = front + setback
         return [([V((0.0, r)), V((width, r))], 'KICK')]
+    skips = kick.get('skip_spans') or []
     if setback <= 1e-5:
-        return [([V((0.0, front)), V((width, front))], 'FRONT')]
+        return [([V((a, front)), V((b, front))], kind)
+                for a, b, kind in _carve_skips(0.0, width, skips)]
     r = front + setback
     spans = []
     left_stile = kick.get('stile_left') and kick.get('stile_left_w', 0.0) > 1e-5
@@ -837,8 +860,18 @@ def _kick_spans_local(obj, f):
             continue
         if fx0 - cursor > 1e-5:
             spans.append(([V((cursor, r)), V((fx0, r))], mid_kind))
-        spans.append(([V((fx0, r)), V((fx0, front)), V((fx1, front)),
-                       V((fx1, r))], 'FRONT'))
+        pieces = _carve_skips(fx0, fx1, skips)
+        last = len(pieces) - 1
+        for k, (a, b, kind) in enumerate(pieces):
+            pts = [V((a, front)), V((b, front))]
+            if kind == 'FRONT':
+                # Wrap out of the recess at the flush section's own
+                # ends; a refrigerator opening inside it ends square.
+                if k == 0:
+                    pts.insert(0, V((a, r)))
+                if k == last:
+                    pts.append(V((b, r)))
+            spans.append((pts, kind))
         cursor = fx1
     if x1 - cursor > 1e-5:
         spans.append(([V((cursor, r)), V((x1, r))], mid_kind))
