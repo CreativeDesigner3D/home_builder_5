@@ -795,9 +795,19 @@ class SupportFrame(Product):
 # Half wall
 # ---------------------------------------------------------------------------
 
+# Set on a half wall whose skins are cut to its Skin Thickness. Older
+# walls cut them to the Stud Thickness; on their first solve the Skin
+# Thickness is set to that so they keep the size they were built.
+HALF_WALL_SKIN_KEY = 'hb_half_wall_skin_thickness'
+
+
 def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
     mt = float(_prompt(root, 'Material Thickness', inch(0.75)))
     st = float(_prompt(root, 'Stud Thickness', inch(0.75)))
+    if not root.get(HALF_WALL_SKIN_KEY) and 'Skin Thickness' in root:
+        root['Skin Thickness'] = st
+        root[HALF_WALL_SKIN_KEY] = True
+    sk = float(_prompt(root, 'Skin Thickness', st))
     ssp = float(_prompt(root, 'Stud Spacing', inch(16)))
     esfe = float(_prompt(root, 'End Stud From Edge', inch(1.5)))
 
@@ -811,35 +821,39 @@ def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
         _set_part(part, (dim_x, 0.0, 0.0),
                   length=dim_z, width=dim_y, thickness=mt)
 
-    part = parts.get('HALF_WALL_TOP')
-    if part is not None:
-        _set_part(part, (mt, -st, dim_z),
-                  length=dim_x - mt * 2.0, width=dim_y - st * 2.0,
+    # Top and bottom plates: only older walls have them. A new wall's
+    # studs stand the full height between the skins.
+    top = parts.get('HALF_WALL_TOP')
+    if top is not None:
+        _set_part(top, (mt, -sk, dim_z),
+                  length=dim_x - mt * 2.0, width=dim_y - sk * 2.0,
                   thickness=mt)
 
-    part = parts.get('HALF_WALL_BOTTOM')
-    if part is not None:
-        _set_part(part, (mt, -st, 0.0),
-                  length=dim_x - mt * 2.0, width=dim_y - st * 2.0,
+    bottom = parts.get('HALF_WALL_BOTTOM')
+    if bottom is not None:
+        _set_part(bottom, (mt, -sk, 0.0),
+                  length=dim_x - mt * 2.0, width=dim_y - sk * 2.0,
                   thickness=mt)
 
     part = parts.get('HALF_WALL_FRONT_SKIN')
     if part is not None:
         _set_part(part, (mt, -dim_y, 0.0),
-                  length=dim_x - mt * 2.0, width=dim_z, thickness=st)
+                  length=dim_x - mt * 2.0, width=dim_z, thickness=sk)
 
     part = parts.get('HALF_WALL_BACK_SKIN')
     if part is not None:
         _set_part(part, (mt, 0.0, 0.0),
-                  length=dim_x - mt * 2.0, width=dim_z, thickness=st)
+                  length=dim_x - mt * 2.0, width=dim_z, thickness=sk)
 
     part = parts.get('HALF_WALL_STUD')
     if part is not None:
         count = 1
         if ssp > 0.0:
             count = int(math.floor((dim_x - mt * 2.0 - esfe * 2.0) / ssp)) + 1
-        _set_part(part, (mt + esfe, -st, mt),
-                  length=dim_z - mt * 2.0, width=dim_y - st * 2.0,
+        z0 = mt if bottom is not None else 0.0
+        z1 = dim_z - mt if top is not None else dim_z
+        _set_part(part, (mt + esfe, -sk, z0),
+                  length=z1 - z0, width=dim_y - sk * 2.0,
                   thickness=st)
         _set_array(part, count, -ssp)
 
@@ -858,7 +872,7 @@ class HalfWall(Product):
 
     def add_properties(self):
         self.add_property('Stud Thickness', 'DISTANCE', inch(.75))
-        self.add_property('Skin Thickness', 'DISTANCE', inch(0.25))
+        self.add_property('Skin Thickness', 'DISTANCE', inch(0.75))
         self.add_property('Stud Spacing', 'DISTANCE', inch(16))
         self.add_property('End Stud From Edge', 'DISTANCE', inch(1.5))
         self.add_property('Left End Cap', 'CHECKBOX', False)
@@ -881,8 +895,7 @@ class HalfWall(Product):
                       mirror='YZ', finish=(True, True))
         self.add_part('Right End', 'HALF_WALL_RIGHT_END', rotation=(90, -90, -90),
                       mirror='Y', finish=(True, True))
-        self.add_part('Top', 'HALF_WALL_TOP', mirror='YZ', finish=(False, False))
-        self.add_part('Bottom', 'HALF_WALL_BOTTOM', mirror='Y', finish=(False, False))
+        self.obj[HALF_WALL_SKIN_KEY] = True
         self.add_part('Front Skin', 'HALF_WALL_FRONT_SKIN', rotation=(90, 0, 0),
                       mirror='Z', finish=(True, True))
         self.add_part('Back Skin', 'HALF_WALL_BACK_SKIN', rotation=(90, 0, 0),
