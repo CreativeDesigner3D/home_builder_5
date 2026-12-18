@@ -425,14 +425,33 @@ def _column_beam(root):
 
 
 def _loose_back(root):
-    options = ()
+    options = (('enum', 'condition', "Condition"),)
     if loose_back.behind(root) is not None:
-        options = (('distance', 'distance_behind', "Behind Cabinets"),)
+        options += (('distance', 'distance_behind', "Behind Cabinets"),)
     return ("Loose Back", 'cab_parts',
             (('distance', 'width', "Width"),
              ('distance', 'height', "Height"),
              ('distance', 'depth', "Thickness")),
             root.loose_back, options)
+
+
+def _loose_back_texture(cond):
+    return lambda cab: loose_back.condition(cab.id_data) == cond
+
+
+def _loose_back_texture_fields():
+    """The texture settings of a carved loose back. They are the
+    cabinet fields a textured back uses, so they live on the back's
+    cabinet properties, not with its condition."""
+    bead, ship, vee = (_loose_back_texture(c)
+                       for c in ('BEADBOARD', 'SHIPLAP', 'V_GROOVE'))
+    return (
+        ('enum', 'beadboard_pattern', "Beadboard Pattern", {'when': bead}),
+        ('enum', 'beadboard_material', "Beadboard Material", {'when': bead}),
+        ('enum', 'shiplap_board_width', "Shiplap Width", {'when': ship}),
+        ('enum', 'shiplap_direction', "Shiplap Direction", {'when': ship}),
+        ('distance', 'v_groove_spacing', "V-Groove Spacing", {'when': vee}),
+    )
 
 
 _BUILDERS = {
@@ -834,6 +853,9 @@ def blocks(context, item):
         out.extend(options_panel.field_blocks(context, (
             ('group', options_key, label, {'icon': icon, 'fields': options}),
         ), owner))
+    if tag == LOOSE_BACK_TAG:
+        out.extend(options_panel.field_blocks(
+            context, _loose_back_texture_fields(), cab))
     from . import support_leg
     if tag == LEG_TAG and not support_leg.kind(root):
         out.extend(options_panel.field_blocks(context, _leg_gothic_fields(), cab))

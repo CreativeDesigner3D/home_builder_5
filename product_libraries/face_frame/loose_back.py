@@ -24,6 +24,21 @@ INTO = inch(1.0)
 OVERLAP = inch(1.0)
 ANGLE_TOL = math.radians(1.0)
 
+# What the face of the back is: flat, or carved like a cabinet's textured
+# finished back. The texture settings (shiplap width and direction,
+# beadboard pattern and stock, v-groove spacing) are the same fields a
+# cabinet uses, kept on the back's own cabinet properties.
+CONDITION_ITEMS = [
+    ('FINISHED', "Finished", "A flat finished panel"),
+    ('BEADBOARD', "Beadboard", "Vertical quirk-bead grooves"),
+    ('SHIPLAP', "Shiplap", "Nickel-gap plank reveals"),
+    ('V_GROOVE', "V-Groove", "Vertical v-groove cuts"),
+]
+TEXTURED = ('BEADBOARD', 'SHIPLAP', 'V_GROOVE')
+# Stamped on the panel so drawings and lists can read the condition
+# without the property group.
+CONDITION_KEY = 'hb_loose_back_condition'
+
 
 def is_loose_back(obj):
     return obj is not None and bool(obj.get(TAG))
@@ -36,6 +51,36 @@ def slab_mesh(width, depth, height):
                           (width, -depth), (0.0, -depth))]
     return verts, [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4],
                    [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+
+
+def condition(root):
+    props = getattr(root, 'loose_back', None)
+    return getattr(props, 'condition', 'FINISHED') if props else 'FINISHED'
+
+
+def carve(part_obj, cab, cond, width, depth, height):
+    """Write the textured face into the panel's mesh: the same carving a
+    cabinet's textured back gets, turned from the carving's own axes
+    (X up the panel, Y across it, the face on z=0 going +z into the
+    stock) into the back's (X across, the face on y=0 going -y, Z up)."""
+    from mathutils import Matrix
+    from . import types_face_frame as tff
+    try:
+        pitch = float(cab.shiplap_board_width) * 0.0254
+    except (ValueError, TypeError, AttributeError):
+        pitch = tff.TEXTURED_SHIPLAP_PITCH
+    tff.FaceFrameCabinet._textured_panel_mesh(
+        part_obj, height, width, depth, cond, False,
+        shiplap_pitch=pitch,
+        shiplap_vertical=tff._shiplap_vertical(cab),
+        v_groove_spacing=tff._v_groove_spacing(cab),
+        beadboard_spacing=tff._cabinet_beadboard_spacing(cab))
+    turn = Matrix(((0.0, -1.0, 0.0, 0.0),
+                   (0.0, 0.0, -1.0, 0.0),
+                   (1.0, 0.0, 0.0, 0.0),
+                   (0.0, 0.0, 0.0, 1.0)))
+    part_obj.data.transform(turn)
+    part_obj.data.update()
 
 
 def _cabinets(root):

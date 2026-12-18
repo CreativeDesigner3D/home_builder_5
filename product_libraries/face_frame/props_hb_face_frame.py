@@ -16142,6 +16142,14 @@ class Face_Frame_Loose_Back_Props(PropertyGroup):
         set=lambda self, value: loose_back.set_distance(self.id_data, value),
     )  # type: ignore
 
+    condition: EnumProperty(
+        name="Condition",
+        description="The face of the back: flat, or carved like a "
+                    "cabinet's textured finished back",
+        items=loose_back.CONDITION_ITEMS, default='FINISHED',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+
 
 def _get_leg_thickness(self):
     from . import support_leg

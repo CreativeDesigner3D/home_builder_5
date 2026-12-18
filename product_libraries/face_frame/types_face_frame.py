@@ -21026,10 +21026,14 @@ class LooseBackFaceFrameCabinet(PanelFaceFrameCabinet):
         self.set_input('Dim X', cab.width)
         self.set_input('Dim Y', depth)
         self.set_input('Dim Z', cab.height)
-        _finished_mesh_part(
+        part = _finished_mesh_part(
             self.obj, loose_back.ROLE, 'Loose Back Panel',
             *loose_back.slab_mesh(cab.width, depth, cab.height),
             'HOME_BUILDER_MT_face_frame_loose_back_commands')
+        cond = loose_back.condition(self.obj)
+        if cond in loose_back.TEXTURED:
+            loose_back.carve(part, cab, cond, cab.width, depth, cab.height)
+        part[loose_back.CONDITION_KEY] = cond
 
 
 class DeskSupportLegFaceFrameCabinet(LegProductFaceFrameCabinet):

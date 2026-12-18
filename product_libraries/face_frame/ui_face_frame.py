@@ -1170,6 +1170,16 @@ def draw_loose_back(layout, root):
     if loose_back.behind(root) is not None:
         layout.prop(root.loose_back, 'distance_behind',
                     text="Behind Cabinets")
+    cond = loose_back.condition(root)
+    layout.prop(root.loose_back, 'condition', text="Condition")
+    if cond == 'BEADBOARD':
+        layout.prop(cab, 'beadboard_pattern', text="Beadboard Pattern")
+        layout.prop(cab, 'beadboard_material', text="Beadboard Material")
+    elif cond == 'SHIPLAP':
+        layout.prop(cab, 'shiplap_board_width', text="Shiplap Width")
+        layout.prop(cab, 'shiplap_direction', text="Shiplap Direction")
+    elif cond == 'V_GROOVE':
+        layout.prop(cab, 'v_groove_spacing', text="V-Groove Spacing")
 
 
 def _is_leg_product(obj):
