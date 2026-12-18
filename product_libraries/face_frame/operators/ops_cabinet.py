@@ -1465,6 +1465,142 @@ class hb_face_frame_OT_wood_top_reset_shape(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _wood_top_outline(obj):
+    """The built outline of a wood top, anticlockwise -- what its joints
+    sit on."""
+    from ...common import countertop_common
+    shape = types_face_frame.wood_top_shape
+    built = countertop_common.expand_outline(
+        countertop_common.outline_of(obj), countertop_common.corners_of(obj))
+    pts, _ = shape.anticlockwise(built, [0.0] * len(built))
+    return pts
+
+
+class hb_face_frame_OT_wood_top_add_seam(bpy.types.Operator):
+    """Split a wood top into two pieces with a straight seam across it,
+    at a set distance from its left end"""
+    bl_idname = "hb_face_frame.wood_top_add_seam"
+    bl_label = "Add Seam"
+    bl_description = ("Split this wood top with a seam straight across it, "
+                      "measured from its left end")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    distance: bpy.props.FloatProperty(
+        name="From Left End", unit='LENGTH', subtype='DISTANCE',
+        min=inch(1.0), default=inch(48.0), precision=4)  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and bool(obj.get(types_face_frame.WOOD_TOP_TAG))
+
+    def _length(self, obj):
+        shape = types_face_frame.wood_top_shape
+        if shape.is_shaped(obj):
+            x0, x1, _y0, _y1 = shape.bounds(_wood_top_outline(obj))
+            return x1 - x0
+        return types_face_frame.WoodTopPart.outer_size(obj)[0]
+
+    def invoke(self, context, event):
+        obj = context.active_object
+        length = self._length(obj)
+        # Starts at the middle.
+        self.distance = length / 2.0
+        return context.window_manager.invoke_props_dialog(self, width=300)
+
+    def draw(self, context):
+        layout = self.layout
+        obj = context.active_object
+        layout.label(text="Overall length: %s" % units.unit_to_string(
+            context.scene.unit_settings, self._length(obj)))
+        layout.prop(self, 'distance')
+
+    def execute(self, context):
+        obj = context.active_object
+        shape = types_face_frame.wood_top_shape
+        was_shaped = shape.is_shaped(obj)
+        types_face_frame.WoodTopPart.start_shape(obj)
+        outline = _wood_top_outline(obj)
+        x0, x1, y0, _y1 = shape.bounds(outline)
+        x = x0 + self.distance
+        if not (x0 + inch(1.0) - 1e-6 <= x <= x1 - inch(1.0) + 1e-6):
+            if not was_shaped:
+                types_face_frame.WoodTopPart.clear_shape(obj)
+            self.report({'WARNING'}, "The seam has to land on the top, "
+                        "at least 1\" from either end")
+            return {'CANCELLED'}
+        # Square across from the front edge.
+        joint = shape.seam_from(outline, (x, y0), (0.0, 1.0))
+        if joint is None:
+            if not was_shaped:
+                types_face_frame.WoodTopPart.clear_shape(obj)
+            self.report({'WARNING'}, "No room for a seam there")
+            return {'CANCELLED'}
+        joints = shape.joints_of(obj)
+        joints.append(joint)
+        shape.set_joints(obj, joints)
+        part = types_face_frame.WoodTopPart()
+        part.obj = obj
+        part.rebuild()
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_wood_top_remove_seams(bpy.types.Operator):
+    """Take the seams off a wood top (miters at inside corners stay)"""
+    bl_idname = "hb_face_frame.wood_top_remove_seams"
+    bl_label = "Remove Seams"
+    bl_description = "Take the seams off this wood top, back to one piece"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        if obj is None or not obj.get(types_face_frame.WOOD_TOP_TAG):
+            return False
+        shape = types_face_frame.wood_top_shape
+        return any(k == shape.JOINT_SEAM for k, _a, _b in shape.joints_of(obj))
+
+    def execute(self, context):
+        obj = context.active_object
+        shape = types_face_frame.wood_top_shape
+        shape.set_joints(obj, [j for j in shape.joints_of(obj)
+                               if j[0] != shape.JOINT_SEAM])
+        part = types_face_frame.WoodTopPart()
+        part.obj = obj
+        # A top that was only shaped to carry the seam goes back to
+        # being the plain square top.
+        if not part.drop_plain_shape():
+            part.rebuild()
+        return {'FINISHED'}
+
+
+
+class hb_face_frame_OT_wood_top_one_piece(bpy.types.Operator):
+    """Say a long wood top is made as one piece, with no seam -- the
+    answer to the seam warning when the stock runs that long"""
+    bl_idname = "hb_face_frame.wood_top_one_piece"
+    bl_label = "One Piece (No Seam)"
+    bl_description = ("Mark this wood top as one piece with no seam, or "
+                      "take that mark off")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    KEY = 'wt_one_piece'
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and bool(obj.get(types_face_frame.WOOD_TOP_TAG))
+
+    def execute(self, context):
+        obj = context.active_object
+        if obj.get(self.KEY):
+            del obj[self.KEY]
+        else:
+            obj[self.KEY] = True
+        for area in context.screen.areas if context.screen else ():
+            area.tag_redraw()
+        return {'FINISHED'}
+
 # ---------------------------------------------------------------------------
 # Operator: cabinet prompts popup (right-click -> Cabinet Prompts)
 # ---------------------------------------------------------------------------
@@ -9567,6 +9703,9 @@ classes = (
     hb_face_frame_OT_equalize_front_heights,
     hb_face_frame_OT_wood_top_prompts,
     hb_face_frame_OT_wood_top_reset_shape,
+    hb_face_frame_OT_wood_top_add_seam,
+    hb_face_frame_OT_wood_top_remove_seams,
+    hb_face_frame_OT_wood_top_one_piece,
     hb_face_frame_OT_toggle_mode,
     hb_face_frame_OT_cabinet_prompts,
     hb_face_frame_OT_leg_product_prompts,

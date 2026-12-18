@@ -1472,6 +1472,19 @@ class HOME_BUILDER_MT_face_frame_wood_top_commands(bpy.types.Menu):
         if obj is not None and obj.get('ct_outline'):
             layout.operator("hb_face_frame.wood_top_reset_shape",
                             text="Reset Shape", icon='LOOP_BACK')
+        layout.operator("hb_face_frame.wood_top_add_seam",
+                        text="Add Seam...", icon='MOD_BEVEL')
+        from . import wood_top_shape
+        if obj is not None and any(
+                k == wood_top_shape.JOINT_SEAM
+                for k, _a, _b in wood_top_shape.joints_of(obj)):
+            layout.operator("hb_face_frame.wood_top_remove_seams",
+                            text="Remove Seams", icon='X')
+        else:
+            one = bool(obj is not None and obj.get('wt_one_piece'))
+            layout.operator("hb_face_frame.wood_top_one_piece",
+                            text="One Piece (No Seam)",
+                            icon='CHECKBOX_HLT' if one else 'CHECKBOX_DEHLT')
         layout.separator()
         layout.operator("hb_general.delete", text="Delete Wood Top",
                         icon='X')
