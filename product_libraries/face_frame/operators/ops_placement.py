@@ -2024,11 +2024,14 @@ def _abutting_corner_stile(cab_obj, side, wall):
     right). Returns (stile_type, corner_obj, corner_side) so the caller can
     mirror the joint onto the corner's meeting stile, or None."""
     props = cab_obj.face_frame_cabinet
-    edge = cab_obj.location.x if side == 'LEFT' else cab_obj.location.x + props.width
+    # Positions on the face the cabinet stands on, so a run on a wall's
+    # back face reads its ends the same way round as one on the front.
+    x = exposure._face_xy(cab_obj)[0]
+    edge = x if side == 'LEFT' else x + props.width
     my_range = _cabinet_world_z_range(cab_obj)
     tol = units.inch(1.0)
-    for sib in wall.children:
-        if sib is cab_obj or not _is_corner_cabinet(sib):
+    for sib in exposure._run_siblings(cab_obj):
+        if not _is_corner_cabinet(sib):
             continue
         try:
             sib_dimx = hb_types.GeoNodeObject(sib).get_input('Dim X') or 0.0
@@ -2036,7 +2039,8 @@ def _abutting_corner_stile(cab_obj, side, wall):
             continue
         if not _z_ranges_overlap(my_range, _cabinet_world_z_range(sib), tol):
             continue
-        meet = (sib.location.x + sib_dimx) if side == 'LEFT' else sib.location.x
+        sib_x = exposure._face_xy(sib)[0]
+        meet = (sib_x + sib_dimx) if side == 'LEFT' else sib_x
         if abs(edge - meet) <= tol:
             stile_type = _CORNER_TYPE_TO_STILE.get(
                 sib.face_frame_cabinet.corner_type)
@@ -2094,6 +2098,54 @@ def _cross_wall_corner_stile(cab_obj, side):
     return None
 
 
+def wanted_stile_types(cab_obj):
+    """({'LEFT': type, 'RIGHT': type}, corner_joins) the placement
+    context asks for, or (None, []) when cab_obj isn't a straight cabinet
+    on a wall. See _auto_detect_stile_types."""
+    if _is_corner_cabinet(cab_obj):
+        return None, []
+    wall = cab_obj.parent
+    if wall is None or 'IS_WALL_BP' not in wall:
+        return None, []
+    tol = units.inch(1.0)
+    want = {}
+    corner_joins = []  # (corner_obj, corner_side, stile_type) to mirror the joint
+    for side in ('LEFT', 'RIGHT'):
+        hit = _abutting_corner_stile(cab_obj, side, wall)
+        if hit is None:
+            hit = _cross_wall_corner_stile(cab_obj, side)
+        if hit:
+            stile_type, corner_obj, corner_side = hit
+            want[side] = stile_type
+            corner_joins.append((corner_obj, corner_side, stile_type))
+        elif exposure.end_meets_wall(cab_obj, side, tol):
+            want[side] = 'WALL'
+        else:
+            want[side] = 'STANDARD'
+    return want, corner_joins
+
+
+def refresh_wall_stile_types(cab_obj):
+    """Put WALL end stiles back where the placement rule wants them on
+    an existing cabinet: an end that is WALL or STANDARD today becomes
+    whichever of the two its position asks for. Any other stile type
+    (blind, corner joints, a pick made on purpose) is left alone.
+    Returns True when something changed."""
+    want, _joins = wanted_stile_types(cab_obj)
+    if want is None:
+        return False
+    props = cab_obj.face_frame_cabinet
+    changed = False
+    for side in ('LEFT', 'RIGHT'):
+        attr = side.lower() + '_stile_type'
+        have = getattr(props, attr)
+        if (have in ('WALL', 'STANDARD') and want[side] in ('WALL', 'STANDARD')
+                and have != want[side]):
+            setattr(props, attr, want[side])
+            changed = True
+    return changed
+
+
 def _auto_detect_stile_types(cab_obj):
     """Set end stile types from placement context, per end with precedence:
     a corner cabinet abutting that end (pie cut -> BUTT, diagonal ->
@@ -2102,34 +2154,10 @@ def _auto_detect_stile_types(cab_obj):
     wall run; else STANDARD. Corner cabinets manage their own ends and
     are skipped. Setting a type re-derives its width + recalcs via the
     prop callback, coalesced under one suspend."""
-    if _is_corner_cabinet(cab_obj):
-        return
-    wall = cab_obj.parent
-    if wall is None or 'IS_WALL_BP' not in wall:
-        return
-    try:
-        wall_length = hb_types.GeoNodeWall(wall).get_input('Length')
-    except Exception:
+    want, corner_joins = wanted_stile_types(cab_obj)
+    if want is None:
         return
     props = cab_obj.face_frame_cabinet
-    tol = units.inch(1.0)
-    left = cab_obj.location.x
-    right = left + props.width
-    want = {}
-    corner_joins = []  # (corner_obj, corner_side, stile_type) to mirror the joint
-    for side, at_wall_end in (('LEFT', left <= tol),
-                              ('RIGHT', right >= wall_length - tol)):
-        hit = _abutting_corner_stile(cab_obj, side, wall)
-        if hit is None:
-            hit = _cross_wall_corner_stile(cab_obj, side)
-        if hit:
-            stile_type, corner_obj, corner_side = hit
-            want[side] = stile_type
-            corner_joins.append((corner_obj, corner_side, stile_type))
-        elif at_wall_end:
-            want[side] = 'WALL'
-        else:
-            want[side] = 'STANDARD'
     with types_face_frame.suspend_recalc():
         if props.left_stile_type != want['LEFT']:
             props.left_stile_type = want['LEFT']

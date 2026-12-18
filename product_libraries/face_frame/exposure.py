@@ -385,6 +385,28 @@ def _end_abuts_wall(cab_obj, side):
 _CS_GAP_TOL = units.inch(0.125)
 
 
+def end_meets_wall(cab_obj, side, tol=None):
+    """True when cab_obj's ``side`` ('LEFT' / 'RIGHT', any case) end is
+    at the end of the wall run it stands on - the end a wall stile goes
+    on. Read on the face the cabinet stands on: a front-face cabinet
+    reaches the wall's start or end; a back-face one sits against the
+    wall it meets there (a back face's ends are not the wall's ends).
+    """
+    side = side.lower()
+    parent = cab_obj.parent
+    if parent is None or not parent.get('IS_WALL_BP'):
+        return False
+    if _on_back_face(cab_obj):
+        return _end_abuts_wall(cab_obj, side)
+    tol = EPS if tol is None else tol
+    x = _face_xy(cab_obj)[0]
+    if side == 'left':
+        return x <= tol
+    length = _wall_length(parent)
+    return (length is not None
+            and x + cab_obj.face_frame_cabinet.width >= length - tol)
+
+
 def _zspans_overlap(obj_a, obj_b):
     a0 = hb_utils.world_matrix(obj_a).translation.z
     a1 = a0 + obj_a.face_frame_cabinet.height
@@ -1654,8 +1676,12 @@ def recalc_all_cabinet_exposure(context):
     survive a user-initiated Recalculate request. PANEL roots are
     skipped.
     """
+    from .operators import ops_placement
     with scene_scan(), types_face_frame.suspend_recalc():
         cabs = list(_scene_carcasses())
+        for obj in cabs:
+            # Wall end stiles follow the same ends as the wall scribe.
+            ops_placement.refresh_wall_stile_types(obj)
         for obj in cabs:
             cp = obj.face_frame_cabinet
             cp.left_finish_end_auto = True
