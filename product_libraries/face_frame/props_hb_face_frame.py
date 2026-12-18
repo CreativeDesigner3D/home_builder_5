@@ -4119,6 +4119,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             # Bun feet draw their own mesh the same way; finish wood.
             if child.get('HB_STATIC_BUN_FOOT'):
                 slot_mat = ov_mat if ov_mat is not None else finish_mat
+                if child.get(bun_foot.CASTER_TAG):
+                    slot_mat = bun_foot.caster_material()
                 if slot_mat is not None:
                     me = child.data
                     while len(me.materials) < 1:
@@ -7778,6 +7780,29 @@ def _update_toe_kick_type(self, context):
     _update_cabinet_dim(self, context)
 
 
+_KICK_BEFORE_CASTERS = 'hb_kick_height_before_casters'
+
+
+def _update_caster_type(self, context):
+    """Casters bring their own height to the kick; the kick height
+    they replaced is kept on the cabinet and comes back when the
+    casters come off. Only a straight base cabinet takes casters."""
+    from . import solver_face_frame as solver
+    obj = self.id_data
+    target = None
+    if solver.caster_type(self):
+        if _KICK_BEFORE_CASTERS not in obj:
+            obj[_KICK_BEFORE_CASTERS] = self.toe_kick_height
+        target = bun_foot.stock_height(self.caster_type)
+    elif _KICK_BEFORE_CASTERS in obj:
+        target = float(obj[_KICK_BEFORE_CASTERS])
+        del obj[_KICK_BEFORE_CASTERS]
+    if target is not None and abs(self.toe_kick_height - target) > 1e-6:
+        self.toe_kick_height = target   # recalculates
+        return
+    _update_cabinet_dim(self, context)
+
+
 def _update_bun_foot_style(self, context):
     """A new foot style brings its own stock height to the kick."""
     if self.toe_kick_type == 'BUN_FEET' and _size_kick_to_bun_foot(self):
@@ -10891,6 +10916,16 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         items=bun_foot.style_items(),
         default=bun_foot.DEFAULT_STYLE,
         update=_update_bun_foot_style,
+    )  # type: ignore
+    caster_type: EnumProperty(
+        name="Casters",
+        description=("Stand a base cabinet on four casters instead of a "
+                     "toe kick. The kick height becomes the caster "
+                     "height, so the box shrinks and the overall height "
+                     "stays the same"),
+        items=bun_foot.caster_items(),
+        default='NONE',
+        update=_update_caster_type,
     )  # type: ignore
     bun_feet_open: BoolProperty(
         name="Open Underneath",

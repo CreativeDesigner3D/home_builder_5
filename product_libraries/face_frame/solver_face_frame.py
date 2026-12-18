@@ -145,6 +145,12 @@ class FaceFrameLayout:
         self.tkt = cab.toe_kick_thickness if self.has_toe_kick else 0.0
         self.toe_kick_type = (cab.toe_kick_type
                               if self.has_toe_kick else 'FLOATING')
+        # Casters stand the cabinet on four corner casters with nothing
+        # underneath: the bun feet machinery, open, with a caster in
+        # every corner slot (see _init_bun_feet).
+        self.casters = caster_type(cab)
+        if self.casters:
+            self.toe_kick_type = 'BUN_FEET'
         # Floating vanity: a floating base whose top closes with a panel
         # rather than stretchers, because a sink sits on it. The rest of
         # its construction (the 1/2 top over the 3/4 back, the basin
@@ -2371,12 +2377,33 @@ def bun_foot_corners(cab, mode=None):
     return tuple(corners)
 
 
+# Casters (base cabinets only, straight ones): a caster under each of
+# the four corners, set in from the cabinet edges by CASTER_INSET (plus
+# any foot offset typed), the cabinet open underneath. The kick height
+# is the caster's height, so the box shrinks and the overall height
+# stays what was set.
+CASTER_INSET = 0.0127  # 1/2"
+
+
+def caster_type(cab):
+    """The caster key a cabinet stands on, or '' for none. Only a
+    straight base cabinet takes casters."""
+    key = getattr(cab, 'caster_type', 'NONE')
+    if (key in ('', 'NONE') or getattr(cab, 'cabinet_type', '') != 'BASE'
+            or getattr(cab, 'corner_type', 'NONE') != 'NONE'):
+        return ''
+    return key
+
+
 def _init_bun_feet(layout, cab):
     """Resolve which corners carry a foot and widen the ladder insets
     nobody typed to clear them. Straight cabinets only; corner cabinets build a plain
     recessed ladder."""
     layout.bun_foot_style = getattr(cab, 'bun_foot_style',
                                     bun_foot.DEFAULT_STYLE)
+    casters = getattr(layout, 'casters', '')
+    if casters:
+        layout.bun_foot_style = casters
     layout.bun_foot_width, layout.bun_foot_depth = bun_foot.footprint(
         layout.bun_foot_style)
     layout.bun_foot_corners = ()
@@ -2386,6 +2413,13 @@ def _init_bun_feet(layout, cab):
                 max(0.0, getattr(cab, 'bun_foot_offset_' + side, 0.0)))
     if not (layout.has_toe_kick and layout.toe_kick_type == 'BUN_FEET'
             and layout.corner_type == 'NONE'):
+        return
+    if casters:
+        layout.bun_feet_open = True
+        layout.bun_foot_corners = BUN_FOOT_CORNERS
+        for side in ('front', 'back', 'left', 'right'):
+            name = 'bun_foot_offset_' + side
+            setattr(layout, name, getattr(layout, name) + CASTER_INSET)
         return
     layout.bun_feet_open = bool(getattr(cab, 'bun_feet_open', False))
     corners = bun_foot_corners(cab)

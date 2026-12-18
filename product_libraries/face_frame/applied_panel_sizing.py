@@ -69,8 +69,10 @@ def rear_kick_inset_active(cab):
         return False
     # Bun feet under the back corners recess the back of the kick too,
     # and a cabinet open underneath has no kick at the back to cover.
+    from . import solver_face_frame as solver
+    if solver.caster_type(cab):
+        return True     # on casters: nothing underneath to cover
     if cab.toe_kick_type == 'BUN_FEET':
-        from . import solver_face_frame as solver
         if getattr(cab, 'bun_feet_open', False):
             return True
         if {'BACK_LEFT', 'BACK_RIGHT'} & set(solver.bun_foot_corners(cab)):

@@ -795,7 +795,12 @@ def _cabinet_fields(root, cab):
         )}),
         ('group', 'ff_cab_construction', "Construction", {
             'icon': 'cab_construction', 'summary': _construction_summary, 'fields': (
-                ('enum', 'toe_kick_type', "Toe Kick", {'when': _has_kick}),
+                ('enum', 'caster_type', "Casters", {'when': _caster_ok}),
+                ('distance', 'bun_foot_offset_front', "Caster Inset Front", {'when': _casters_on}),
+                ('distance', 'bun_foot_offset_back', "Caster Inset Back", {'when': _casters_on}),
+                ('distance', 'bun_foot_offset_left', "Caster Inset Left", {'when': _casters_on}),
+                ('distance', 'bun_foot_offset_right', "Caster Inset Right", {'when': _casters_on}),
+                ('enum', 'toe_kick_type', "Toe Kick", {'when': _kick_no_casters}),
                 ('enum', 'bun_foot_style', "Foot", {'when': _bun_feet}),
                 ('bool', 'bun_feet_open', "Open Underneath", {'when': _bun_square}),
                 ('enum', 'bun_foot_corner_mode', "Foot Corners", {'when': _bun_square}),
@@ -950,21 +955,37 @@ def _valance_ok(cab):
     # Same gate as the valance builder: a base or tall with a kick that
     # is not left open for a separate base.
     return (_cab_type(cab) in ('BASE', 'TALL')
-            and cab.toe_kick_type != 'FLOATING')
+            and cab.toe_kick_type != 'FLOATING'
+            and not _casters_on(cab))
 
 
 def _kick_light_ok(cab):
     # Same kick types the light builder lights: a recess under the front.
     return (_cab_type(cab) in ('BASE', 'TALL')
-            and cab.toe_kick_type in ('NOTCH', 'LOOSE', 'BUN_FEET'))
+            and cab.toe_kick_type in ('NOTCH', 'LOOSE', 'BUN_FEET')
+            and not _casters_on(cab))
 
 
 def _valance_on(cab):
     return _valance_ok(cab) and cab.toe_kick_valance
 
 
+def _caster_ok(cab):
+    # Casters go on straight base cabinets only.
+    return _cab_type(cab) == 'BASE' and cab.corner_type == 'NONE'
+
+
+def _casters_on(cab):
+    return _caster_ok(cab) and cab.caster_type != 'NONE'
+
+
+def _kick_no_casters(cab):
+    return _has_kick(cab) and not _casters_on(cab)
+
+
 def _bun_feet(cab):
-    return _has_kick(cab) and cab.toe_kick_type == 'BUN_FEET'
+    return (_has_kick(cab) and cab.toe_kick_type == 'BUN_FEET'
+            and not _casters_on(cab))
 
 
 def _bun_square(cab):
@@ -976,7 +997,8 @@ def _bun_custom(cab):
 
 
 def _kick_closed(cab):
-    return _has_kick(cab) and not (_bun_square(cab) and cab.bun_feet_open)
+    return (_has_kick(cab) and not _casters_on(cab)
+            and not (_bun_square(cab) and cab.bun_feet_open))
 
 
 def _kick_rear(cab):

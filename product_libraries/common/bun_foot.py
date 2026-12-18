@@ -23,6 +23,7 @@ kept at its stock footprint.
 import math
 
 import bmesh
+import mathutils
 
 from ...units import inch
 
@@ -134,6 +135,42 @@ STYLES = {
 DEFAULT_STYLE = 'NOUVEAU'
 
 
+# Casters stand in the same corner slots as bun feet, under a cabinet
+# left open underneath. Keys are stable (files store them). Inches:
+# overall height floor to the underside of the cabinet, mounting plate
+# footprint (width along the cabinet front, depth front to back), wheel
+# diameter and tread width. ``lock`` adds the brake pedal at the front;
+# ``leveler`` adds the padded leveling foot beside the wheel.
+CASTERS = {
+    'LOCKING': {
+        'name': "Standard Locking", 'height': 3.875,
+        'plate': (2.5, 3.625), 'wheel': 3.0, 'tread': 1.0,
+        'lock': True, 'leveler': False,
+    },
+    'NON_LOCKING': {
+        'name': "Standard Non-Locking", 'height': 3.875,
+        'plate': (2.5, 3.625), 'wheel': 3.0, 'tread': 1.0,
+        'lock': False, 'leveler': False,
+    },
+    'HEAVY_DUTY': {
+        'name': "Heavy Duty (HDC)", 'height': 3.875,
+        'plate': (3.5, 3.5), 'wheel': 2.5, 'tread': 1.25,
+        'lock': False, 'leveler': True,
+    },
+}
+CASTER_TAG = 'HB_CASTER'
+
+
+def is_caster(style_key):
+    return style_key in CASTERS
+
+
+def caster_items():
+    """EnumProperty items for the cabinet's caster option."""
+    return [('NONE', "None", "No casters")] + [
+        (key, c['name'], "") for key, c in CASTERS.items()]
+
+
 def style_items():
     """EnumProperty items, in display order."""
     return [(key, s['name'], "") for key, s in STYLES.items()]
@@ -144,13 +181,18 @@ def _style(style_key):
 
 
 def stock_height(style_key):
-    """The foot's stock height (meters)."""
+    """The foot's (or caster's) stock height (meters)."""
+    if style_key in CASTERS:
+        return inch(CASTERS[style_key]['height'])
     return inch(_style(style_key)['height'])
 
 
 def footprint(style_key):
     """(width, depth) of the foot's widest section (meters); width runs
     along the cabinet front."""
+    if style_key in CASTERS:
+        w, d = CASTERS[style_key]['plate']
+        return inch(w), inch(d)
     s = _style(style_key)
     h = max(r for _z, r in s['profile'])
     if s['section'] == 'TAPER':
@@ -223,6 +265,72 @@ def build_bun_foot(mesh, style_key, height, outer_x='MIN', outer_y='MIN'):
     mesh.update()
 
 
+def _box(bm, x0, x1, y0, y1, z0, z1):
+    bmesh.ops.create_cube(bm, size=1.0, matrix=mathutils.Matrix.LocRotScale(
+        ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0), None,
+        (x1 - x0, y1 - y0, z1 - z0)))
+
+
+def _cylinder(bm, radius, length, center, axis):
+    """A closed cylinder; ``axis`` 'X' (a wheel) or 'Z' (a post / pad)."""
+    rot = (mathutils.Euler((0.0, math.pi / 2.0, 0.0)).to_matrix().to_4x4()
+           if axis == 'X' else mathutils.Matrix.Identity(4))
+    mat = mathutils.Matrix.Translation(center) @ rot
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False,
+                          segments=RING_SEGMENTS // 2, radius1=radius,
+                          radius2=radius, depth=length, matrix=mat)
+
+
+def build_caster(mesh, caster_key, height):
+    """Regenerate ``mesh`` as a plate caster filling the box
+    [0, width] x [0, depth] x [0, height]: mounting plate at the top,
+    swivel fork, wheel on the floor; the brake pedal faces the front
+    (y = 0), and a heavy duty caster carries its leveling pad beside
+    the wheel. The plate stays 1/4" thick; the fork takes up any
+    difference between ``height`` and the stock height."""
+    c = CASTERS[caster_key]
+    width, depth = footprint(caster_key)
+    plate = inch(0.25)
+    wheel_r = inch(c['wheel']) / 2.0
+    tread = inch(c['tread'])
+    cx, cy = width / 2.0, depth / 2.0
+    if c['leveler']:
+        cy = depth * 0.62          # wheel behind, pad in front
+    top = height
+    bm = bmesh.new()
+    # Mounting plate.
+    _box(bm, 0.0, width, 0.0, depth, top - plate, top)
+    # Swivel bearing under the plate.
+    _cylinder(bm, min(width, depth) * 0.3, inch(0.25),
+              (width / 2.0, depth / 2.0, top - plate - inch(0.125)), 'Z')
+    # Fork: two cheeks either side of the wheel, from the axle up.
+    gap = tread / 2.0 + inch(0.06)
+    cheek = inch(0.125)
+    fork_y = min(wheel_r * 0.7, cy, depth - cy)
+    for side in (-1.0, 1.0):
+        x0 = cx + side * gap
+        x1 = x0 + side * cheek
+        _box(bm, min(x0, x1), max(x0, x1), cy - fork_y, cy + fork_y,
+             wheel_r - inch(0.25), top - plate - inch(0.25))
+    # Wheel on the floor.
+    _cylinder(bm, wheel_r, tread, (cx, cy, wheel_r), 'X')
+    if c['lock']:
+        # Brake pedal in front of the wheel, just under the plate.
+        _box(bm, cx - inch(0.4), cx + inch(0.4), 0.0, inch(0.45),
+             top - plate - inch(0.85), top - plate - inch(0.5))
+    if c['leveler']:
+        # Leveling foot: threaded post down to a padded disc on the floor.
+        px, py = width / 2.0, depth * 0.2
+        pad_r = min(width / 2.0, py) * 0.95
+        _cylinder(bm, inch(0.25), top - plate - inch(0.5),
+                  (px, py, inch(0.5) + (top - plate - inch(0.5)) / 2.0), 'Z')
+        _cylinder(bm, pad_r, inch(0.5), (px, py, inch(0.25)), 'Z')
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
 # ----------------------------------------------------------------------
 # Cutpart hand-off
 # ----------------------------------------------------------------------
@@ -251,16 +359,45 @@ def fit_cutpart(obj, style_key, height, outer_x='MIN', outer_y='MIN'):
     part.set_input('Width', depth)
     part.set_input('Thickness', height)
 
+    caster = style_key in CASTERS
+    if caster:
+        # A caster is the same on every corner: the pedal faces front.
+        outer_x = outer_y = 'MIN'
     sig = '%s|%.6f|%s|%s' % (style_key, height, outer_x, outer_y)
     if obj.get(STATIC_TAG) != sig or len(obj.data.vertices) == 0:
-        build_bun_foot(obj.data, style_key, height, outer_x, outer_y)
+        if caster:
+            build_caster(obj.data, style_key, height)
+        else:
+            build_bun_foot(obj.data, style_key, height, outer_x, outer_y)
         obj[STATIC_TAG] = sig
-    obj[STYLE_TAG] = style_key
+    if caster:
+        obj[CASTER_TAG] = style_key
+        if STYLE_TAG in obj:
+            del obj[STYLE_TAG]
+    else:
+        obj[STYLE_TAG] = style_key
+        if CASTER_TAG in obj:
+            del obj[CASTER_TAG]
     mod = _cutpart_mod(obj)
     if mod is not None:
         mod.show_viewport = False
         mod.show_render = False
     return width, depth
+
+
+def caster_material():
+    """Dark grey finish shared by every caster (not the cabinet wood)."""
+    import bpy
+    mat = bpy.data.materials.get('HB Caster')
+    if mat is None:
+        mat = bpy.data.materials.new('HB Caster')
+        mat.diffuse_color = (0.06, 0.06, 0.06, 1.0)
+        mat.use_nodes = True
+        bsdf = mat.node_tree.nodes.get('Principled BSDF')
+        if bsdf is not None:
+            bsdf.inputs['Base Color'].default_value = (0.06, 0.06, 0.06, 1.0)
+            bsdf.inputs['Roughness'].default_value = 0.45
+    return mat
 
 
 def set_material(obj, mat):

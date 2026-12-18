@@ -344,7 +344,21 @@ def draw_construction(layout, cab_props):
         box.prop(cab_props, 'show_toe_kick', text="Toe Kick",
                  icon='TRIA_DOWN' if cab_props.show_toe_kick else 'TRIA_RIGHT',
                  emboss=False)
-        if cab_props.show_toe_kick:
+        caster_ok = (cab_props.cabinet_type == 'BASE'
+                     and cab_props.corner_type == 'NONE')
+        casters = caster_ok and cab_props.caster_type != 'NONE'
+        if cab_props.show_toe_kick and caster_ok:
+            col = box.column(align=True)
+            col.prop(cab_props, 'caster_type', text="Casters")
+            if casters:
+                col.prop(cab_props, 'toe_kick_height', text="Caster Height")
+                sub = col.column(align=True)
+                sub.label(text="Caster Insets")
+                sub.prop(cab_props, 'bun_foot_offset_front', text="Front")
+                sub.prop(cab_props, 'bun_foot_offset_back', text="Back")
+                sub.prop(cab_props, 'bun_foot_offset_left', text="Left")
+                sub.prop(cab_props, 'bun_foot_offset_right', text="Right")
+        if cab_props.show_toe_kick and not casters:
             col = box.column(align=True)
             col.prop(cab_props, 'toe_kick_type', text="Type")
             if (cab_props.toe_kick_type != 'FLUSH'
