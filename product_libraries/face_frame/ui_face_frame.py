@@ -1224,6 +1224,9 @@ def draw_leg_product(layout, root):
         col.prop(cab, 'depth', text="Top Depth")
         col.prop(leg, 'support_foot_depth', text="Foot Depth")
         layout.prop(leg, 'sent_loose')
+        if not leg.sent_loose:
+            # Joined to a support frame: its height is the leg's top edge.
+            layout.prop(leg, 'support_frame_height')
         return
     if kind:
         col.prop(cab, 'width', text="Thickness")

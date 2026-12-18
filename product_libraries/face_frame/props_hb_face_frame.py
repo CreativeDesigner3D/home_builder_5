@@ -16251,6 +16251,16 @@ class Face_Frame_Leg_Props(PropertyGroup):
         name="Sent Loose", default=True,
         description="The desk leg is sent loose and fit on site, rather "
                     "than joined to a support frame",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    support_frame_height: FloatProperty(
+        name="Support Frame Height", default=units.inch(4.0),
+        min=units.inch(1.0),
+        description="Height of the support frame a joined curved leg "
+                    "meets: the leg's front runs straight this far down "
+                    "from its top, so the frame dies into it flush, and "
+                    "the curve starts below it",
+        unit='LENGTH', precision=4, update=_update_cabinet_dim,
     )  # type: ignore
     # The curve a plain leg could be switched to before the desk support
     # legs were products of their own. Legs that have it keep it as built

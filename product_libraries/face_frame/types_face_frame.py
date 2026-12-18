@@ -21141,12 +21141,17 @@ class CurvedDeskSupportLegFaceFrameCabinet(DeskSupportLegFaceFrameCabinet):
     def _build_leg(self, width, height, depth):
         from . import support_leg
         base = support_leg.MOULDING_HEIGHT
-        foot = min(max(self.obj.leg_product.support_foot_depth, inch(1.0)),
-                   depth)
+        leg = self.obj.leg_product
+        foot = min(max(leg.support_foot_depth, inch(1.0)), depth)
+        # Joined to a support frame: the top front edge is the frame's
+        # height, so the frame meets the leg flush.
+        top_edge = support_leg.top_edge_for(
+            0.0 if leg.sent_loose else leg.support_frame_height)
         self._leg_mesh_part(
             PART_ROLE_LEG_CURVED_PANEL, 'Curved Leg Panel',
             *support_leg.leg_mesh(width, depth,
-                                  max(height - base, inch(6.0)), foot, base))
+                                  max(height - base, inch(6.0)), foot, base,
+                                  top_edge))
         self._leg_mesh_part(
             PART_ROLE_LEG_FOOT_MOULDING, 'Leg Foot Moulding',
             *support_leg.moulding_mesh(width, foot))

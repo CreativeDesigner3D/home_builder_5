@@ -6,6 +6,10 @@ and 33 3/4" high: a 1" front edge at the top, a 4" arc, a 4" arc turning
 the other way, then one large arc (21 1/2" on the template) down onto a
 10 1/2" straight run above the foot. Depth, foot and height are free; the
 large arc's radius is worked out so the four stay joined.
+
+A leg joined to a support frame (not sent loose) is the same template with
+its top front edge as tall as the frame, so the frame dies into the leg
+flush and the curve starts just below it.
 """
 
 import math
@@ -74,11 +78,11 @@ def _lean(radius):
     return math.acos(1.0 - _SWING / radius)
 
 
-def solve_arcs(depth, height, foot):
+def solve_arcs(depth, height, foot, top_edge=TOP_EDGE):
     """(turn angle, large radius, join angle, run) of the curve, or None
     when no pair of 4" arcs and one large arc fits."""
     run = straight_run(height)
-    cx, cz = depth - SMALL_RADIUS, height - TOP_EDGE
+    cx, cz = depth - SMALL_RADIUS, height - top_edge
     step = math.radians(0.25)
     for k in range(361):
         for sign in (1.0, -1.0):
@@ -106,11 +110,11 @@ def solve_arcs(depth, height, foot):
     return None
 
 
-def front_curve(depth, height, foot):
+def front_curve(depth, height, foot, top_edge=TOP_EDGE):
     """The leg's front edge as (out from the back, up) points, from the
     bottom of the top edge down to the top of the straight run."""
-    cx, cz = depth - SMALL_RADIUS, height - TOP_EDGE
-    arcs = solve_arcs(depth, height, foot)
+    cx, cz = depth - SMALL_RADIUS, height - top_edge
+    arcs = solve_arcs(depth, height, foot, top_edge)
     if arcs is not None:
         turn, radius, join, run = arcs
         bx = cx + 2.0 * SMALL_RADIUS * math.cos(turn)
@@ -138,12 +142,19 @@ def front_curve(depth, height, foot):
     return points
 
 
-def leg_mesh(width, depth, height, foot, base):
+def top_edge_for(frame_height):
+    """The plumb front at the top: 1" on a loose leg, the support frame's
+    height on one joined to a frame (``frame_height`` 0 = loose)."""
+    return frame_height if frame_height > TOP_EDGE else TOP_EDGE
+
+
+def leg_mesh(width, depth, height, foot, base, top_edge=TOP_EDGE):
     """(verts, faces) of the leg, standing ``base`` off the floor with its
     back edge at y = 0 and its front toward -y."""
     foot = min(max(foot, inch(1.0)), depth)
+    top_edge = min(max(top_edge, TOP_EDGE), height - inch(1.0))
     outline = [(0.0, 0.0), (0.0, height), (depth, height)]
-    outline += front_curve(depth, height, foot)
+    outline += front_curve(depth, height, foot, top_edge)
     if outline[-1][1] > 1e-6:
         outline.append((foot, 0.0))
     n = len(outline)

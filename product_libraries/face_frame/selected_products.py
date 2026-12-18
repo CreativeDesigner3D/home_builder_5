@@ -77,6 +77,10 @@ def _curved(leg):
     return leg.curved
 
 
+def _joined(leg):
+    return not leg.sent_loose
+
+
 def _nailers(leg):
     return leg.include_back_left_nailer or leg.include_back_right_nailer
 
@@ -169,7 +173,9 @@ def _leg(root):
                 root.leg_product,
                 (('enum', 'support_thickness', "Thickness"),
                  ('distance', 'support_foot_depth', "Foot Depth"),
-                 ('bool', 'sent_loose', "Sent Loose")))
+                 ('bool', 'sent_loose', "Sent Loose"),
+                 ('distance', 'support_frame_height', "Support Frame Height",
+                  {'when': _joined})))
     if kind:
         return ("Square Desk Leg", 'cab_parts',
                 (('distance', 'width', "Thickness"),
