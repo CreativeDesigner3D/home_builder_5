@@ -466,6 +466,7 @@ class FaceFrameLayout:
             # 1/4 panel - see _bay_finish_carcass.
             'finish_carcass':     _bay_finish_carcass(bp, tree),
             'back_condition':     getattr(bp, 'back_condition', 'DEFAULT'),
+            'refrigerator_back_top': _refrigerator_back_top(bay_obj),
             'tree':               tree,
         }
 
@@ -839,12 +840,20 @@ def back_notch_bottom_z(layout, side):
     nothing to land in below its bottom edge, so the side runs full
     depth to the wall there and the rabbet stops at the back.
     """
-    if layout.back_bottom_inset <= 0.0 or not getattr(layout, 'bays', None):
+    if not getattr(layout, 'bays', None):
         return None
     end_bay = 0 if side == 'LEFT' else layout.bay_count - 1
+    fridge_top = layout.bays[end_bay].get('refrigerator_back_top', 0.0)
+    if layout.back_bottom_inset <= 0.0 and fridge_top <= 0.0:
+        return None
     for seg in carcass_back_segments(layout):
         if seg['start_bay'] <= end_bay <= seg['end_bay']:
-            if _epsilon_eq(seg['z'], layout.back_bottom_inset):
+            if (layout.back_bottom_inset > 0.0
+                    and _epsilon_eq(seg['z'], layout.back_bottom_inset)):
+                return seg['z']
+            if fridge_top > 0.0 and _epsilon_eq(
+                    seg['z'], bay_bottom_z(layout, end_bay)
+                    + fridge_top - layout.mt):
                 return seg['z']
             return None
     return None
@@ -958,6 +967,48 @@ def bay_x_position(layout, bay_index):
 #
 # All Z positions for bottom rails, bay cages, mid stile bottoms, and the
 # bottom-rail passthrough check go through these helpers.
+# Set on an opening by Add Refrigerator (operators.ops_refrigerator.STASH).
+_REFRIGERATOR_STASH = 'hb_before_refrigerator'
+
+
+def _refrigerator_back_top(bay_obj):
+    """Height above the bay bottom of the top of the rail capping an Add
+    Refrigerator opening along the bottom of the bay, or 0.0 when the
+    bay has none.
+
+    The carcass back of that bay starts there, as a Refrigerator
+    Cabinet's back starts above its appliance zone (back_bottom_inset),
+    so the refrigerator slides in against the wall.
+    """
+    def children(node):
+        return sorted(
+            (c for c in node.children
+             if c.get('IS_FACE_FRAME_OPENING_CAGE')
+             or c.get('IS_FACE_FRAME_SPLIT_NODE')),
+            key=lambda c: c.get('hb_split_child_index', 0))
+    top = children(bay_obj)
+    if len(top) != 1 or not top[0].get('IS_FACE_FRAME_SPLIT_NODE'):
+        return 0.0
+    split = top[0]
+    sp = split.face_frame_split
+    if sp.axis != 'H':
+        return 0.0
+    rows = children(split)
+    if len(rows) < 2:
+        return 0.0
+    low = rows[-1]
+    if (not low.get('IS_FACE_FRAME_OPENING_CAGE')
+            or _REFRIGERATOR_STASH not in low):
+        return 0.0
+    op = low.face_frame_opening
+    if op.front_type != 'APPLIANCE' or op.appliance_kind != 'REFRIGERATOR':
+        return 0.0
+    i = len(rows) - 2
+    own = sp.splitter_widths[i] if i < len(sp.splitter_widths) else None
+    rail = own.width if own is not None and own.active else sp.splitter_width
+    return max(0.0, op.size + rail)
+
+
 def bay_bottom_z(layout, bay_index):
     """Z of the bay's bottom edge (bottom of the bottom rail / top of
     toe kick recess for base / tall)."""
@@ -3823,6 +3874,9 @@ def _carcass_back_passthrough(layout, gap_index):
         return False
     bay_a = layout.bays[gap_index]
     bay_b = layout.bays[gap_index + 1]
+    if not _epsilon_eq(bay_a.get('refrigerator_back_top', 0.0),
+                       bay_b.get('refrigerator_back_top', 0.0)):
+        return False
     if not _epsilon_eq(bay_bottom_z(layout, gap_index),
                        bay_bottom_z(layout, gap_index + 1)):
         return False
@@ -3934,6 +3988,12 @@ def carcass_back_segments(layout):
         # bay is left open at the back.
         if layout.back_bottom_inset > 0.0 and layout.back_bottom_inset > z_origin:
             z_origin = layout.back_bottom_inset
+        # A bay housing an Add Refrigerator opening: the back starts over
+        # it, the same way (rail top - mt).
+        fridge_top = first_bay.get('refrigerator_back_top', 0.0)
+        if fridge_top > 0.0:
+            z_origin = max(z_origin, bay_bottom_z(layout, start)
+                           + fridge_top - layout.mt)
         # Per-bay back: segments break at depth changes (passthrough returns
         # False), so each segment's bays share a single depth -> use start
         # bay's depth to position the back at this bay group's back edge.
