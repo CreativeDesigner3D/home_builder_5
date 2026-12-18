@@ -311,6 +311,12 @@ def _end_abuts_wall(cab_obj, side):
     """
     if cab_obj.parent is not None and not _on_back_face(cab_obj):
         return False
+    return _end_face_on_wall(cab_obj, side)
+
+
+def _end_face_on_wall(cab_obj, side):
+    """True when cab_obj's left/right end face lies on some wall's face,
+    facing into it, with real overlap along it."""
     if not _is_face_frame_carcass(cab_obj):
         return False
     cp = cab_obj.face_frame_cabinet
@@ -401,10 +407,27 @@ def end_meets_wall(cab_obj, side, tol=None):
     tol = EPS if tol is None else tol
     x = _face_xy(cab_obj)[0]
     if side == 'left':
-        return x <= tol
-    length = _wall_length(parent)
-    return (length is not None
-            and x + cab_obj.face_frame_cabinet.width >= length - tol)
+        at_end = x <= tol
+    else:
+        length = _wall_length(parent)
+        at_end = (length is not None
+                  and x + cab_obj.face_frame_cabinet.width >= length - tol)
+    return at_end and _wall_end_closed(cab_obj, side)
+
+
+def _wall_end_closed(cab_obj, side):
+    """True when another wall meets the end of the wall cab_obj stands on
+    at its ``side`` ('left' = the wall's start). An open wall end has
+    nothing past it, so a cabinet flush with it reads like any open end,
+    the same as on a wall's back face (_end_abuts_wall)."""
+    try:
+        wall = hb_types.GeoNodeWall(cab_obj.parent)
+        if wall.get_connected_wall(side, include_loop_seam=True) is not None:
+            return True
+    except Exception:
+        return True
+    # A wall butting into the middle of another is not joined to it.
+    return _end_face_on_wall(cab_obj, side)
 
 
 def _zspans_overlap(obj_a, obj_b):
@@ -1180,10 +1203,8 @@ def _side_exposure(cab_obj, side):
         if _end_abuts_wall(cab_obj, side):
             return ('UNEXPOSED', False, True)
     else:
-        wall_length = _wall_length(parent)
-        if side == 'left' and cab_x <= EPS:
-            return ('UNEXPOSED', False, True)
-        if side == 'right' and wall_length is not None and (cab_x + cab_w) >= (wall_length - EPS):
+        # The wall's start or end, when another wall meets it there.
+        if end_meets_wall(cab_obj, side):
             return ('UNEXPOSED', False, True)
 
     target_x = cab_x if side == 'left' else cab_x + cab_w
