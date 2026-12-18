@@ -15288,7 +15288,8 @@ class FaceFrameCabinet(GeoNodeCage):
             self._update_fronts_in_opening(cage, layout, rect, bay_index)
             # The appliance first: the opening's label is named after it.
             self._update_appliance_in_opening(cage, rect,
-                                              appliance_zs=appliance_zs)
+                                              appliance_zs=appliance_zs,
+                                              layout=layout)
             self._update_interior_items_in_opening(cage, layout, rect)
             # The label was just rebuilt; a shown model stands in for it.
             from ..common import appliance_geo
@@ -15459,7 +15460,8 @@ class FaceFrameCabinet(GeoNodeCage):
         return part
 
     def _update_appliance_in_opening(self, opening_obj, rect=None,
-                                     live=True, appliance_zs=()):
+                                     live=True, appliance_zs=(),
+                                     layout=None):
         """An appliance opening houses its appliance model, sized on
         every recalc to the frame opening -- between the stiles and
         under the rail, which the rect's reveals measure in from the
@@ -15502,10 +15504,46 @@ class FaceFrameCabinet(GeoNodeCage):
                 x0 -= n_left
                 width += n_left + n_right
             span = (x0, width, z0, height)
+        door_run = None
+        if (kind == 'REFRIGERATOR' and layout is not None
+                and opening_obj.get('SIZE_ROLE') != 'REFRIGERATOR'):
+            door_run = self._appliance_door_run(layout, rect,
+                                                opening_obj.face_frame_opening)
+        if door_run is not None:
+            opening_obj[APPLIANCE_DOOR_RUN] = door_run
+        elif APPLIANCE_DOOR_RUN in opening_obj:
+            del opening_obj[APPLIANCE_DOOR_RUN]
         if kind is not None:
-            appliance_geo.sync_opening_appliance(opening_obj, kind, span)
+            cage = appliance_geo.sync_opening_appliance(opening_obj, kind,
+                                                        span)
+            # Panels on a refrigerator in an opening follow the opening
+            # the way a door would, so they are laid out again with it.
+            if (door_run is not None and cage is not None
+                    and cage.get('APPLIANCE_PANEL_STRUCTURE')):
+                from . import appliance_panels
+                appliance_panels.rebuild(cage)
         else:
             appliance_geo.remove_opening_appliance(opening_obj)
+
+    def _appliance_door_run(self, layout, rect, op_props):
+        """(x0, x1, z0, z1, face_y) of the door a refrigerator opening
+        would take, in the opening's own space: the frame opening, the
+        fillers included, plus the cabinet's overlays (inset doors come
+        out the inset size), with face_y the door's outer face. Panels
+        on the refrigerator are laid out over it, so they line up with
+        the doors above and keep the same reveal at the rail."""
+        cab = self.obj.face_frame_cabinet
+        ov = {side: solver.front_overlay(rect, cab, op_props, side)
+              for side in ('left', 'right', 'top', 'bottom')}
+        x0 = rect['reveal_left'] - ov['left']
+        x1 = rect['cage_dim_x'] - rect['reveal_right'] + ov['right']
+        z0 = rect['reveal_bottom'] - ov['bottom']
+        z1 = rect['cage_dim_z'] - rect['reveal_top'] + ov['top']
+        back = (solver._ff_front_y_bay_local(layout)
+                - solver.DOOR_TO_FRAME_GAP + cab.default_door_inset_amount)
+        if x1 - x0 <= 0.0 or z1 - z0 <= 0.0:
+            return None
+        return [x0, x1, z0, z1, back - cab.door_thickness]
 
     def _update_fronts_in_opening(self, opening_obj, layout, rect,
                                   bay_index=None):
@@ -19708,6 +19746,11 @@ HOUSED_APPLIANCE_BY_CLASS = {
     'RefrigeratorCabinet': 'REFRIGERATOR',
     'LaundryCabinet': 'STACKED_LAUNDRY',
 }
+
+# Stamped on a refrigerator opening: the door it would take, in its own
+# space, which panels on its refrigerator are laid over
+# (Cabinet._appliance_door_run, appliance_panels._flush_run).
+APPLIANCE_DOOR_RUN = 'APPLIANCE_DOOR_RUN'
 
 
 class BuiltInTallFaceFrameCabinet(TallFaceFrameCabinet):

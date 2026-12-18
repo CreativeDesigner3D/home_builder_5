@@ -1205,7 +1205,22 @@ def _opening_quick(op):
           _has_refrigerator)),
         ((_act("Refrigerator Changes", 'hb_face_frame.refrigerator_changes'),
           _has_refrigerator),),
+        ((_act("Appliance Panels", 'hb_face_frame.refrigerator_panels'),
+          _refrigerator_panel_ready),
+         (_act("Remove Appliance Panels",
+               'hb_face_frame.remove_refrigerator_panels'),
+          _refrigerator_panelled)),
     ))
+
+
+def _refrigerator_panel_ready(op):
+    from .operators import ops_refrigerator
+    return ops_refrigerator.panel_model(op.id_data) is not None
+
+
+def _refrigerator_panelled(op):
+    from .operators import ops_refrigerator
+    return ops_refrigerator.has_panels(op.id_data)
 
 
 def _takes_refrigerator(op):

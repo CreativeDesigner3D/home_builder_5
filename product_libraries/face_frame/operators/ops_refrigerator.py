@@ -665,6 +665,195 @@ class hb_face_frame_OT_remove_refrigerator(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---- Panels on the refrigerator ----------------------------------------------
+#
+# A panel-ready refrigerator in an opening wears door-style panels laid
+# over the door the opening would take (the cabinet stamps that door on
+# the opening; appliance_panels lays the run over it). The panels are
+# the refrigerator's own, so the panel editor, the detail card and
+# Remove all work on them as on any panelled appliance.
+
+def panel_model(obj):
+    """The refrigerator housed in ``obj`` when it is a refrigerator
+    opening of a face frame cabinet, else None."""
+    from ...common import appliance_geo
+    if obj is None or not obj.get(types_face_frame.TAG_OPENING_CAGE):
+        return None
+    op = obj.face_frame_opening
+    if op.front_type != 'APPLIANCE' or op.appliance_kind != 'REFRIGERATOR':
+        return None
+    model = appliance_geo.opening_appliance(obj)
+    if model is None or model.get('APPLIANCE_TYPE') != 'REFRIGERATOR':
+        return None
+    return model
+
+
+def has_panels(obj):
+    model = panel_model(obj)
+    return bool(model is not None and model.get('Panel Ready'))
+
+
+def _panel_openings(opening, all_bays):
+    """``opening`` first, then with ``all_bays`` every other bay's
+    refrigerator opening in the cabinet."""
+    out = [opening]
+    if all_bays:
+        root = types_face_frame.find_cabinet_root(opening)
+        for bay in _bays(root) if root is not None else ():
+            for node in bay.children_recursive:
+                if node is not opening and panel_model(node) is not None:
+                    out.append(node)
+    return out
+
+
+def _copy_group(src, dst):
+    """Copy a property group field by field, collections item by item."""
+    for prop in src.bl_rna.properties:
+        key = prop.identifier
+        if key == 'rna_type' or prop.is_readonly and prop.type != 'COLLECTION':
+            continue
+        if prop.type == 'COLLECTION':
+            items = getattr(dst, key)
+            items.clear()
+            for item in getattr(src, key):
+                _copy_group(item, items.add())
+        elif prop.type == 'POINTER':
+            continue
+        else:
+            try:
+                setattr(dst, key, getattr(src, key))
+            except (AttributeError, TypeError):
+                pass
+
+
+def add_panels(opening, like=None):
+    """Panel the refrigerator in ``opening``; ``like`` is another panelled
+    refrigerator whose layout it copies. Returns the model or None."""
+    from ...common import appliance_geo
+    from .. import appliance_panels
+    model = panel_model(opening)
+    if model is None:
+        return None
+    props = model.appliance_panels
+    if like is not None and like is not model and like.appliance_panels.sections:
+        with appliance_panels.suspended():
+            _copy_group(like.appliance_panels, props)
+    else:
+        appliance_panels.seed_from_legacy(model)
+        if not props.sections:
+            # Seeded here so the run starts with no margin of its own:
+            # laid over the door, it already has the door's reveals.
+            appliance_panels.seed_preset(
+                model, appliance_geo._panel_config_for(model, appliance_panels),
+                keep_options=False)
+            with appliance_panels.suspended():
+                props.end_reveal = 0.0
+    appliance_geo.set_front_style(model, 'CABINET')
+    return model
+
+
+def remove_panels(opening):
+    """Take the panels off the refrigerator in ``opening``; it wears its
+    own front again. Its panel layout is kept for next time."""
+    from ...common import appliance_geo
+    model = panel_model(opening)
+    if model is None or not model.get('Panel Ready'):
+        return False
+    appliance_geo.set_front_style(model, 'APPLIANCE')
+    return True
+
+
+class hb_face_frame_OT_refrigerator_panels(bpy.types.Operator):
+    bl_idname = "hb_face_frame.refrigerator_panels"
+    bl_label = "Appliance Panels"
+    bl_description = (
+        "Put door-style panels on the panel-ready refrigerator in this "
+        "opening, sized over the opening and its fillers like a door")
+    bl_options = {'UNDO'}
+
+    opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    all_bays: BoolProperty(
+        name="Every Bay",
+        description="Panel the refrigerator in every bay of the cabinet "
+                    "with the same layout",
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+    edit: BoolProperty(
+        name="Edit Panels",
+        description="Open the panel layout once the panels are on",
+        default=True, options={'SKIP_SAVE'},
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return panel_model(context.active_object) is not None
+
+    def _opening(self, context):
+        obj = bpy.data.objects.get(self.opening_name) or context.active_object
+        return obj if panel_model(obj) is not None else None
+
+    def invoke(self, context, event):
+        opening = self._opening(context)
+        if opening is None:
+            return {'CANCELLED'}
+        self.opening_name = opening.name
+        if len(_panel_openings(opening, True)) > 1:
+            return context.window_manager.invoke_props_dialog(self, width=300)
+        return self.execute(context)
+
+    def draw(self, context):
+        col = self.layout.column()
+        col.prop(self, 'all_bays')
+        col.prop(self, 'edit')
+
+    def execute(self, context):
+        opening = self._opening(context)
+        if opening is None:
+            self.report({'WARNING'}, "Select a refrigerator opening")
+            return {'CANCELLED'}
+        openings = _panel_openings(opening, self.all_bays)
+        first = add_panels(opening)
+        done = 1 if first is not None else 0
+        for other in openings[1:]:
+            if add_panels(other, like=first) is not None:
+                done += 1
+        self.report({'INFO'}, "Appliance panels on %d refrigerator(s)" % done)
+        if self.edit and first is not None and not bpy.app.background:
+            with context.temp_override(object=first, active_object=first):
+                bpy.ops.hb_face_frame.add_appliance_panels('INVOKE_DEFAULT')
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_remove_refrigerator_panels(bpy.types.Operator):
+    bl_idname = "hb_face_frame.remove_refrigerator_panels"
+    bl_label = "Remove Appliance Panels"
+    bl_description = (
+        "Take the panels off the refrigerator in this opening (or every "
+        "bay's); it shows its own front again. Nothing else changes")
+    bl_options = {'UNDO'}
+
+    opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    all_bays: BoolProperty(
+        name="Every Bay",
+        description="Take the panels off every bay's refrigerator",
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return has_panels(context.active_object)
+
+    def execute(self, context):
+        opening = (bpy.data.objects.get(self.opening_name)
+                   or context.active_object)
+        if panel_model(opening) is None:
+            return {'CANCELLED'}
+        done = sum(1 for o in _panel_openings(opening, self.all_bays)
+                   if remove_panels(o))
+        self.report({'INFO'}, "Removed panels from %d refrigerator(s)" % done)
+        return {'FINISHED'}
+
+
 def draw_menu_items(layout, context):
     """The opening menu's refrigerator entry, whichever applies."""
     obj = context.active_object
@@ -676,12 +865,22 @@ def draw_menu_items(layout, context):
     elif target(obj) is not None:
         layout.operator("hb_face_frame.add_refrigerator",
                         text="Add Refrigerator...", icon='ADD')
+    if panel_model(obj) is not None:
+        layout.operator("hb_face_frame.refrigerator_panels",
+                        text=("Edit Appliance Panels..." if has_panels(obj)
+                              else "Appliance Panels..."),
+                        icon='MOD_SOLIDIFY')
+        if has_panels(obj):
+            layout.operator("hb_face_frame.remove_refrigerator_panels",
+                            text="Remove Appliance Panels", icon='X')
 
 
 classes = (
     hb_face_frame_OT_add_refrigerator,
     hb_face_frame_OT_refrigerator_changes,
     hb_face_frame_OT_remove_refrigerator,
+    hb_face_frame_OT_refrigerator_panels,
+    hb_face_frame_OT_remove_refrigerator_panels,
 )
 
 register, unregister = bpy.utils.register_classes_factory(classes)
