@@ -6632,8 +6632,16 @@ def _glass_shelf_descriptors(rect, cage_dim_y, qty, setback, z0=0.0,
 
 
 def _is_refrigerator_opening(opening_props):
+    """A refrigerator cabinet's opening, or an appliance opening set to
+    house a refrigerator (Add Refrigerator)."""
     obj = getattr(opening_props, 'id_data', None)
-    return obj is not None and obj.get('SIZE_ROLE') == 'REFRIGERATOR'
+    if obj is None:
+        return False
+    if obj.get('SIZE_ROLE') == 'REFRIGERATOR':
+        return True
+    return (getattr(opening_props, 'front_type', None) == 'APPLIANCE'
+            and getattr(opening_props, 'appliance_kind', None)
+            == 'REFRIGERATOR')
 
 
 def accessory_label_text(item, opening_props=None, opening_height=0.0):
