@@ -289,6 +289,84 @@ def corner_run_through(wall_obj, cabinets, side, next_wall, next_cabinets):
     return gap is not None and abs(gap - along) <= CORNER_MEET_TOL
 
 
+def piecut_one_sided(wall_obj, cabinets, side, props):
+    """The pie-cut base cabinet among these cabinets standing in the
+    square inside corner at ``side`` of their wall when nothing stands
+    along its wing on the wall round the corner. Its laminate top is then
+    built as two straight tops: one through to the corner on this wall
+    and a short one over the wing butting its front edge. None
+    otherwise."""
+    unit = _corner_unit(wall_obj, side)
+    if unit is None:
+        return None
+    child, _along, out, _depth = unit
+    if (child not in cabinets or not child.get('IS_CORNER_CABINET')
+            or child.get('CORNER_TYPE') != 'PIECUT'):
+        return None
+    other = hb_types.GeoNodeWall(wall_obj).get_connected_wall(side)
+    if other is None:
+        return None
+    if hb_types.is_curved_wall(wall_obj) or hb_types.is_curved_wall(other.obj):
+        return None
+    turn = (_angled_corner_turn(wall_obj, other.obj) if side == 'right'
+            else _angled_corner_turn(other.obj, wall_obj))
+    if abs(turn - math.pi / 2.0) > math.radians(5.0):
+        return None
+    reach = out + props.countertop_overhang_sides + CORNER_MEET_TOL
+    length = other.get_input('Length')
+    for c in other.obj.children:
+        if (not c.get('IS_FRAMELESS_CABINET_CAGE')
+                or c.get('CABINET_TYPE') not in ('BASE', 'TALL')):
+            continue
+        x0, x1 = get_cabinet_x_range(c)
+        gap = length - x1 if side == 'left' else x0
+        if gap < reach:
+            return None
+    return child
+
+
+def create_wing_top(context, wall_obj, through_top, side, corner, props):
+    """The short laminate top over a one-sided pie-cut corner's wing (see
+    piecut_one_sided), on the wall round the corner: it runs from its
+    finished end, the wing plus the side overhang, to the front edge of
+    ``through_top``, which runs into the corner, and butts it there."""
+    other = hb_types.GeoNodeWall(wall_obj).get_connected_wall(side)
+    _along, out, _along_depth, out_depth = _wing_lengths(corner)
+    length = other.get_input('Length')
+    overhang = props.countertop_overhang_sides
+    if side == 'left':
+        sx, ex = length - out - overhang, length
+    else:
+        sx, ex = 0.0, out + overhang
+    # The same overhang as the top it butts (the doors on the wing face
+    # along the wall, so they can't be measured from the corner alone).
+    front_y = -(out_depth + front_overhang(props, _base_cabinets_on(wall_obj)))
+    back_y = props.countertop_overhang_back
+    z_bot = hb_types.GeoNodeCage(corner).get_input('Dim Z')
+    z_top = z_bot + props.countertop_thickness
+    outline = [(sx, back_y), (sx, front_y), (ex, front_y), (ex, back_y)]
+    verts = ([(x, y, z_bot) for x, y in outline]
+             + [(x, y, z_top) for x, y in outline])
+    faces = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (2, 6, 7, 3),
+             (1, 5, 6, 2), (0, 3, 7, 4)]
+    mesh = bpy.data.meshes.new('Countertop')
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new('Countertop', mesh)
+    obj.parent = other.obj
+    obj['IS_COUNTERTOP'] = True
+    context.scene.collection.objects.link(obj)
+    countertop_common.finish(obj, 'FRAMELESS')
+    butt = 1 if side == 'left' else 0
+    ends = [('FINISHED', 0.0), ('FINISHED', 0.0)]
+    ends[butt] = ('BUTT', 0.0)
+    apply_laminate_build(obj, props, ends)
+    _butt_into(props, obj, butt, _front_in(obj, through_top, side != 'left'),
+               through_top)
+    _into_corner(props, through_top, 0 if side == 'left' else 1)
+    return obj
+
+
 def _corner_front(wall, corner, side, connected, end, far, front_y, overhang):
     """The front edge of a top at the end its corner cabinet stands at,
     from the wall end inward. ``end`` is that end of the top, ``far`` the
@@ -720,13 +798,26 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
     right_corner = cabinets_sorted[-1] if cabinets_sorted[-1].get('IS_CORNER_CABINET') else None
 
     # A top running on into a corner is straight over the corner unit, as
-    # deep as the deeper of it and the run.
+    # deep as the deeper of it and the run (just the unit's own depth on
+    # this wall when it stands alone).
     if not is_back_side:
+        plain = any(not c.get('IS_CORNER_CABINET') for c in cabinets)
         for side, through in (('left', through_left), ('right', through_right)):
             if through:
                 unit = (_corner_unit(wall_obj, side)
                         or _blind_unit(wall_obj, side))
-                std_depth = max(std_depth, unit[-1])
+                std_depth = (max(std_depth, unit[-1]) if plain
+                             else unit[-1])
+        # The corner unit is that end only; alone in its run, its other
+        # end is a plain end.
+        if through_left and left_corner is not None:
+            if right_corner is left_corner:
+                right_corner = None
+            left_corner = None
+        if through_right and right_corner is not None:
+            if left_corner is right_corner:
+                left_corner = None
+            right_corner = None
 
     # Fillers, end panels and applied ends at the run's ends are under
     # the top too; corner ends keep the corner cabinet's own L.
@@ -738,10 +829,9 @@ def create_wall_countertop(context, wall_obj, cabinets, has_left_conn, has_right
         suppress_left = suppress_left or panel_tall_left
         suppress_right = suppress_right or panel_tall_right
         if through_left:
-            start_x, left_corner = 0.0, None
+            start_x = 0.0
         if through_right:
             end_x = hb_types.GeoNodeWall(wall_obj).get_input('Length')
-            right_corner = None
 
     # --- Build the countertop mesh ---
     if is_back_side:
@@ -1529,6 +1619,7 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
         props = hb_project.get_main_scene().hb_frameless
         for run in runs:
             run_tops = []
+            wing_jobs = []
             into_corner = set()
             first = run[0][1][0]
             run_is_back = abs(abs(first.rotation_euler.z) - math.pi) < 0.1
@@ -1556,11 +1647,26 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
                             near = split_cabinets_at_ranges(next_wall, next_cabs)
                             through[1] = bool(near) and runs_in(
                                 wall_obj, group, 'right', next_wall, near[0])
-                    ct = create_wall_countertop(context, wall_obj, group, left_conn, right_conn,
+                    # A pie-cut corner with nothing along its wing: a top
+                    # through to the corner and a short one over the wing.
+                    wings = [None, None]
+                    if uses_laminate_rules(props) and not run_is_back:
+                        for k, side in enumerate(('left', 'right')):
+                            at_end = gi == (0 if k == 0 else len(sub_groups) - 1)
+                            if at_end and not through[k]:
+                                wings[k] = piecut_one_sided(
+                                    wall_obj, group, side, props)
+                                through[k] = wings[k] is not None
+                    ct = create_wall_countertop(context, wall_obj, group,
+                                                left_conn or wings[0] is not None,
+                                                right_conn or wings[1] is not None,
                                                 *through)
                     if ct:
                         ct_count += 1
                         wall_tops.append(ct)
+                        for k, side in enumerate(('left', 'right')):
+                            if wings[k] is not None:
+                                wing_jobs.append((wall_obj, ct, side, wings[k]))
                         if through[0]:
                             into_corner.add((i, 'left'))
                         if through[1]:
@@ -1569,10 +1675,14 @@ class hb_frameless_OT_add_countertops(bpy.types.Operator):
             miter_angled_corners(run_tops)
             if uses_laminate_rules(props):
                 join_corner_tops(props, run_tops)
-                for _wall, tops in run_tops:
-                    for ct in tops:
-                        if ct.get(countertop_common.LAMINATE_KEY):
-                            place_field_joints(ct, props)
+                wing_tops = []
+                for wall_obj, ct, side, corner in wing_jobs:
+                    wing_tops.append(create_wing_top(
+                        context, wall_obj, ct, side, corner, props))
+                    ct_count += 1
+                for ct in wing_tops + [t for _w, tops in run_tops for t in tops]:
+                    if ct.get(countertop_common.LAMINATE_KEY):
+                        place_field_joints(ct, props)
             else:
                 butt_blind_corners(run_tops, into_corner)
 
