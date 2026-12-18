@@ -437,6 +437,20 @@ def left_alone(root):
     return out
 
 
+# The order the change groups are listed in, as the tabs they are on.
+_TAB_ORDER = ("Bay", "Opening", "Opening above")
+
+
+def grouped(rows):
+    """[(tab, rows)] for one bay's changes, a group per tab in tab order,
+    each keeping the order its rows were listed in."""
+    by_tab = {}
+    for entry in rows:
+        by_tab.setdefault(entry[0], []).append(entry)
+    order = list(_TAB_ORDER) + [t for t in by_tab if t not in _TAB_ORDER]
+    return [(tab, by_tab[tab]) for tab in order if tab in by_tab]
+
+
 def summary(root):
     """[(heading, changes)] for every refrigerator bay of the cabinet;
     bays changed the same way share one entry."""
@@ -610,23 +624,23 @@ class hb_face_frame_OT_refrigerator_changes(bpy.types.Operator):
             return
         layout = self.layout
 
-        def line(col, *texts):
-            # Tab, setting, before, now.
-            row = col.split(factor=0.2)
-            row.label(text=texts[0])
-            row = row.split(factor=0.36)
-            row.label(text=texts[1])
+        def line(col, setting, before, now):
+            row = col.split(factor=0.4)
+            row.label(text=setting)
             row = row.split(factor=0.5)
-            row.label(text=texts[2])
-            row.label(text=texts[3])
+            row.label(text=before)
+            row.label(text=now)
 
         for heading, rows in summary(root):
             box = layout.box()
             box.label(text=heading + " changed")
-            col = box.column(align=True)
-            line(col, "Tab", "Setting", "Before", "Now")
-            for entry in rows:
-                line(col, *entry)
+            for tab, entries in grouped(rows):
+                sub = box.box()
+                sub.label(text=tab, icon='DISCLOSURE_TRI_DOWN')
+                col = sub.column(align=True)
+                line(col, "Setting", "Before", "Now")
+                for _tab, setting, before, now in entries:
+                    line(col, setting, before, now)
         box = layout.box()
         box.label(text="Left alone, on the Cabinet tab")
         col = box.column(align=True)
