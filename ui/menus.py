@@ -940,6 +940,26 @@ def is_text_italic(obj):
     return len(body_format) > 0 and all(c.use_italic for c in body_format)
 
 
+def is_text_underlined(obj):
+    """True when every character of an annotation text is underlined."""
+    if not is_annotation_text(obj):
+        return False
+    body_format = obj.data.body_format
+    return len(body_format) > 0 and all(c.use_underline for c in body_format)
+
+
+# Underline weight and drop as a fraction of the text size: a line about
+# as heavy as the letter strokes, just clear of the descenders' baseline.
+UNDERLINE_HEIGHT = 0.06
+UNDERLINE_POSITION = -0.12
+
+
+def set_underline_style(text_data):
+    """Give ``text_data`` the drawing underline weight and position."""
+    text_data.underline_height = UNDERLINE_HEIGHT
+    text_data.underline_position = UNDERLINE_POSITION
+
+
 _STYLE_MISSING_MESSAGE = {
     'BOLD': "No bold version of the annotation font is installed on "
             "this machine",
@@ -976,6 +996,8 @@ def _toggle_text_style(op, context, attr, is_set):
                 op, context, text_data, attr == 'use_bold',
                 attr == 'use_italic'):
             return {'CANCELLED'}
+        if turn_on and attr == 'use_underline':
+            set_underline_style(text_data)
         for char in text_data.body_format:
             setattr(char, attr, turn_on)
         text_data.update_tag()
@@ -1161,11 +1183,27 @@ class HOME_BUILDER_OT_toggle_text_italic(bpy.types.Operator):
                                   is_text_italic)
 
 
+class HOME_BUILDER_OT_toggle_text_underline(bpy.types.Operator):
+    bl_idname = "home_builder.toggle_text_underline"
+    bl_label = "Underline Text"
+    bl_description = "Toggle underline on the selected annotation text"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return len(get_annotation_text_objects(context)) > 0
+
+    def execute(self, context):
+        return _toggle_text_style(self, context, 'use_underline',
+                                  is_text_underlined)
+
+
 def style_text_part(text_data, part, bold, italic, every=True,
-                    match_case=True):
-    """Set bold / italic on the characters of ``text_data`` that spell
-    ``part`` (every occurrence, or only the first). The rest of the text
-    keeps its own style. Returns how many occurrences were styled."""
+                    match_case=True, underline=None):
+    """Set bold / italic (and underline, unless ``underline`` is None) on
+    the characters of ``text_data`` that spell ``part`` (every
+    occurrence, or only the first). The rest of the text keeps its own
+    style. Returns how many occurrences were styled."""
     body = text_data.body
     if not part:
         return 0
@@ -1174,6 +1212,8 @@ def style_text_part(text_data, part, bold, italic, every=True,
     count = 0
     start = 0
     body_format = text_data.body_format
+    if underline:
+        set_underline_style(text_data)
     while True:
         at = hay.find(needle, start)
         if at < 0:
@@ -1181,6 +1221,8 @@ def style_text_part(text_data, part, bold, italic, every=True,
         for i in range(at, min(at + len(needle), len(body_format))):
             body_format[i].use_bold = bold
             body_format[i].use_italic = italic
+            if underline is not None:
+                body_format[i].use_underline = underline
         count += 1
         if not every:
             break
@@ -1191,11 +1233,12 @@ def style_text_part(text_data, part, bold, italic, every=True,
 
 
 class HOME_BUILDER_OT_style_text_part(bpy.types.Operator):
-    """Make part of an annotation text bold and/or italic"""
+    """Make part of an annotation text bold, italic and/or underlined"""
     bl_idname = "home_builder.style_text_part"
-    bl_label = "Bold / Italic Part of Text"
+    bl_label = "Bold / Italic / Underline Part of Text"
     bl_description = ("Make a word or phrase in the selected annotation "
-                      "text bold and/or italic, leaving the rest as it is")
+                      "text bold, italic and/or underlined, leaving the "
+                      "rest as it is")
     bl_options = {'UNDO'}
 
     part: bpy.props.StringProperty(
@@ -1204,6 +1247,7 @@ class HOME_BUILDER_OT_style_text_part(bpy.types.Operator):
                     "the text (e.g. DETAIL:)")
     bold: bpy.props.BoolProperty(name="Bold", default=True)
     italic: bpy.props.BoolProperty(name="Italic", default=False)
+    underline: bpy.props.BoolProperty(name="Underline", default=False)
     every: bpy.props.BoolProperty(
         name="Every Occurrence",
         description="Style every place the phrase appears, not just the "
@@ -1233,10 +1277,11 @@ class HOME_BUILDER_OT_style_text_part(bpy.types.Operator):
         row = layout.row(align=True)
         row.prop(self, 'bold', toggle=True, icon='BOLD')
         row.prop(self, 'italic', toggle=True, icon='ITALIC')
+        row.prop(self, 'underline', toggle=True, icon='UNDERLINE')
         layout.prop(self, 'every')
         layout.prop(self, 'match_case')
         col = layout.column(align=True)
-        col.label(text="Turn both off to make the phrase plain again.",
+        col.label(text="Turn all off to make the phrase plain again.",
                   icon='INFO')
         col.label(text="Retyping the text clears part styling.",
                   icon='BLANK1')
@@ -1252,7 +1297,7 @@ class HOME_BUILDER_OT_style_text_part(bpy.types.Operator):
                 return {'CANCELLED'}
             styled += style_text_part(obj.data, self.part, self.bold,
                                       self.italic, self.every,
-                                      self.match_case)
+                                      self.match_case, self.underline)
         if not styled:
             self.report({'WARNING'},
                         f'"{self.part}" is not in the selected text')
@@ -1373,8 +1418,11 @@ class HOME_BUILDER_MT_text_commands(bpy.types.Menu):
                         icon='BOLD', depress=is_text_bold(obj))
         layout.operator("home_builder.toggle_text_italic", text="Italic",
                         icon='ITALIC', depress=is_text_italic(obj))
+        layout.operator("home_builder.toggle_text_underline",
+                        text="Underline", icon='UNDERLINE',
+                        depress=is_text_underlined(obj))
         layout.operator("home_builder.style_text_part",
-                        text="Bold / Italic Part of Text...",
+                        text="Bold / Italic / Underline Part of Text...",
                         icon='SMALL_CAPS')
         layout.operator("home_builder.set_text_line_spacing",
                         text="Line Spacing...", icon='LINENUMBERS_ON')
@@ -1464,6 +1512,7 @@ classes = (
     HOME_BUILDER_OT_set_text_alignment,
     HOME_BUILDER_OT_toggle_text_bold,
     HOME_BUILDER_OT_toggle_text_italic,
+    HOME_BUILDER_OT_toggle_text_underline,
     HOME_BUILDER_OT_style_text_part,
     HOME_BUILDER_OT_set_text_line_spacing,
     HOME_BUILDER_OT_set_text_background,
