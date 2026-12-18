@@ -136,14 +136,21 @@ def max_length(scene=None):
     return value if value >= MIN_PIECE else MAX_LENGTH
 
 
-def piece_spans(x0, x1, longest=None):
+def piece_spans(x0, x1, longest=None, short_at='end'):
     """[(start, end)]: a run cut into bases no longer than ``longest``
     (MAX_LENGTH when not given). Full lengths first and what is left
     last; a last piece too short to be worth building takes the
-    difference off the one before it."""
+    difference off the one before it.
+
+    ``short_at`` says where the short piece goes: 'end' (last), 'start'
+    (first, the full lengths after it), or 'middle' (between two full
+    lengths, so neither end gets it: both ends are corners)."""
     longest = MAX_LENGTH if longest is None else longest
     if x1 - x0 <= longest + ALIGN_TOL:
         return [(x0, x1)]
+    if short_at == 'start':
+        flipped = piece_spans(-x1, -x0, longest)
+        return [(-end, -start) for start, end in reversed(flipped)]
     spans = []
     start = x0
     while x1 - start > longest + ALIGN_TOL:
@@ -153,6 +160,18 @@ def piece_spans(x0, x1, longest=None):
         start = x1 - MIN_PIECE
         spans[-1] = (spans[-1][0], start)
     spans.append((start, x1))
+    if short_at == 'middle' and len(spans) > 2:
+        # Move the short piece in from the end: the last full length
+        # goes after it.
+        short = spans[-1][1] - spans[-1][0]
+        full = spans[-2][1] - spans[-2][0]
+        a = spans[-2][0]
+        spans[-2:] = [(a, a + short), (a + short, a + short + full)]
+    elif short_at == 'middle' and len(spans) == 2:
+        # Two pieces with a corner at each end: halves, so neither
+        # corner gets a short one.
+        half = (x0 + x1) / 2.0
+        spans = [(x0, half), (half, x1)]
     return spans
 
 
@@ -575,7 +594,16 @@ def create_base_assemblies(context, frame, members, joins=None):
             wall_end[index] = join.through
     reach = [hb_types.GeoNodeCage(f).get_input('Dim X') if f is not None
              else 0.0 for f in fillers]
-    spans = piece_spans(x0 - reach[0], x1 + reach[1], max_length(context.scene))
+    # A short piece is kept out of an inside corner: the long base goes
+    # in first and the short one is added on at the other end.
+    if join_right is not None and join_left is None:
+        short_at = 'start'
+    elif join_right is not None and join_left is not None:
+        short_at = 'middle'
+    else:
+        short_at = 'end'
+    spans = piece_spans(x0 - reach[0], x1 + reach[1],
+                        max_length(context.scene), short_at)
     spans[0] = (x0, spans[0][1])
     spans[-1] = (spans[-1][0], x1)
 
