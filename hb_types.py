@@ -1483,6 +1483,51 @@ def ensure_dimension_leader_extras(ng):
     _invalidate_input_cache(ng)
 
 
+def leader_extra_sign(leader_length):
+    """Factor between the stored 'Leader Extra Start/End' inputs and the
+    value users see, where + always lengthens the arm toward the measured
+    object and - pulls it away from it.
+
+    The stored extra pushes the arm's far end along the leader, and the
+    leader points to whichever side Leader Length is on, so a positive
+    stored extra reaches toward the object for a positive Leader Length
+    and away from it for a negative one. user = stored * sign and
+    stored = user * sign (the sign is its own inverse).
+    """
+    return -1.0 if (leader_length or 0.0) < 0 else 1.0
+
+
+def get_leader_extras_toward(dim):
+    """(start, end) arm extras of a GeoNodeDimension, + toward the
+    measured object. (0, 0) when the dimension has no per-arm extras."""
+    if not dim.has_input('Leader Extra Start'):
+        return 0.0, 0.0
+    sign = leader_extra_sign(dim.get_input('Leader Length'))
+    return ((dim.get_input('Leader Extra Start') or 0.0) * sign,
+            (dim.get_input('Leader Extra End') or 0.0) * sign)
+
+
+def set_leader_extras_toward(dim, start, end, leader_length=None):
+    """Set the arm extras from values where + is toward the measured
+    object, for the dimension's Leader Length (or leader_length, when the
+    caller is about to set a new one)."""
+    if not dim.has_input('Leader Extra Start'):
+        return
+    if leader_length is None:
+        leader_length = dim.get_input('Leader Length')
+    sign = leader_extra_sign(leader_length)
+    dim.set_input('Leader Extra Start', start * sign)
+    dim.set_input('Leader Extra End', end * sign)
+
+
+def set_leader_length_keep_extras(dim, leader_length):
+    """Set Leader Length, keeping each arm extra's meaning (toward / away
+    from the measured object) when the leader moves to the other side."""
+    toward = get_leader_extras_toward(dim)
+    dim.set_input('Leader Length', leader_length)
+    set_leader_extras_toward(dim, toward[0], toward[1], leader_length)
+
+
 DIMENSION_TEXT_GAP_NODE = 'Additional Text Gap'
 # The first version of the gap realized the arms into mesh, which page
 # text placement then measured as text. The current one keeps the arms

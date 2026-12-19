@@ -211,7 +211,9 @@ class HOME_BUILDER_OT_flip_dimensions(bpy.types.Operator):
             if not obj.get('IS_DIMENSION'):
                 continue
             dim = hb_types.GeoNodeDimension(obj)
-            dim.set_input("Leader Length", dim.get_input("Leader Length") * -1)
+            # Arm extras keep pointing toward / away from the object.
+            hb_types.set_leader_length_keep_extras(
+                dim, dim.get_input("Leader Length") * -1)
             dim.set_input("Offset Text Amount", dim.get_input("Offset Text Amount") * -1)
         if context.area:
             context.area.tag_redraw()
@@ -335,7 +337,8 @@ class HOME_BUILDER_OT_adjust_dimension_leader_length(bpy.types.Operator):
                 context, event, self.reference_dim)
             delta = current - self.reference_initial_length
             for dim, initial_length in self.dimensions:
-                dim.set_input("Leader Length", initial_length + delta)
+                hb_types.set_leader_length_keep_extras(
+                    dim, initial_length + delta)
             if context.area:
                 context.area.header_text_set(
                     "Delta: %s | %d dimension(s) | LMB: Confirm | RMB/ESC: Cancel"
@@ -350,7 +353,7 @@ class HOME_BUILDER_OT_adjust_dimension_leader_length(bpy.types.Operator):
 
         elif event.type in {'RIGHTMOUSE', 'ESC'}:
             for dim, initial_length in self.dimensions:
-                dim.set_input("Leader Length", initial_length)
+                hb_types.set_leader_length_keep_extras(dim, initial_length)
             if context.area:
                 context.area.header_text_set(None)
             return {'CANCELLED'}
@@ -530,9 +533,15 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
     tick_thickness: bpy.props.FloatProperty(name="Tick Thickness", default=units.inch(0.05), subtype='DISTANCE')  # type: ignore
     leader_length: bpy.props.FloatProperty(name="Leader Length", default=units.inch(5), subtype='DISTANCE')  # type: ignore
     # Extra length on one arm only, so it can reach further than the
-    # other (e.g. to meet the next dimension's leader).
-    leader_extra_start: bpy.props.FloatProperty(name="Start Leader Extra", default=0.0, subtype='DISTANCE')  # type: ignore
-    leader_extra_end: bpy.props.FloatProperty(name="End Leader Extra", default=0.0, subtype='DISTANCE')  # type: ignore
+    # other (e.g. to meet the next dimension's leader). Shown with one
+    # meaning on every dimension: + toward the measured object, - away
+    # (hb_types.leader_extra_sign converts to the stored inputs).
+    leader_extra_start: bpy.props.FloatProperty(
+        name="Start Leader Extra", default=0.0, subtype='DISTANCE',
+        description="Lengthen (+) the start extension line toward what it measures, or pull it back (-) away from it")  # type: ignore
+    leader_extra_end: bpy.props.FloatProperty(
+        name="End Leader Extra", default=0.0, subtype='DISTANCE',
+        description="Lengthen (+) the end extension line toward what it measures, or pull it back (-) away from it")  # type: ignore
     line_thickness: bpy.props.FloatProperty(name="Line Thickness", default=units.inch(0.05), subtype='DISTANCE')  # type: ignore
     extend_line_amount: bpy.props.FloatProperty(name="Extend Line Amount", default=units.inch(1), subtype='DISTANCE')  # type: ignore
     offset_text: bpy.props.BoolProperty(name="Offset Text from Line")  # type: ignore
@@ -586,7 +595,8 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
                 if not obj.get('IS_DIMENSION'):
                     continue
                 dim = hb_types.GeoNodeDimension(obj)
-                dim.set_input('Leader Length', self.leader_length)
+                hb_types.set_leader_length_keep_extras(
+                    dim, self.leader_length)
 
         if self.set_defaults:
             hb_props.annotation_dimension_tick_length = self.tick_length
@@ -620,9 +630,9 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         d.set_input('Line Thickness', self.line_thickness)
         d.set_input('Text Size', self.text_size)
         d.set_input('Leader Length', self.leader_length)
-        if d.has_input('Leader Extra Start'):
-            d.set_input('Leader Extra Start', self.leader_extra_start)
-            d.set_input('Leader Extra End', self.leader_extra_end)
+        hb_types.set_leader_extras_toward(
+            d, self.leader_extra_start, self.leader_extra_end,
+            self.leader_length)
         d.set_input('Extend Line', self.extend_line_amount)
         d.set_input('Align Text To Curve', self.align_text_to_curve)
         d.set_input('Offset Text From Line', self.offset_text)
@@ -675,8 +685,8 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
             self.text_bold = bool(d.get_input('Bold Text'))
             self.text_italic = bool(d.get_input('Italic Text'))
         if d.has_input("Leader Extra Start"):
-            self.leader_extra_start = d.get_input("Leader Extra Start") or 0.0
-            self.leader_extra_end = d.get_input("Leader Extra End") or 0.0
+            (self.leader_extra_start,
+             self.leader_extra_end) = hb_types.get_leader_extras_toward(d)
         self.tick_length = d.get_input("Tick Length")
         self.tick_thickness = d.get_input("Tick Thickness")
         self.line_thickness = d.get_input("Line Thickness")
@@ -742,7 +752,7 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         row.label(text="Leader Length")
         row.prop(self, 'leader_length', text="")
         row = box.row(align=True)
-        row.label(text="Extra Length")
+        row.label(text="Extra Length (+ closer, - away)")
         row.prop(self, 'leader_extra_start', text="Start")
         row.prop(self, 'leader_extra_end', text="End")
         box.prop(self, 'update_selected_dimensions')
