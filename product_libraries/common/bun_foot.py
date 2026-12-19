@@ -152,10 +152,12 @@ CASTERS = {
         'plate': (2.5, 3.625), 'wheel': 3.0, 'tread': 1.0,
         'lock': False, 'leveler': False,
     },
+    # Set down on its leveling pad, which lifts the wheel 3/8" off the
+    # floor: 3-5/8" floor to plate standing, 3-1/4" when rolled.
     'HEAVY_DUTY': {
-        'name': "Heavy Duty (HDC)", 'height': 3.875,
+        'name': "Heavy Duty (HDC)", 'height': 3.625,
         'plate': (3.5, 3.5), 'wheel': 2.5, 'tread': 1.25,
-        'lock': False, 'leveler': True,
+        'lock': False, 'leveler': True, 'wheel_lift': 0.375,
     },
 }
 CASTER_TAG = 'HB_CASTER'
@@ -311,9 +313,10 @@ def build_caster(mesh, caster_key, height):
         x0 = cx + side * gap
         x1 = x0 + side * cheek
         _box(bm, min(x0, x1), max(x0, x1), cy - fork_y, cy + fork_y,
-             wheel_r - inch(0.25), top - plate - inch(0.25))
-    # Wheel on the floor.
-    _cylinder(bm, wheel_r, tread, (cx, cy, wheel_r), 'X')
+             wheel_r + inch(c.get('wheel_lift', 0.0)) - inch(0.25), top - plate - inch(0.25))
+    # Wheel on the floor (held off it by a leveling pad that is down).
+    lift = inch(c.get('wheel_lift', 0.0))
+    _cylinder(bm, wheel_r, tread, (cx, cy, wheel_r + lift), 'X')
     if c['lock']:
         # Brake pedal in front of the wheel, just under the plate.
         _box(bm, cx - inch(0.4), cx + inch(0.4), 0.0, inch(0.45),
