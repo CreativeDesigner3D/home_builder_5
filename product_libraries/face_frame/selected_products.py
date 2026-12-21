@@ -498,26 +498,14 @@ def _wood_top_sided(wt):
 
 
 def _edged(wt):
+    """Still built with the older applied edge band, which picking an
+    edge profile replaces."""
     return (wt.nosing_style == 'NONE' and wt.edge_type != 'NONE'
             and wt.top_type != 'SOLID')
 
 
-def _edge_on(side):
-    return lambda wt: _edge_side(wt) and getattr(wt, 'edge_' + side)
-
-
-def _unbanded(wt):
-    """No applied edge band: none picked, or a solid top, whose edge is
-    cut into the slab (the edge profile covers it)."""
-    return wt.edge_type == 'NONE' or wt.top_type == 'SOLID'
-
-
 def _nosed(wt):
-    return _unbanded(wt) and wt.nosing_style != 'NONE'
-
-
-def _edge_side(wt):
-    return _edged(wt) and _wood_top_sided(wt)
+    return wt.nosing_style != 'NONE'
 
 
 def _nosing_side(wt):
@@ -567,31 +555,12 @@ WOOD_TOP_FIELDS = (
         ('distance', 'corner_back_left', "Back Left"),
         ('distance', 'corner_back_right', "Back Right"),
     )}),
-    ('group', 'ff_wood_top_edge', "Edge", {
-        'when': lambda wt: wt.nosing_style == 'NONE' and wt.top_type != 'SOLID',
-        'summary': lambda wt: _enum_label(wt, 'edge_type'), 'fields': (
-            ('enum', 'edge_type', "Edge"),
-            ('distance', 'edge_thickness', "Thickness", {'when': _edged}),
-            ('bool', 'edge_front', "Front", {'when': _edge_side}),
-            ('bool', 'edge_back', "Back", {'when': _edge_side}),
-            ('bool', 'edge_left', "Left", {'when': _edge_side}),
-            ('bool', 'edge_right', "Right", {'when': _edge_side}),
-        )}),
-    ('group', 'ff_wood_top_edge_ends', "Edge Ends", {
-        'when': _edge_side, 'fields': (
-            ('distance', 'edge_front_trim_left', "Front - Left", {'when': _edge_on('front')}),
-            ('distance', 'edge_front_trim_right', "Front - Right", {'when': _edge_on('front')}),
-            ('distance', 'edge_back_trim_left', "Back - Left", {'when': _edge_on('back')}),
-            ('distance', 'edge_back_trim_right', "Back - Right", {'when': _edge_on('back')}),
-            ('distance', 'edge_left_trim_front', "Left - Front", {'when': _edge_on('left')}),
-            ('distance', 'edge_left_trim_back', "Left - Back", {'when': _edge_on('left')}),
-            ('distance', 'edge_right_trim_front', "Right - Front", {'when': _edge_on('right')}),
-            ('distance', 'edge_right_trim_back', "Right - Back", {'when': _edge_on('right')}),
-        )}),
     ('group', 'ff_wood_top_nosing', "Edge Profile", {
-        'when': _unbanded,
-        'summary': lambda wt: _enum_label(wt, 'nosing_style'), 'fields': (
+        'summary': lambda wt: ("Older applied edge" if _edged(wt)
+                               else _enum_label(wt, 'nosing_style')), 'fields': (
             ('enum', 'nosing_style', "Profile"),
+            ('label', None, "Pick a profile to replace the older edge",
+             {'when': _edged}),
             ('distance', 'nosing_height', "Height", {'when': _nosed}),
             ('enum', 'bottom_style', "Bottom Profile", {'when': _bottom_profile}),
             ('label', None, "Bottom profile does not fit", {'when': _bottom_misfit}),

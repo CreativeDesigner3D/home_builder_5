@@ -1319,45 +1319,18 @@ class hb_face_frame_OT_wood_top_prompts(bpy.types.Operator):
         col.prop(wt, 'top_type')
         col.prop(wt, 'thickness')
         col.separator()
-        # Applied edge: the top splits into a core board plus a separate
-        # edge band. Off while a milled nosing is set - both work the
-        # same edges.
-        # A solid top's edge is cut into the slab, so it has none.
         solid = wt.top_type == 'SOLID'
-        edge_col = col.column(align=True)
-        edge_col.use_property_split = True
-        edge_col.enabled = wt.nosing_style == 'NONE'
-        if not solid:
-            edge_col.prop(wt, 'edge_type')
-        if wt.edge_type != 'NONE' and not solid:
-            edge_col.prop(wt, 'edge_thickness')
-        if wt.edge_type != 'NONE' and not shaped and not solid:
-            row = edge_col.row(align=True)
-            row.label(text="Edge Sides:")
-            row = edge_col.row(align=True)
-            row.prop(wt, 'edge_front', text="Front", toggle=True)
-            row.prop(wt, 'edge_back', text="Back", toggle=True)
-            row.prop(wt, 'edge_left', text="Left", toggle=True)
-            row.prop(wt, 'edge_right', text="Right", toggle=True)
-            # End trims: shorten a band (the core fills in) or run it
-            # past the top (negative).
-            for side, ends in (('front', ('left', 'right')),
-                               ('back', ('left', 'right')),
-                               ('left', ('front', 'back')),
-                               ('right', ('front', 'back'))):
-                if not getattr(wt, 'edge_' + side):
-                    continue
-                for end in ends:
-                    edge_col.prop(
-                        wt, f'edge_{side}_trim_{end}',
-                        text=f"{side.capitalize()} Trim {end.capitalize()}")
-        col.separator()
+        # A top from before the edge profiles can still carry the older
+        # applied band; picking a profile replaces it.
+        if (wt.edge_type != 'NONE' and not solid
+                and wt.nosing_style == 'NONE'):
+            col.label(text="Older applied edge: pick a profile to "
+                           "replace it", icon='INFO')
         # Nosing: edge profile from the shelf-nosing set; the
         # extra-height styles take a height of their own. Side toggles
         # pick which edges are milled (exposed sides, not walls).
         nose_col = col.column(align=True)
         nose_col.use_property_split = True
-        nose_col.enabled = wt.edge_type == 'NONE' or solid
         if wt.top_type == 'SOLID':
             # A solid top offers only profiles cut into the slab.
             row = nose_col.split(factor=0.4, align=True)

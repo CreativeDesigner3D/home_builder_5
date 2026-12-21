@@ -16759,6 +16759,14 @@ def _update_wood_top_nosing_style(self, context):
         # Not offered on a solid top; don't let it reset the thickness.
         self.nosing_style = 'NONE'
         return
+    if self.edge_type != 'NONE':
+        # The profile replaces an older applied band, on the same sides.
+        if self.top_type != 'SOLID' and self.nosing_style != 'NONE':
+            for side in ('front', 'back', 'left', 'right'):
+                on = getattr(self, 'edge_' + side)
+                if getattr(self, 'nosing_' + side) != on:
+                    setattr(self, 'nosing_' + side, on)
+        self.edge_type = 'NONE'
     want = wood_top_edge.STYLE_THICKNESS.get(self.nosing_style)
     if want is not None and abs(self.thickness - want) > 0.0001:
         # Writing the thickness runs its own update, which rebuilds.
@@ -16974,12 +16982,12 @@ class Face_Frame_Wood_Top_Props(PropertyGroup):
         description="Mill the nosing on the right edge",
         update=_update_wood_top,
     )  # type: ignore
-    # Applied edge. A veneer-core top is built as a core board plus a
-    # separate edge band (typically 3/4"); the band is its own part so
-    # the shop gets the edge type and can size it on its own. The
-    # overhangs still measure to the outside of the band, so turning
-    # an edge on shrinks the core rather than growing the top. Mutually
-    # exclusive with the milled nosing, which owns the same edges.
+    # Applied edge band, from before the edge profiles. It is no longer
+    # offered: an existing top keeps the band it was built with until an
+    # edge profile is picked, which clears it. A veneer-core top with one
+    # is built as a core board plus a separate edge band (typically
+    # 3/4"), and the overhangs measure to the outside of the band.
+    # Mutually exclusive with the milled nosing, which owns the same edges.
     edge_type: EnumProperty(
         name="Edge",
         items=[
