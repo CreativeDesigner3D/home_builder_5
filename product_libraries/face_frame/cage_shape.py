@@ -13,7 +13,8 @@ proud of the face frame and are left out). The stepped mesh is written
 into the cage's own mesh with the cage modifier switched off - the same
 static-mesh swap shaped parts use - so the modifier's Dim inputs, which
 placement, snapping, dimensions, drawings and pricing read, keep the
-cabinet's nominal size. Edges within 1/4" of the box land on it and
+cabinet's nominal size. Edges within 1/4" of the box land on it, the
+stretch of a blind corner that has no face frame counts as if it did, and
 narrow strips (a stile over the scribe, a division between bays) fold
 into their neighbour; a cabinet whose shape is its box keeps the live
 modifier box.
@@ -39,6 +40,10 @@ _EPS = 0.0008
 # A section edge this close to the cabinet box is taken as the box's
 # own edge: scribes, a 1/4 back and the kick setback stay inside it.
 _SNAP = 0.00635
+# Where a section has no face frame (the blind end of a corner run) it
+# stops short of the box by the frame's thickness in front and the rails'
+# overlap above and below; up to this much still counts as the box.
+_FRAME_SNAP = 0.027
 # Sections at most this wide fold into a neighbour that contains them.
 _SLIVER = 0.0254
 
@@ -127,22 +132,35 @@ def _cage_box(root, to_root):
 
 
 def _boxes(root):
-    """(cabinet box, [visible structural part boxes]), root-local."""
+    """(cabinet box, [visible structural part boxes], [the face frame
+    ones among them]), root-local."""
     to_root = root.matrix_world.inverted()
-    parts = []
+    parts, frame = [], []
     for part in root.children_recursive:
         if part.type != 'MESH' or part.hide_viewport:
             continue
         if part.get('hb_part_role') not in _STRUCTURE_ROLES:
             continue
-        parts.append(_local_box(part, to_root))
-    return _cage_box(root, to_root), parts
+        box = _local_box(part, to_root)
+        parts.append(box)
+        if part.get('hb_part_role') in types_face_frame.FACE_FRAME_PART_ROLES:
+            frame.append(box)
+    return _cage_box(root, to_root), parts, frame
 
 
-def _snap(v, targets):
+def _snap(v, targets, within=_SNAP):
     for t in targets:
-        if abs(v - t) <= _SNAP:
+        if abs(v - t) <= within:
             return t
+    return v
+
+
+def _snap_in(v, lo, hi, within):
+    """v on the box edge it falls short of by up to ``within``."""
+    if lo < v <= lo + within:
+        return lo
+    if hi - within <= v < hi:
+        return hi
     return v
 
 
@@ -209,7 +227,7 @@ def shape_sections(root):
     cab = getattr(root, 'face_frame_cabinet', None)
     if cab is None or cab.cabinet_type == 'PANEL':
         return None
-    (cab_lo, cab_hi), parts = _boxes(root)
+    (cab_lo, cab_hi), parts, frame = _boxes(root)
     raw = _absorb_slivers(_sections(parts))
     if not raw:
         return None
@@ -218,6 +236,17 @@ def shape_sections(root):
     ys, zs = (cab_lo.y, cab_hi.y), (cab_lo.z, cab_hi.z)
     sections = []
     for i, (x0, x1, (y0, y1, z0, z1)) in enumerate(raw):
+        mid = (x0 + x1) * 0.5
+        if frame and not any(lo.x <= mid <= hi.x for lo, hi in frame):
+            full = (_snap_in(y0, *ys, _FRAME_SNAP), _snap(y1, ys),
+                    _snap_in(z0, *zs, _FRAME_SNAP),
+                    _snap_in(z1, *zs, _FRAME_SNAP))
+            if _same(full, ys + zs):
+                y0, y1, z0, z1 = full
+                if i == 0:
+                    x0 = _snap(x0, (cab_lo.x,), _FRAME_SNAP)
+                if i == len(raw) - 1:
+                    x1 = _snap(x1, (cab_hi.x,), _FRAME_SNAP)
         if i == 0:
             x0 = _snap(x0, (cab_lo.x,))
         if i == len(raw) - 1:
