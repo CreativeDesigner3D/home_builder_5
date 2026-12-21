@@ -2208,6 +2208,19 @@ class Frameless_Cabinet_Style(PropertyGroup):
             mat = mat or m.load_material(INTERIOR_MATERIAL)
         return mat, m.rotated_variant(mat)
 
+    def front_edge_color_name(self):
+        """Name of the colour the fronts are banded in: the Front
+        Edgebanding pick, through Match to the front material, then the
+        cabinet material. None for a custom band (its sizes are unknown)."""
+        m = _sheet_materials()
+        for pick in (self.front_edge_material, self.front_material,
+                     self.sheet_material):
+            if pick == CUSTOM_MATERIAL:
+                return None
+            if pick not in ('', m.MATCH):
+                return pick
+        return m.DEFAULT_MATERIAL
+
     def get_front_material(self):
         finish, _ = self.get_finish_material()
         mat = self._sheet(self.front_material, finish)
@@ -2491,6 +2504,25 @@ class HB_UL_door_styles(UIList):
             row.label(text="", icon='MESH_PLANE')
         else:
             row.label(text="", icon='MOD_LATTICE')
+
+
+def edge_colors_by_3mm(context):
+    """(colours not made in 3mm, colours that are) over the room's
+    cabinet styles' front banding, sorted. A custom band counts as made
+    in 3mm (its sizes are unknown, so nothing is taken away)."""
+    m = _sheet_materials()
+    lacking, made = set(), set()
+    try:
+        styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
+    except Exception:
+        styles = ()
+    for style in styles:
+        name = style.front_edge_color_name()
+        if name is not None and name in m.NO_3MM_EDGE_COLORS:
+            lacking.add(name)
+        else:
+            made.add(name or CUSTOM_MATERIAL)
+    return sorted(lacking), sorted(made)
 
 
 class Frameless_Door_Style(PropertyGroup):
@@ -2819,6 +2851,28 @@ class Frameless_Door_Style(PropertyGroup):
                 "Panel Material", self.resolve_panel_material(front_obj, front_mat))
         return True
 
+    def _draw_edgeband(self, col, context):
+        """Offer only the band thicknesses the room's front colours are
+        made in. When none of them comes in 3mm, a 1mm style shows the
+        size as a label; a style already set to 3mm keeps its dropdown
+        with a warning, so it can be put back to 1mm."""
+        lacking, made = edge_colors_by_3mm(context)
+        if lacking and not made:
+            if self.door_edgeband == '1MM':
+                col.label(text="Edgebanding: 1mm (%s not made in 3mm)"
+                          % ", ".join(lacking))
+                return
+            col.prop(self, "door_edgeband", text="Edgebanding")
+            warn = col.box()
+            warn.alert = True
+            warn.label(text="%s not made in 3mm edgebanding"
+                       % ", ".join(lacking), icon='ERROR')
+            return
+        col.prop(self, "door_edgeband", text="Edgebanding")
+        if lacking and self.door_edgeband == '3MM':
+            col.label(text="%s not made in 3mm" % ", ".join(lacking),
+                      icon='INFO')
+
     def draw_door_style_ui(self, layout, context):
         """Draw the UI for this door style."""
         box = layout.box()
@@ -2827,7 +2881,7 @@ class Frameless_Door_Style(PropertyGroup):
         col = box.column(align=True)
         col.prop(self, "front_style", text="Front Style")
         col.prop(self, "panel_type", text="Door Panel")
-        col.prop(self, "door_edgeband", text="Edgebanding")
+        self._draw_edgeband(col, context)
         col.prop(self, "grain_match", text="Grain")
 
         # Assign button
