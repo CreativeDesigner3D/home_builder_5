@@ -127,11 +127,16 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
             _draw_bottom_finish(layout, 'PART', "Bottom Finish:")
             layout.separator()
         elif side is not None:
-            _draw_finish_conditions(layout, 'PART', side.title() + " Finish:",
+            _draw_finish_conditions(layout, 'PART',
+                                    side.replace('_', ' ').title() + " Finish:",
                                     panels=side in ops_finished_ends.PANEL_SIDES,
-                                    auto=(side in ('LEFT', 'RIGHT', 'BACK')
-                                          or (side == 'TOP' and ops_finished_ends
-                                              .takes_finished_bottom(obj.parent))
+                                    auto=(side in exposure.SIDES + exposure.BACKS
+                                          or (side == 'TOP' and obj.parent is not None
+                                              and (ops_finished_ends
+                                                   .takes_finished_bottom(obj.parent)
+                                                   or (exposure.is_corner(obj.parent)
+                                                       and exposure.takes_auto_top(
+                                                           obj.parent))))
                                           or (side == 'BOTTOM' and obj.parent is not None
                                               and exposure.takes_auto_bottom(
                                                   obj.parent))))

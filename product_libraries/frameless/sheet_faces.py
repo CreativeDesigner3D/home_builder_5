@@ -19,7 +19,7 @@ TWO_SIDED_MATERIALS = frozenset(name.lower() for name in (
 
 # On a two-sided board these are finished only once marked: nobody sees
 # the outside of a top, bottom or back until someone says they will.
-_MARKED_ONLY_ROLES = ('TOP', 'BOTTOM', 'BACK')
+_MARKED_ONLY_ROLES = ('TOP', 'BOTTOM', 'BACK', 'LEFT_BACK', 'RIGHT_BACK')
 
 # The frame of a base assembly is structure under the cabinets, never a
 # show face: it stays in the interior material whatever the cabinet wears.

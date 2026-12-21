@@ -494,6 +494,9 @@ FINISH_SIDE_ROLES = {
     'LEFT': 'LEFT_SIDE',
     'RIGHT': 'RIGHT_SIDE',
     'BACK': 'BACK',
+    # A corner cabinet has a back along each wall.
+    'LEFT_BACK': 'LEFT_BACK',
+    'RIGHT_BACK': 'RIGHT_BACK',
     'TOP': 'TOP',
     'BOTTOM': 'BOTTOM',
 }
@@ -627,6 +630,7 @@ class hb_frameless_OT_set_finish_condition(bpy.types.Operator):
         name="Side",
         items=[('PART', "Selected Parts", "The carcass parts selected"),
                ('LEFT', "Left", ""), ('RIGHT', "Right", ""), ('BACK', "Back", ""),
+               ('LEFT_BACK', "Left Back", ""), ('RIGHT_BACK', "Right Back", ""),
                ('TOP', "Top", ""), ('BOTTOM', "Bottom", "")],
         default='PART') # type: ignore
     condition: bpy.props.EnumProperty(
@@ -689,7 +693,8 @@ class hb_frameless_OT_auto_finish_condition(bpy.types.Operator):
         name="Side",
         items=[('PART', "Selected Parts", "The cabinet sides selected"),
                ('LEFT', "Left", ""), ('RIGHT', "Right", ""),
-               ('BACK', "Back", ""), ('TOP', "Top", ""),
+               ('BACK', "Back", ""), ('LEFT_BACK', "Left Back", ""),
+               ('RIGHT_BACK', "Right Back", ""), ('TOP', "Top", ""),
                ('BOTTOM', "Bottom", "")],
         default='PART') # type: ignore
 
