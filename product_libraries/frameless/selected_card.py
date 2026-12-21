@@ -668,7 +668,7 @@ def _manual(side):
 
 def _ends_summary(owner):
     from .operators import ops_finished_ends as fe
-    words = {'FINISHED': "finished", 'SLAB': "slab panel",
+    words = {'FINISHED': "finished", 'SLAB': "applied fin. end",
              '5PIECE': "5-piece panel"}
     said = []
     for side, name in (('LEFT', "Left"), ('RIGHT', "Right"), ('BACK', "Back")):

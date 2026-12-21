@@ -51,12 +51,12 @@ def _register():
         apply='check',
         only=('angled_front', 'front_left_depth', 'front_right_depth',
               'angled_back', 'angled_back_width', 'angled_back_depth'))
-    for side, label in (('LEFT', "Left End Panel"),
-                        ('RIGHT', "Right End Panel"),
-                        ('BACK', "Back Panel")):
+    for side, label in (('LEFT', "Left Applied Fin. End"),
+                        ('RIGHT', "Right Applied Fin. End"),
+                        ('BACK', "Back Applied Fin. End")):
         reg(END + '_' + side, 'hb_frameless.applied_end_prompts', label,
             kwargs={'side': side}, when=_has_end(side))
-    reg(END, 'hb_frameless.applied_end_prompts', "End Panel",
+    reg(END, 'hb_frameless.applied_end_prompts', "Applied Fin. End",
         when=_has_end(''))
 
 

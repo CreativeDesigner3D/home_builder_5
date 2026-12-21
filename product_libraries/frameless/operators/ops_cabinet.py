@@ -615,7 +615,7 @@ class hb_frameless_OT_drop_cabinet_to_countertop(bpy.types.Operator):
 
 class hb_frameless_OT_add_applied_end(bpy.types.Operator):
     bl_idname = "hb_frameless.add_applied_end"
-    bl_label = "Add Applied End"
+    bl_label = "Add Applied Finished End"
     bl_description = "Add an applied finished end panel to the cabinet"
     bl_options = {'UNDO'}
 
@@ -673,7 +673,7 @@ class hb_frameless_OT_add_applied_end(bpy.types.Operator):
         
         # Create the applied end panel
         panel = types_frameless.CabinetPart()
-        panel.create(f'Applied End {side.title()}')
+        panel.create(f'Applied Finished End {side.title()}')
         panel.obj['IS_APPLIED_END_' + side] = True
         panel.obj[solver_frameless.PART_ROLE_KEY] = 'APPLIED_END_' + side
         panel.obj['MENU_ID'] = 'HOME_BUILDER_MT_cabinet_commands'
@@ -862,7 +862,7 @@ class hb_frameless_OT_applied_end_prompts(bpy.types.Operator):
 
 class hb_frameless_OT_remove_applied_end(bpy.types.Operator):
     bl_idname = "hb_frameless.remove_applied_end"
-    bl_label = "Remove Applied End"
+    bl_label = "Remove Applied Finished End"
     bl_description = "Remove an applied finished end panel from the cabinet"
     bl_options = {'UNDO'}
 
