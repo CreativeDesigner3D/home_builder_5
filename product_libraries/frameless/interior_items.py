@@ -229,29 +229,35 @@ def _sync_rollout_heights(interior_obj, item):
 # A bought box has no front of its own: these systems take a drawer front
 # style panel across it, cut from the board its bottom and back are and
 # banded all round. The panel is as wide as the room the box and its slides
-# stand in, level with the underside of the box, and rises past its top.
+# stand in. Its bottom edge drops the same 1/8" below the slide on every
+# size and it rises past the top of the box by what is left.
 # system -> (board finish, band finish)
 _FRONT_LOOK = {
     'AVANTECH': ('Storm Silver Gray', 'Black'),
     'AVANTECH_ILL': ('Storm Silver Gray', 'Black'),
 }
 FRONT_THICKNESS = inch(0.625)
-_FRONT_RISE = inch(0.25)
+_FRONT_DROP = inch(0.125)
+_FRONT_OVERHANG = inch(0.375)
 _FRONT_STEP = inch(0.25)
 
 
 def rollout_front_height(system, box_height):
-    """How tall the front on a roll-out box is: at least 1/4" over the
-    box, taken up to the next 1/4". 0 when the system takes none."""
+    """How tall the front on a roll-out box is: the box (slide bottom to
+    side top) plus 3/8" of overhang, to the nearest 1/4". 0 when the
+    system takes none."""
     if system not in _FRONT_LOOK:
         return 0.0
-    steps = (box_height + _FRONT_RISE) / _FRONT_STEP
-    return math.ceil(steps - 1e-3) * _FRONT_STEP
+    steps = (box_height + _FRONT_OVERHANG) / _FRONT_STEP
+    return max(math.floor(steps + 0.5), 1) * _FRONT_STEP
 
 
 def _front_rise(system, box_height):
     """How far a roll-out's front stands over the top of its box."""
-    return max(rollout_front_height(system, box_height) - box_height, 0.0)
+    height = rollout_front_height(system, box_height)
+    if height <= 0.0:
+        return 0.0
+    return max(height - _FRONT_DROP - box_height, 0.0)
 
 
 def _rollout_front(desc, system):
@@ -267,7 +273,8 @@ def _rollout_front(desc, system):
         'role': 'ROLLOUT_FRONT',
         'name': desc['name'].replace('Box', 'Front'),
         'orientation': 'FRONT',
-        'position': (x - gap, y, z),
+        # Never below the floor of the opening.
+        'position': (x - gap, y, max(z - _FRONT_DROP, min(z, 0.0))),
         'dims': (desc['dims'][0] + gap * 2.0, height, FRONT_THICKNESS),
         'item_index': desc.get('item_index', -1),
         'box_index': desc.get('box_index', -1),
