@@ -535,12 +535,8 @@ def ff_door_face(appliance_obj, dim_y):
     it), on that cabinet's frame -- or the appliance front when the
     appliance is the deeper of the two, so a panel never sinks into it.
     With no cabinet beside it, the style's overlay on the appliance
-    front. A refrigerator in a face frame opening takes the face of the
-    door that opening would hang. None for frameless and other housed
-    appliances (they keep their own rule)."""
-    run = _door_run(appliance_obj)
-    if run is not None:
-        return run[4]
+    front. None for frameless and housed appliances (they keep their
+    own rule)."""
     if _is_frameless(appliance_obj) or _is_housed(appliance_obj):
         return None
     from . import solver_face_frame as solver
@@ -559,31 +555,12 @@ def ff_door_face(appliance_obj, dim_y):
     return front - gap - door_t + inset
 
 
-def _door_run(appliance_obj):
-    """(x0, x1, z0, z1, face_y) in the appliance's own space of the door
-    the face frame opening housing it would take -- the frame opening
-    with its fillers, plus the cabinet's overlays -- or None for any
-    other appliance. The cabinet stamps it on the opening each recalc."""
-    opening = appliance_obj.parent
-    run = opening.get(types_face_frame.APPLIANCE_DOOR_RUN) if opening else None
-    if run is None or len(run) != 5:
-        return None
-    lx, ly, lz = appliance_obj.location
-    x0, x1, z0, z1, face_y = (float(v) for v in run)
-    return (x0 - lx, x1 - lx, z0 - lz, z1 - lz, face_y - ly)
-
-
 def _flush_run(appliance_obj, dim_x, dim_z):
     """(x_lo, x_hi, z_lo, z_hi) of the panel run in the appliance's own
     space. The appliance's front, except for a unit set flush in a
     frameless cabinet opening (the opening says how proud): there the run
     covers the opening the way a door would, over the cabinet sides to a
-    reveal, from the floor to a door gap under the doors above. A
-    refrigerator in a face frame opening is laid out over the door the
-    opening would take (see _door_run)."""
-    run = _door_run(appliance_obj)
-    if run is not None:
-        return run[:4]
+    reveal, from the floor to a door gap under the doors above."""
     opening = appliance_obj.parent
     if (opening is None or opening.get('APPLIANCE_PROUD') is None
             or not opening.get('IS_FRAMELESS_OPENING_CAGE')):

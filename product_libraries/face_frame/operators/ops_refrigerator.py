@@ -753,15 +753,13 @@ def add_panels(opening, like=None):
         with appliance_panels.suspended():
             _copy_group(like.appliance_panels, props)
     else:
+        # Seeded the way the refrigerator's own Appliance Panels does,
+        # so the panels come out the same from either.
         appliance_panels.seed_from_legacy(model)
         if not props.sections:
-            # Seeded here so the run starts with no margin of its own:
-            # laid over the door, it already has the door's reveals.
             appliance_panels.seed_preset(
                 model, appliance_geo._panel_config_for(model, appliance_panels),
                 keep_options=False)
-            with appliance_panels.suspended():
-                props.end_reveal = 0.0
     appliance_geo.set_front_style(model, 'CABINET')
     return model
 
@@ -782,7 +780,8 @@ class hb_face_frame_OT_refrigerator_panels(bpy.types.Operator):
     bl_label = "Appliance Panels"
     bl_description = (
         "Put door-style panels on the panel-ready refrigerator in this "
-        "opening, sized over the opening and its fillers like a door")
+        "opening (or every bay's) and open its Appliance Panels, sized "
+        "from the refrigerator")
     bl_options = {'UNDO'}
 
     opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
