@@ -1047,7 +1047,7 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
       which takes no corner radius.
 
     Strips stop the build-up clearance short of a wall or a butted end,
-    run to a joined one and on under a finished one, where the front
+    and run on under a joined or finished one, where the front
     corner takes the room's corner radius. ``extra`` is length the
     left / right ends are cut over the model, for the parts list.
     ``back`` is 'WALL' or 'FINISHED' (see laminate_back); None keeps the
@@ -1065,8 +1065,8 @@ def apply_laminate_build(obj, props, ends, extra=(0.0, 0.0), back=None):
     radius = corner_radius(props)
     inset, walls, radii = [], [], []
     for kind, scribe in ends:
-        inset.append({'WALL': scribe + gap, 'CORNER': gap, 'BUTT': gap,
-                      'JOIN': 0.0}.get(kind, -1.0))
+        inset.append({'WALL': scribe + gap, 'CORNER': gap,
+                      'BUTT': gap}.get(kind, -1.0))
         walls.append({'WALL': scribe, 'CORNER': 0.0}.get(kind, -1.0))
         radii.append(radius if kind == 'FINISHED' else 0.0)
     old = countertop_common._dict(obj.get(countertop_common.LAMINATE_KEY))

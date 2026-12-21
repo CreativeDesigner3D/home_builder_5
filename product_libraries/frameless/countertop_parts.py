@@ -97,7 +97,7 @@ def laminate_parts(obj):
             add(tag + " Deck", CORE, length, depth, deck, band)
             if rect:
                 piece = (max(rect[0], a), min(rect[1], b), rect[2], rect[3])
-                spec = cc.piece_spec(buildup, i, last, 0.0)
+                spec = cc.buildup_piece_spec(obj, i, last)
                 for role, x0, x1, y0, y1 in cc.buildup_boxes(piece, spec):
                     run, wide = sorted((x1 - x0, y1 - y0), reverse=True)
                     add(f"{tag} Build-Up {role.title()}", CORE, run, wide,
