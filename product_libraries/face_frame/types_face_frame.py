@@ -15504,26 +15504,18 @@ class FaceFrameCabinet(GeoNodeCage):
                 x0 -= n_left
                 width += n_left + n_right
             span = (x0, width, z0, height)
-        # Panels on a refrigerator are sized from the refrigerator, the
-        # same wherever it stands. Openings from before that carry the
-        # door run they used to be laid over: drop it and lay the panels
-        # out again from the refrigerator once.
-        resize_panels = APPLIANCE_DOOR_RUN in opening_obj
-        if resize_panels:
-            del opening_obj[APPLIANCE_DOOR_RUN]
+        # Panels on the appliance are laid out again only when it changes
+        # size: any other cabinet rebuild leaves them as they are.
         if kind is not None:
+            from . import appliance_panels
+            was = appliance_geo.opening_appliance(opening_obj)
+            size = appliance_panels._cage_dims(was) if was else None
             cage = appliance_geo.sync_opening_appliance(opening_obj, kind,
                                                         span)
-            if (resize_panels and cage is not None
-                    and cage.get('APPLIANCE_PANEL_STRUCTURE')):
-                from . import appliance_panels
-                props = cage.appliance_panels
-                if props.end_reveal == 0.0:
-                    # Seeded at 0 for the door layout; the refrigerator's
-                    # own panels start at the default reveal.
-                    with appliance_panels.suspended():
-                        props.end_reveal = props.bl_rna.properties[
-                            'end_reveal'].default
+            if (cage is not None and cage is was
+                    and cage.get('APPLIANCE_PANEL_STRUCTURE')
+                    and any(abs(a - b) > 1e-5 for a, b in zip(
+                        size, appliance_panels._cage_dims(cage)))):
                 appliance_panels.rebuild(cage)
         else:
             appliance_geo.remove_opening_appliance(opening_obj)
@@ -19731,8 +19723,9 @@ HOUSED_APPLIANCE_BY_CLASS = {
 }
 
 # Once stamped on a refrigerator opening (the door it would take, which
-# panels on its refrigerator were laid over); now only read to lay those
-# panels out again from the refrigerator (_update_appliance_in_opening).
+# panels on its refrigerator were laid over). Those panels keep that size
+# until they are edited, when they are laid out from the refrigerator
+# (appliance_panels._drop_door_run).
 APPLIANCE_DOOR_RUN = 'APPLIANCE_DOOR_RUN'
 
 

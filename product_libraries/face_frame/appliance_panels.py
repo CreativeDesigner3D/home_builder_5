@@ -1801,6 +1801,20 @@ def show_label_clear_of_panels(appliance_obj):
             child.hide_render = hide
 
 
+def _drop_door_run(appliance_obj, props):
+    """Panels once laid over the door their opening would take carry that
+    run on the opening. Laying them out again sizes them from the
+    refrigerator, like any other; the 0 end reveal they were seeded with
+    becomes the default."""
+    opening = appliance_obj.parent
+    if opening is None or types_face_frame.APPLIANCE_DOOR_RUN not in opening:
+        return
+    del opening[types_face_frame.APPLIANCE_DOOR_RUN]
+    if props.end_reveal == 0.0:
+        with suspended():
+            props.end_reveal = props.bl_rna.properties['end_reveal'].default
+
+
 def rebuild(appliance_obj):
     """Build / resize the appliance's fronts, backers and rails from the
     property groups. In place when the structure is unchanged; teardown +
@@ -1808,6 +1822,7 @@ def rebuild(appliance_obj):
     props = appliance_obj.appliance_panels
     if not props.sections:
         return
+    _drop_door_run(appliance_obj, props)
     # A standalone appliance keeps the style its panels were first built
     # in, so picking another active style later doesn't restyle it.
     if (not _is_frameless(appliance_obj) and not _is_housed(appliance_obj)
