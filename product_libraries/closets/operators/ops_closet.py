@@ -1037,13 +1037,16 @@ class hb_closets_OT_place_starter(bpy.types.Operator,
         self._place_cage_on_wall(context, self._gap_wall, placement_x, width,
                                  gap_start, gap_end)
 
-    def _corner_insets(self, wall, wall_geo, wall_length, wall_thickness):
+    def _corner_insets(self, wall, wall_geo, wall_length, wall_thickness,
+                       on_front=None):
         """(left, right) automatic pull-offs for INSIDE corners on the
         placement side. A connected wall only earns the pull-off when
         it extends into the half-space the closet occupies (front:
         -Y; back: beyond the wall thickness) - outside corners and
         open ends need no relief. Tested via the connected wall's far
         endpoint in this wall's local frame, so any wall angle works."""
+        if on_front is None:
+            on_front = self._place_on_front
         insets = [0.0, 0.0]
         inv = wall.matrix_world.inverted()
         for i, direction in enumerate(('left', 'right')):
@@ -1060,7 +1063,7 @@ class hb_closets_OT_place_starter(bpy.types.Operator,
                 corner = Vector((0.0 if direction == 'left'
                                  else wall_length, 0.0, 0.0))
                 far = a if (a - corner).length > (b - corner).length else b
-                if self._place_on_front:
+                if on_front:
                     inside = far.y < -1e-4
                 else:
                     inside = far.y > wall_thickness + 1e-4
@@ -1269,18 +1272,20 @@ class hb_closets_OT_place_starter(bpy.types.Operator,
 
         # Snapping the way the reference's drop_corner did: the cursor is the
         # unit's LEFT edge on the snap grid. Within 5" of the left end
-        # of the gap it pulls to it; with the cursor within 5" of the
-        # gap's center it centers; running past the right end it stops
-        # there; anywhere else it stands where the cursor is.
+        # of the gap it pulls to it; running past the right end it stops
+        # there (before the center is tried, or a short wall could never
+        # take it in its right corner); with the cursor within 5" of the
+        # gap's center it centers; anywhere else it stands where the
+        # cursor is.
         tol = units.inch(5.0)
         grid_x = hb_snap.snap_value_to_grid(
             cursor_x, context.scene.unit_settings)
         if (cursor_x - gap_start) < tol:
             self._gap_snap = 'LEFT'
-        elif abs((gap_start + gap_end) / 2.0 - cursor_x) < tol:
-            self._gap_snap = 'CENTER'
         elif gap_end - (grid_x + size) <= 0.0:
             self._gap_snap = 'RIGHT'
+        elif abs((gap_start + gap_end) / 2.0 - cursor_x) < tol:
+            self._gap_snap = 'CENTER'
         else:
             self._gap_snap = None
 
@@ -1310,10 +1315,8 @@ class hb_closets_OT_place_starter(bpy.types.Operator,
             self._gap_snap = 'CENTER'
 
         cage_obj.location.y = 0.0
-        # Dropped anywhere in the right half of the wall the unit turns
-        # -90 so its wings hug that end, as the reference's drop_corner turned it
-        # (left edge past half the wall's length).
-        if placement_x > wall_length / 2.0:
+        if self._corner_turns_right(wall, wall_length, wall_thickness,
+                                    placement_x, size):
             cage_obj.location.x = placement_x + size
             cage_obj.rotation_euler = (0, 0, math.radians(-90))
         else:
@@ -1325,6 +1328,29 @@ class hb_closets_OT_place_starter(bpy.types.Operator,
             placement_x, size)
         if context.area is not None:
             context.area.tag_redraw()
+
+    def _corner_turns_right(self, wall, wall_length, wall_thickness,
+                            placement_x, size):
+        """True when a corner unit at `placement_x` stands with its back
+        corner toward the wall's right end (turned -90) rather than its
+        left. Against one end of the wall it always faces that end,
+        however short the wall is. Reaching both ends it takes the one
+        where another wall turns in. Anywhere else it turns in the right
+        half of the wall, as the reference's drop_corner did (left edge
+        past half the wall's length)."""
+        tol = units.inch(0.125)
+        at_left = placement_x <= tol
+        at_right = placement_x + size >= wall_length - tol
+        if at_left != at_right:
+            return at_right
+        if at_left and at_right:
+            # Corner units only go on the front of a wall, whichever
+            # side the cursor was last on.
+            left, right = self._corner_insets(
+                wall, hb_types.GeoNodeWall(wall), wall_length,
+                wall_thickness, on_front=True)
+            return right > 0.0 and left <= 0.0
+        return placement_x > wall_length / 2.0
 
     # -- Centering a starter over what is under it ----------------------
     # Over a cabinet, appliance, window or closet on the wall that it
