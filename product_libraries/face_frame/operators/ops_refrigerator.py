@@ -7,8 +7,10 @@ opening above takes what is left. Those fields sit on the bay and the
 opening and lean on each other: picking the bay's Flush toe kick widens
 its bottom rail to cover the kick, and with the bottom removed that width
 moves up to the rail over the refrigerator. Here the kick height and the
-rail are written together, which the bay reads as Flush by itself, and
-both are left unlocked so nothing recalculates them.
+rail are written together, which the bay reads as Flush by itself. The
+kick is left unlocked so nothing recalculates it. The rail stays locked:
+it is the bottom rail of the box above, so it follows the cabinet style's
+bottom rail for uppers until a width is typed for it.
 
 Only the bay and the opening are written. The cabinet's refrigerator
 stiles, raised ends and stiles to floor stay as they are. What was there
@@ -20,7 +22,7 @@ import json
 import bpy
 from bpy.props import BoolProperty, FloatProperty, StringProperty
 
-from .. import types_face_frame
+from .. import solver_face_frame, types_face_frame
 from ....units import inch, meter_to_inch
 
 
@@ -154,8 +156,11 @@ def tallest(bay, opening):
         return None
     bp = bay.face_frame_bay
     sp = opening.parent.face_frame_split
-    rails = 0.0
-    for i in range(len(rows) - 1):
+    # The rail over the refrigerator, which the last one becomes.
+    root = types_face_frame.find_cabinet_root(opening)
+    over = solver_face_frame.refrigerator_rail_width(root) or 0.0
+    rails = over
+    for i in range(len(rows) - (2 if over else 1)):
         own = sp.splitter_widths[i] if i < len(sp.splitter_widths) else None
         rails += (own.width if own is not None and own.active
                   else sp.splitter_width)
@@ -254,9 +259,13 @@ def add(root, bay, opening, height, width=0.0, cleats=False):
     # its toe kick type being picked, which would widen the rail.
     bp.kick_height = 0.0
     bp.unlock_kick_height = True
-    bp.unlock_bottom_rail = True
-    bp.bottom_rail_width = 0.0
     rows = _rows(opening)
+    # Without a style to take the rail from, the mid rail's width stands.
+    # A bay that is all refrigerator has no rail over it.
+    rail = (solver_face_frame.refrigerator_rail_width(root) or 0.0
+            if rows else 0.0)
+    bp.unlock_bottom_rail = not rail
+    bp.bottom_rail_width = rail
     if rows:
         above = [_node_props(r) for r in rows[:-1]]
         if above and all(p.unlock_size for p in above):

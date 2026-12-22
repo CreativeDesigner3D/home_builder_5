@@ -135,10 +135,16 @@ def _get_current_width(obj, role, root):
         bay = _find_bay_with_index(root, start)
         return bay.face_frame_bay.top_rail_width if bay else cab.top_rail_width
     if role == types_face_frame.PART_ROLE_BOTTOM_RAIL:
-        start = obj.get('hb_segment_start_bay', 0)
+        start = types_face_frame.rail_bay_index(obj)
         bay = _find_bay_with_index(root, start)
         width = (bay.face_frame_bay.bottom_rail_width
                  if bay else cab.bottom_rail_width)
+        if _over_open_bottom(obj):
+            if width > 0.0:
+                return width
+            # No width of its own: built at the mid rail's.
+            return _get_current_width(
+                obj, types_face_frame.PART_ROLE_BAY_MID_RAIL, root)
         return width + _rail_flush_kick(root, bay)
     if role in (types_face_frame.PART_ROLE_BAY_MID_RAIL,
                 types_face_frame.PART_ROLE_BAY_MID_STILE):
@@ -186,7 +192,7 @@ def _resolve_width_target(obj, role, root):
     if role == types_face_frame.PART_ROLE_BOTTOM_RAIL:
         if cab.corner_type != 'NONE':
             return cab, 'bottom_rail_width'
-        start = obj.get('hb_segment_start_bay', 0)
+        start = types_face_frame.rail_bay_index(obj)
         bay = _find_bay_with_index(root, start)
         return (bay.face_frame_bay, 'bottom_rail_width') if bay else (None, None)
     if role in (types_face_frame.PART_ROLE_BAY_MID_RAIL,
@@ -211,6 +217,21 @@ def get_current_width(obj):
     if root is None:
         return None
     return _get_current_width(obj, role, root)
+
+
+def _over_open_bottom(obj):
+    """True for the bottom rail over an open bottom (a refrigerator). It
+    sits on a split inside one bay: it spans no other bay and has no toe
+    kick in it."""
+    return bool(obj.get('IS_BAY_SPLITTER_RAIL'))
+
+
+def _rail_bay_indices(obj, root, role):
+    """Bay indices a top or bottom rail part spans."""
+    start = types_face_frame.rail_bay_index(obj)
+    if _over_open_bottom(obj):
+        return [start]
+    return _rail_segment_bay_indices(root, start, role)
 
 
 def _rail_segment_bay_indices(root, start_bay_index, role):
@@ -273,8 +294,7 @@ def _flip_unlock_for_role(obj, role, root):
             # Corner cabinets carry the rail width at cabinet level.
             setattr(cab, unlock_attr, True)
             return
-        start = obj.get('hb_segment_start_bay', 0)
-        indices = _rail_segment_bay_indices(root, start, role)
+        indices = _rail_bay_indices(obj, root, role)
         bays = _bays_by_index(root)
         for idx in indices:
             bay = bays.get(idx)
@@ -317,14 +337,14 @@ def _fan_out_value(obj, role, root, value):
             # cabinet-level rail widths directly.
             setattr(cab, attr, value)
             return
-        start = obj.get('hb_segment_start_bay', 0)
-        indices = _rail_segment_bay_indices(root, start, role)
+        indices = _rail_bay_indices(obj, root, role)
         bays = _bays_by_index(root)
         for idx in indices:
             bay = bays.get(idx)
             if bay is not None:
                 v = value
-                if role == types_face_frame.PART_ROLE_BOTTOM_RAIL:
+                if (role == types_face_frame.PART_ROLE_BOTTOM_RAIL
+                        and not _over_open_bottom(obj)):
                     # The typed value is the BUILT wide rail on a FLUSH
                     # cabinet; store the rail's own share, floored at 0
                     # so a value under the kick height can't go negative.
@@ -397,8 +417,7 @@ def _lock_for_role(obj, role, root):
             # Corner cabinets carry the rail width at cabinet level.
             setattr(cab, unlock_attr, False)
             return
-        start = obj.get('hb_segment_start_bay', 0)
-        indices = _rail_segment_bay_indices(root, start, role)
+        indices = _rail_bay_indices(obj, root, role)
         bays = _bays_by_index(root)
         for idx in indices:
             bay = bays.get(idx)
@@ -1091,9 +1110,8 @@ class hb_face_frame_OT_remove_bottom_rail(bpy.types.Operator):
         if root is None:
             self.report({'WARNING'}, "No cabinet root found")
             return {'CANCELLED'}
-        start = obj.get('hb_segment_start_bay', 0)
-        indices = _rail_segment_bay_indices(
-            root, start, types_face_frame.PART_ROLE_BOTTOM_RAIL)
+        indices = _rail_bay_indices(
+            obj, root, types_face_frame.PART_ROLE_BOTTOM_RAIL)
         bays = _bays_by_index(root)
         # One suspend so the per-bay flag writes coalesce into a single
         # recalc - remove_bottom fires _update_cabinet_dim on each write.

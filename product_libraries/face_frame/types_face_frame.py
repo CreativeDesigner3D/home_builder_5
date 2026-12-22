@@ -438,6 +438,20 @@ BAY_BACKING_ROLES = frozenset({
 FACE_FRAME_UNLOCKED_COLOR = (0.95, 0.55, 0.10, 0.6)
 
 
+def rail_bay_index(obj):
+    """Index of the bay whose width settings a top or bottom rail part
+    reads: the first bay of its segment. The rail over an open bottom
+    (a refrigerator) belongs to a split instead, and to that split's own
+    bay."""
+    start = obj.get('hb_segment_start_bay')
+    if start is not None:
+        return start
+    node = bpy.data.objects.get(obj.get('hb_split_node_name') or '')
+    while node is not None and not node.get(TAG_BAY_CAGE):
+        node = node.parent
+    return node.get('hb_bay_index', 0) if node is not None else 0
+
+
 def part_width_is_unlocked(obj):
     """True when this face frame part carries a manual width override (its
     unlock flag is set), so Face Frame selection mode can flag it as
@@ -469,7 +483,7 @@ def part_width_is_unlocked(obj):
         # right-click set_part_width path flips. Either one means overridden.
         if getattr(cab, attr):
             return True
-        start = obj.get('hb_segment_start_bay', 0)
+        start = rail_bay_index(obj)
         bay = None
         for child in root.children:
             if child.get(TAG_BAY_CAGE) and child.get('hb_bay_index') == start:
@@ -3273,6 +3287,15 @@ class FaceFrameCabinet(GeoNodeCage):
                 from . import props_hb_face_frame as ff_props
                 top_target = max(top_target,
                                  ff_props.BREAD_BOARD_MIN_TOP_RAIL)
+            if solver.refrigerator_split(bay_obj) is not None:
+                # The rail over the refrigerator is the bottom rail of
+                # the box above it, so it is an upper's.
+                rail = solver.refrigerator_rail_width(self.obj)
+                if rail:
+                    bottom_target = rail
+                    if bp.unlock_bottom_rail and bp.bottom_rail_width <= 0.0:
+                        # Added before the rail had a width of its own.
+                        bp.unlock_bottom_rail = False
             if not bp.unlock_top_rail:
                 if abs(bp.top_rail_width - top_target) > 1e-6:
                     bp.top_rail_width = top_target

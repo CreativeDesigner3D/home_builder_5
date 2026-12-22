@@ -971,6 +971,41 @@ def bay_x_position(layout, bay_index):
 _REFRIGERATOR_STASH = 'hb_before_refrigerator'
 
 
+def refrigerator_rail_width(root):
+    """Width of the rail over an Add Refrigerator opening: the cabinet
+    style's bottom rail for uppers, or None without a style."""
+    from . import light_rail
+    return light_rail._style_bottom_rail(root)
+
+
+def refrigerator_split(bay_obj):
+    """(split node, opening) when an Add Refrigerator opening runs along
+    the bottom of the bay with something above it, else None."""
+    def children(node):
+        return sorted(
+            (c for c in node.children
+             if c.get('IS_FACE_FRAME_OPENING_CAGE')
+             or c.get('IS_FACE_FRAME_SPLIT_NODE')),
+            key=lambda c: c.get('hb_split_child_index', 0))
+    top = children(bay_obj)
+    if len(top) != 1 or not top[0].get('IS_FACE_FRAME_SPLIT_NODE'):
+        return None
+    split = top[0]
+    if split.face_frame_split.axis != 'H':
+        return None
+    rows = children(split)
+    if len(rows) < 2:
+        return None
+    low = rows[-1]
+    if (not low.get('IS_FACE_FRAME_OPENING_CAGE')
+            or _REFRIGERATOR_STASH not in low):
+        return None
+    op = low.face_frame_opening
+    if op.front_type != 'APPLIANCE' or op.appliance_kind != 'REFRIGERATOR':
+        return None
+    return split, low
+
+
 def _refrigerator_back_top(bay_obj):
     """Height above the bay bottom of the top of the rail capping an Add
     Refrigerator opening along the bottom of the bay, or 0.0 when the
@@ -980,33 +1015,21 @@ def _refrigerator_back_top(bay_obj):
     Cabinet's back starts above its appliance zone (back_bottom_inset),
     so the refrigerator slides in against the wall.
     """
-    def children(node):
-        return sorted(
-            (c for c in node.children
-             if c.get('IS_FACE_FRAME_OPENING_CAGE')
-             or c.get('IS_FACE_FRAME_SPLIT_NODE')),
-            key=lambda c: c.get('hb_split_child_index', 0))
-    top = children(bay_obj)
-    if len(top) != 1 or not top[0].get('IS_FACE_FRAME_SPLIT_NODE'):
+    found = refrigerator_split(bay_obj)
+    if found is None:
         return 0.0
-    split = top[0]
+    split, low = found
     sp = split.face_frame_split
-    if sp.axis != 'H':
-        return 0.0
-    rows = children(split)
-    if len(rows) < 2:
-        return 0.0
-    low = rows[-1]
-    if (not low.get('IS_FACE_FRAME_OPENING_CAGE')
-            or _REFRIGERATOR_STASH not in low):
-        return 0.0
-    op = low.face_frame_opening
-    if op.front_type != 'APPLIANCE' or op.appliance_kind != 'REFRIGERATOR':
-        return 0.0
-    i = len(rows) - 2
-    own = sp.splitter_widths[i] if i < len(sp.splitter_widths) else None
-    rail = own.width if own is not None and own.active else sp.splitter_width
-    return max(0.0, op.size + rail)
+    bp = bay_obj.face_frame_bay
+    if bp.remove_bottom and bp.bottom_rail_width > 0.0:
+        # Built as the bay's bottom rail (see _walk_tree).
+        rail = bp.bottom_rail_width
+    else:
+        i = low.get('hb_split_child_index', 1) - 1
+        own = sp.splitter_widths[i] if i < len(sp.splitter_widths) else None
+        rail = (own.width if own is not None and own.active
+                else sp.splitter_width)
+    return max(0.0, low.face_frame_opening.size + rail)
 
 
 def bay_bottom_z(layout, bay_index):

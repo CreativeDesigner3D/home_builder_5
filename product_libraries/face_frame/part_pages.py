@@ -222,7 +222,7 @@ def _unlocked_get(obj):
         if cab.corner_type != 'NONE':
             return getattr(cab, attr)
         bay = _ops()._find_bay_with_index(
-            root, obj.get('hb_segment_start_bay', 0))
+            root, types_face_frame.rail_bay_index(obj))
         return getattr(bay.face_frame_bay, attr) if bay else getattr(cab, attr)
     split = _ops()._find_owning_split_node(obj)
     if split is None:
