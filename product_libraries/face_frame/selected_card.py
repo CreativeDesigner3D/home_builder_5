@@ -779,6 +779,9 @@ def _cabinet_fields(root, cab):
             ('distance', 'corner_apron_height', "Apron Height",
              {'when': lambda c: _diagonal(c) and c.exterior_config == 'SINK_DOORS'}),
             ('enum', 'exterior_option', "Door Swing", {'when': _pie_cut}),
+            ('enum', 'revolving_pull_side', "Handle Side",
+             {'when': lambda c: (_pie_cut(c)
+                                 and c.exterior_option == 'REVOLVING_DOORS')}),
             ('enum', 'diag_door_swing', "Door Swing", {'when': _diagonal}),
             ('enum', 'interior_option', "Interior", {'when': _corner_interior}),
             ('bool', 'corner_remove_bottom', "Remove Bottom", {'when': _corner_interior}),

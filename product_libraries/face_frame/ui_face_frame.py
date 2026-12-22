@@ -125,6 +125,10 @@ def draw_dimensions(layout, root):
         if cab_props.corner_type == 'PIE_CUT':
             col.label(text="Pie Cut Options")
             col.prop(cab_props, 'exterior_option',  text="Door Swing")
+            if cab_props.exterior_option == 'REVOLVING_DOORS':
+                row = col.row(align=True)
+                row.label(text="Handle Side")
+                row.prop(cab_props, 'revolving_pull_side', expand=True)
             is_upper = root.get('CABINET_TYPE') == 'UPPER'
             col.prop(cab_props, 'exterior_config', text="Config")
             col.prop(cab_props, 'interior_option',  text="Interior")

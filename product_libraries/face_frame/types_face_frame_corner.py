@@ -1294,12 +1294,14 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
 
         # Rotating susan model for the interior option (pie cut and
         # diagonal); replaced on every recalc.
+        reserve = (self._corner_end_reserve
+                   if cab_props.corner_type == 'PIE_CUT'
+                   else self._corner_panel_reserve)
         corner_accessory_models.reconcile_corner_susan(
             self.obj, cab_props, cab_props.corner_type,
             self.obj.get('CABINET_TYPE') or self.default_cabinet_type,
             self._has_toe_kick(),
-            self._corner_panel_reserve(cab_props, 'LEFT'),
-            self._corner_panel_reserve(cab_props, 'RIGHT'))
+            reserve(cab_props, 'LEFT'), reserve(cab_props, 'RIGHT'))
 
         # Applied finished-end panels on the arm ends (Paneled /
         # False FF / Working FF). Runs after the shape recalc so the
@@ -1341,7 +1343,8 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                 else cab_props.right_scribe)
 
     def _corner_end_reserve(self, cab_props, side):
-        """Arm-end reserve used by the diagonal recalc. On top of the
+        """Arm-end reserve used by the diagonal and pie cut recalcs. On
+        top of the
         applied-panel reserve, a FLUSH_X end reserves a band its strip's
         thickness
         outboard of the carcass for its finished strip - overriding the
@@ -1504,10 +1507,19 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         and it carries the covering side's rotation / mirror flags so
         Length runs +Z, Width runs toward the wall and Thickness inboard.
         Z span matches the side it covers.
+
+        Pie cut: the end stile is square to the arm, so the strip is the
+        straight cabinet's (_reconcile_flush_x_strips): the amount counts
+        from the front of the face frame, the strip starts at the frame's
+        back in line with the side, and its top is not cut down by the
+        top scribe.
         """
         amount = (cab_props.left_flush_x_amount if side == 'LEFT'
                   else cab_props.right_flush_x_amount)
-        if amount <= 0.0:
+        pie_cut = cab_props.corner_type == 'PIE_CUT'
+        front_trim = cab_props.face_frame_thickness if pie_cut else 0.0
+        amount -= front_trim
+        if amount <= 1e-6:
             return None
         kf = self._corner_kick_flags(cab_props)
         kick_height = cab_props.toe_kick_height if kf.has_kick else 0.0
@@ -1515,7 +1527,7 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         top_scribe = max(cab_props.top_scribe, 0.0)
         cond = (cab_props.left_finished_end_condition if side == 'LEFT'
                 else cab_props.right_finished_end_condition)
-        top_drop = 0.0 if cond == 'FINISHED' else top_scribe
+        top_drop = 0.0 if cond == 'FINISHED' or pie_cut else top_scribe
         length = cab_props.height - bottom_z - top_drop
         if length <= 0.0:
             return None
@@ -1524,14 +1536,14 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         if side == 'LEFT':
             # Width runs +X, so the origin is the wall-side edge of the
             # strip and it grows forward to corner A.
-            front_x = cab_props.left_depth
+            front_x = cab_props.left_depth - front_trim
             amount = min(amount, front_x)
             return ((front_x - amount, -cab_props.depth, bottom_z),
                     math.radians(-90), False, length, amount, thickness)
         # Width runs -Y; the origin is the wall-side edge and it grows
         # forward (-Y) to corner B.
-        front_y = -cab_props.right_depth
-        amount = min(amount, cab_props.right_depth)
+        front_y = -cab_props.right_depth + front_trim
+        amount = min(amount, -front_y)
         return ((cab_props.width, front_y + amount, bottom_z),
                 math.radians(180), True, length, amount, thickness)
 
@@ -1541,12 +1553,12 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         The corner recalc bypasses the rectangular reconciliation, so
         FaceFrameCabinet._reconcile_flush_x_strips never runs here and a
         FLUSH_X arm end used to produce the drawing callout with no part
-        behind it. Diagonal only for now - the pie cut applies its
-        arm-end reserve at the wall plane, so a strip would stand proud
-        of the side there.
+        behind it. The diagonal and the pie cut hold their sides in by
+        the strip's thickness (_corner_end_reserve); the corner drawer
+        cabinet does not, so it builds none.
         """
         cab_props = self.obj.face_frame_cabinet
-        diagonal = cab_props.corner_type == 'DIAGONAL'
+        takes_strip = cab_props.corner_type in ('DIAGONAL', 'PIE_CUT')
         side_specs = (
             ('LEFT', cab_props.left_finished_end_condition),
             ('RIGHT', cab_props.right_finished_end_condition),
@@ -1562,7 +1574,7 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         for side, condition in side_specs:
             strip = existing.get(side)
             geo = (self._corner_flush_x_geometry(cab_props, side)
-                   if (diagonal and condition == 'FLUSH_X') else None)
+                   if (takes_strip and condition == 'FLUSH_X') else None)
             if geo is None:
                 if strip is not None:
                     bpy.data.objects.remove(strip, do_unlink=True)
@@ -1988,10 +2000,11 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         # kicks, doors are anchored to the inside-corner edges (X=ld,
         # Y=-rd) and are unaffected. An arm end whose finished-end
         # condition carries an applied panel overrides its typed scribe
-        # with a 3/4 reservation for the panel (see
-        # _corner_panel_reserve), mirroring solver.left_scribe_offset.
-        l_scribe = self._corner_panel_reserve(cab_props, 'LEFT')
-        r_scribe = self._corner_panel_reserve(cab_props, 'RIGHT')
+        # with a 3/4 reservation for the panel, and a flush finished end
+        # with its strip's thickness (see _corner_end_reserve), mirroring
+        # solver.left_scribe_offset.
+        l_scribe = self._corner_end_reserve(cab_props, 'LEFT')
+        r_scribe = self._corner_end_reserve(cab_props, 'RIGHT')
 
         z_back_floor = (kick_height + brw) if has_kick else brw
         if open_base:
@@ -2521,16 +2534,19 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             # Pull dispatch for this section. Opens-first modes put the
             # pull on the corner-meeting edge of the named door; bifold
             # modes on the outer (stile-side) edge of the door away from
-            # the hinge. width_sign is -1 for the Mirror-Y left door,
+            # the hinge. Revolving doors turn as one, so either door can
+            # carry it (revolving_pull_side). width_sign is -1 for the Mirror-Y left door,
             # +1 for the right door.
             pull_spec = None
             if ext == 'LEFT_DOOR_OPENS_FIRST':
                 pull_spec = (left_door, left_door_width, -1.0, 'CORNER')
             elif ext == 'RIGHT_DOOR_OPENS_FIRST':
                 pull_spec = (right_door, right_door_width, 1.0, 'CORNER')
-            elif ext in ('BIFOLD_LEFT_SWING', 'REVOLVING_DOORS'):
+            elif (ext == 'BIFOLD_LEFT_SWING'
+                  or (ext == 'REVOLVING_DOORS'
+                      and cab_props.revolving_pull_side != 'LEFT')):
                 pull_spec = (right_door, right_door_width, 1.0, 'OUTER')
-            elif ext == 'BIFOLD_RIGHT_SWING':
+            elif ext in ('BIFOLD_RIGHT_SWING', 'REVOLVING_DOORS'):
                 pull_spec = (left_door, left_door_width, -1.0, 'OUTER')
             pull_door = pull_spec[0] if pull_spec is not None else None
             for door in (left_door, right_door):

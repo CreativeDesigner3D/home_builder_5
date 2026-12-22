@@ -11932,6 +11932,16 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default='LEFT_DOOR_OPENS_FIRST',
         update=_update_corner_option,
     )  # type: ignore
+    revolving_pull_side: EnumProperty(
+        name="Handle Side",
+        description="Which door of a revolving pair carries the handle",
+        items=[
+            ('LEFT', "Left", "The handle goes on the left door"),
+            ('RIGHT', "Right", "The handle goes on the right door"),
+        ],
+        default='RIGHT',
+        update=_update_cabinet_dim,
+    )  # type: ignore
     interior_option: EnumProperty(
         name="Interior Option",
         items=[

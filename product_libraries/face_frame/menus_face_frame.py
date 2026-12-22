@@ -1122,6 +1122,10 @@ class HOME_BUILDER_MT_face_frame_corner_change_opening(bpy.types.Menu):
             layout.props_enum(cab_props, 'diag_door_swing')
         else:
             layout.props_enum(cab_props, 'exterior_option')
+            if cab_props.exterior_option == 'REVOLVING_DOORS':
+                layout.separator()
+                layout.label(text="Handle Side")
+                layout.props_enum(cab_props, 'revolving_pull_side')
 
 
 class HOME_BUILDER_MT_face_frame_change_bay(bpy.types.Menu):

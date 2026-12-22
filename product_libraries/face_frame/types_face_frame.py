@@ -25810,7 +25810,8 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
             'include_thin_finished_bottom',
             'include_thick_finished_bottom', 'include_blocking',
             'back_finished_end_condition', 'back_exposure', 'back_finish_end_auto',
-            'corner_type', 'exterior_option', 'interior_option',
+            'corner_type', 'exterior_option', 'revolving_pull_side',
+            'interior_option',
             'tray_compartment',
         ):
             try:
