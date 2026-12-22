@@ -201,6 +201,11 @@ class home_builder_OT_delete_room(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# Called as fn(context, room_scene, old_name) after a room is renamed, for
+# add-ons that keep things under the room's name.
+ROOM_RENAMED_HOOKS = []
+
+
 class home_builder_OT_rename_room(bpy.types.Operator):
     bl_idname = "home_builder.rename_room"
     bl_label = "Rename Room"
@@ -242,8 +247,20 @@ class home_builder_OT_rename_room(bpy.types.Operator):
             self.report({'WARNING'}, "Cannot rename a layout or detail view")
             return {'CANCELLED'}
         old_name = target.name
-        target.name = self.new_name
-        self.report({'INFO'}, f"Renamed '{old_name}' to '{self.new_name}'")
+        new_name = self.new_name.strip()
+        if not new_name or new_name == old_name:
+            return {'CANCELLED'}
+        target.name = new_name
+        hb = getattr(target, 'home_builder', None)
+        if hb is not None and getattr(hb, 'room_name', '') == old_name:
+            hb.room_name = target.name
+        for hook in list(ROOM_RENAMED_HOOKS):
+            try:
+                hook(context, target, old_name)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+        self.report({'INFO'}, f"Renamed '{old_name}' to '{target.name}'")
         return {'FINISHED'}
 
 
