@@ -4439,13 +4439,26 @@ class hb_face_frame_OT_add_rollout_box(bpy.types.Operator):
         cavity_h = _read_cage_dims(target)['cage_dim_z']
         box_h = (item.rollout_boxes[-1].height if len(item.rollout_boxes)
                  else item.rollout_height)
-        if cavity_h > 0.0 and not types_face_frame.rollout_box_fits(
-                item, cavity_h, box_h):
+        # A gap nobody typed closes up, a ladder hole at a time, to let
+        # the new box in; a typed one stands.
+        gap = item.distance_between
+        if types_face_frame.rollout_gap_is_auto(item, cavity_h):
+            gap = types_face_frame.rollout_auto_gap(
+                item, cavity_h,
+                [b.height for b in item.rollout_boxes] + [box_h])
+        with types_face_frame.suspend_recalc():
+            was, item.distance_between = item.distance_between, gap
+            fits = cavity_h <= 0.0 or types_face_frame.rollout_box_fits(
+                item, cavity_h, box_h)
+            if fits:
+                item.rollout_boxes.add()
+            else:
+                item.distance_between = was
+        if not fits:
             self.report({'WARNING'},
                         "No room for another box in this opening. Remove "
                         "a box or reduce the gap between first")
             return {'CANCELLED'}
-        item.rollout_boxes.add()
         root = types_face_frame.find_cabinet_root(target)
         if root is not None:
             types_face_frame.recalculate_face_frame_cabinet(root)
@@ -4475,7 +4488,13 @@ class hb_face_frame_OT_remove_rollout_box(bpy.types.Operator):
             return {'CANCELLED'}
         item = target_props.interior_items[self.item_index]
         if 0 <= self.box_index < len(item.rollout_boxes):
-            item.rollout_boxes.remove(self.box_index)
+            cavity_h = _read_cage_dims(target)['cage_dim_z']
+            auto = types_face_frame.rollout_gap_is_auto(item, cavity_h)
+            with types_face_frame.suspend_recalc():
+                item.rollout_boxes.remove(self.box_index)
+                if auto:
+                    item.distance_between = types_face_frame.rollout_auto_gap(
+                        item, cavity_h, [b.height for b in item.rollout_boxes])
         root = types_face_frame.find_cabinet_root(target)
         if root is not None:
             types_face_frame.recalculate_face_frame_cabinet(root)

@@ -1289,11 +1289,38 @@ def rollout_box_fits(item, cavity_h, box_h):
     return rollout_stack_height(item, heights) <= cavity_h + _ROLLOUT_FIT_TOL
 
 
+# Roll-out ladders carry their holes 1-1/4" apart, so the gaps between
+# boxes go in those steps. Boxes start five holes apart.
+ROLLOUT_HOLE_STEP = inch(1.25)
+ROLLOUT_GAP = ROLLOUT_HOLE_STEP * 5
+
+
+def rollout_auto_gap(item, cavity_h, heights):
+    """The gap a stack of box ``heights`` takes by itself: 6-1/4", or
+    with that too tall for the opening the widest even gap of whole
+    ladder holes that fits (never less than one)."""
+    n = len(heights) - 1
+    if n < 1 or cavity_h <= 0.0:
+        return ROLLOUT_GAP
+    room = cavity_h + _ROLLOUT_FIT_TOL - item.bottom_gap - sum(heights)
+    holes = math.floor(room / n / ROLLOUT_HOLE_STEP)
+    return ROLLOUT_HOLE_STEP * min(max(holes, 1), 5)
+
+
+def rollout_gap_is_auto(item, cavity_h):
+    """Whether the stack's gap is the one it takes by itself, not one
+    somebody typed."""
+    heights = [b.height for b in item.rollout_boxes]
+    return abs(item.distance_between
+               - rollout_auto_gap(item, cavity_h, heights)) < 1e-5
+
+
 def seed_rollout_boxes(item, cavity_h):
     """Give a new ROLLOUT item as many boxes of the standard height as
-    fit the opening at its gaps - always at least one. Replaces any
-    boxes already seeded."""
+    fit the opening at the starting gap - always at least one. Replaces
+    any boxes already seeded."""
     item.rollout_top_first = True
+    item.distance_between = ROLLOUT_GAP
     item.rollout_boxes.clear()
     first = item.rollout_boxes.add()
     box_h = first.height
