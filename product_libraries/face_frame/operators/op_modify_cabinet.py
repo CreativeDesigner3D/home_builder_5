@@ -346,13 +346,25 @@ def _restore_session(snap):
         if 'location' in state:
             cab.location = state['location']
     for cab_name, bay_states in snap.get('bays', {}).items():
-        for state in bay_states:
-            bay = bpy.data.objects.get(state['bay_name'])
-            if bay is None:
-                continue
-            bp = bay.face_frame_bay
-            bp.unlock_width = state['unlock_width']
-            bp.width = state['width']
+        cab = bpy.data.objects.get(cab_name)
+        if cab is None:
+            continue
+        # The whole row at once, as system writes: one at a time each
+        # width would lock its bay, share out the rest or free a neighbor.
+        guard = id(cab)
+        with types_face_frame.suspend_recalc():
+            types_face_frame._DISTRIBUTING_WIDTHS.add(guard)
+            try:
+                for state in bay_states:
+                    bay = bpy.data.objects.get(state['bay_name'])
+                    if bay is None:
+                        continue
+                    bp = bay.face_frame_bay
+                    bp.width = state['width']
+                    bp.unlock_width = state['unlock_width']
+            finally:
+                types_face_frame._DISTRIBUTING_WIDTHS.discard(guard)
+            types_face_frame.recalculate_face_frame_cabinet(cab)
 
 
 # ---------------------------------------------------------------------------
@@ -1729,7 +1741,9 @@ class _GrabBaseMixin:
             unlock_attr = state['unlock_attr']
             if write_unlock and not getattr(bp, unlock_attr):
                 setattr(bp, unlock_attr, True)
-            setattr(bp, state['attr'], new_value)
+            # A dragged edge already sizes the bays both sides of it.
+            with types_face_frame.bay_anchors_off():
+                setattr(bp, state['attr'], new_value)
             # Compensate write: derive new value from the same delta
             # that drove the primary so the constraint stays satisfied.
             if 'compensate_attr' in state and delta is not None:
@@ -1786,8 +1800,9 @@ class _GrabBaseMixin:
         if state['kind'] == 'BAY':
             bp = obj.face_frame_bay
             unlock_attr = state['unlock_attr']
-            setattr(bp, unlock_attr, state['unlock'])
-            setattr(bp, state['attr'], state['value'])
+            with types_face_frame.bay_anchors_off():
+                setattr(bp, unlock_attr, state['unlock'])
+                setattr(bp, state['attr'], state['value'])
             if 'compensate_attr' in state:
                 setattr(bp, state['compensate_unlock_attr'],
                         state['compensate_unlock'])

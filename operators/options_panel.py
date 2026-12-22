@@ -1560,6 +1560,10 @@ def _field_entries(context, field, owner, x, top, row_w, row_h, s):
         else:
             fkind = 'distance'
             options['readonly'] = not getattr(owner, chip_prop, False)
+            # A row can be open to typing behind a closed padlock.
+            is_open = options.get('open')
+            if options['readonly'] and is_open is not None:
+                options['readonly'] = not is_open(owner)
     remove = options.get('remove')
     # A command about the value, at the row's end: fn(owner) ->
     # (operator, kwargs, icon, tip), or None while it has none.

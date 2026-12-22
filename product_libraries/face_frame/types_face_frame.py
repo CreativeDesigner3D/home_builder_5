@@ -24451,6 +24451,83 @@ def _lock_props(obj, attr):
             else obj.face_frame_split)
 
 
+# Bay anchors are for a width someone gives a bay. Code that sets a row of
+# bay widths itself runs with them off (bay_anchors_off), and so does
+# anything under suspend_recalc.
+_BAY_ANCHORS_OFF = 0
+MIN_ANCHORED_BAY = inch(3.0)
+
+
+@contextmanager
+def bay_anchors_off():
+    """Write bay widths as given: no bay's Anchor moves its neighbors."""
+    global _BAY_ANCHORS_OFF
+    _BAY_ANCHORS_OFF += 1
+    try:
+        yield
+    finally:
+        _BAY_ANCHORS_OFF -= 1
+
+
+def apply_bay_anchor(bay_obj):
+    """Have the bays beside ``bay_obj`` take up the width it was just
+    given, as its Anchor says: LEFT the bay to its right, RIGHT the one to
+    its left, CENTER both by half. The cabinet and every other bay keep
+    their widths, and the bays that moved hold their new ones.
+
+    None when the bay has no anchor (the unlocked bays share, as ever),
+    '' when it was done, else why it could not be -- and then the bay is
+    back at the width that fits."""
+    bp = bay_obj.face_frame_bay
+    anchor = getattr(bp, 'width_anchor', 'NONE')
+    if (anchor == 'NONE' or _BAY_ANCHORS_OFF > 0
+            or _RECALC_SUSPEND_DEPTH > 0):
+        return None
+    root = find_cabinet_root(bay_obj)
+    if root is None:
+        return None
+    bays, consumed, available = bay_width_budget(root)
+    if len(bays) < 2 or bay_obj not in bays:
+        return None
+    index = bays.index(bay_obj)
+    # What the row no longer adds up to is what the neighbors give or take.
+    diff = available - consumed - sum(b.face_frame_bay.width for b in bays)
+    sides = {'LEFT': (1,), 'RIGHT': (-1,), 'CENTER': (-1, 1)}[anchor]
+    takers = [bays[index + s] for s in sides if 0 <= index + s < len(bays)]
+    share = diff / len(sides)
+    reason = ''
+    if len(takers) < len(sides):
+        needs = {'LEFT': "a bay to its right", 'RIGHT': "a bay to its left",
+                 'CENTER': "a bay on each side"}[anchor]
+        reason = ("Bay %d is anchored %s, which needs %s to take up the "
+                  "difference. Pick another Anchor."
+                  % (index + 1, anchor.title(), needs))
+    elif min(t.face_frame_bay.width for t in takers) + share \
+            < MIN_ANCHORED_BAY - 1e-6:
+        reason = ("That would leave the bay beside bay %d narrower than 3\"."
+                  % (index + 1))
+    guard = id(root)
+    with suspend_recalc():
+        _DISTRIBUTING_WIDTHS.add(guard)
+        try:
+            if reason:
+                bp.width += diff
+                return reason
+            was_free = [t for t in takers if not t.face_frame_bay.unlock_width]
+            for t in takers:
+                t.face_frame_bay.width += share
+                t.face_frame_bay.unlock_width = True
+            bp.unlock_width = True
+            # One bay always stays free to fill, or a later change to the
+            # cabinet has nowhere to go. It holds this same width now.
+            if all(b.face_frame_bay.unlock_width for b in bays):
+                (was_free or takers)[0].face_frame_bay.unlock_width = False
+        finally:
+            _DISTRIBUTING_WIDTHS.discard(guard)
+        recalculate_face_frame_cabinet(root)
+    return ''
+
+
 def free_a_locked_neighbor(edited):
     """Keep a row or stack from being locked all the way across.
 

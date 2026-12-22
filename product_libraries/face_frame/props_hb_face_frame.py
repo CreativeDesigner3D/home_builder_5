@@ -8564,6 +8564,19 @@ def _update_front_type(self, context):
     _update_cabinet_dim(self, context)
 
 
+def _say_why(context, title, text):
+    """A small popup for an edit that was turned down."""
+    if bpy.app.background:
+        print("Home Builder: %s: %s" % (title, text))
+        return
+    try:
+        context.window_manager.popup_menu(
+            lambda menu, _c: menu.layout.label(text=text),
+            title=title, icon='INFO')
+    except Exception:
+        print("Home Builder: %s: %s" % (title, text))
+
+
 def _update_bay_width(self, context):
     """Update callback for Face_Frame_Bay_Props.width.
 
@@ -8581,7 +8594,12 @@ def _update_bay_width(self, context):
         return
     if id(root) in types_face_frame._DISTRIBUTING_WIDTHS:
         return  # system write - skip auto-lock and skip recalc
-    # User edit
+    # User edit. An anchored bay moves the bays beside it and no others.
+    held = types_face_frame.apply_bay_anchor(self.id_data)
+    if held is not None:
+        if held:
+            _say_why(context, "Bay Width Not Changed", held)
+        return
     if not self.unlock_width:
         # Auto-lock. Setting unlock_width fires _update_cabinet_dim
         # which triggers recalc, so we don't call recalc directly here.
@@ -9353,8 +9371,9 @@ def _sync_under_cabinet_opening(bay_obj, root):
             cab.width = bay_obj[UCA_SAVED_CAB_WIDTH]
             del bay_obj[UCA_SAVED_CAB_WIDTH]
         if UCA_SAVED_WIDTH in bay_obj:
-            bp.unlock_width = bool(bay_obj[UCA_SAVED_UNLOCK_WIDTH])
-            bp.width = bay_obj[UCA_SAVED_WIDTH]
+            with types_face_frame.bay_anchors_off():
+                bp.unlock_width = bool(bay_obj[UCA_SAVED_UNLOCK_WIDTH])
+                bp.width = bay_obj[UCA_SAVED_WIDTH]
             del bay_obj[UCA_SAVED_WIDTH]
             del bay_obj[UCA_SAVED_UNLOCK_WIDTH]
         return
@@ -9378,8 +9397,9 @@ def _sync_under_cabinet_opening(bay_obj, root):
         if UCA_SAVED_WIDTH not in bay_obj:
             bay_obj[UCA_SAVED_WIDTH] = bp.width
             bay_obj[UCA_SAVED_UNLOCK_WIDTH] = bp.unlock_width
-        bp.unlock_width = True
-        bp.width = appl_width
+        with types_face_frame.bay_anchors_off():
+            bp.unlock_width = True
+            bp.width = appl_width
     elif (cab.corner_type == 'NONE'
           and not cab.unlock_left_depth and not cab.unlock_right_depth):
         # Single square bay: the cabinet is the opening's width, so it
@@ -12140,6 +12160,21 @@ class Face_Frame_Bay_Props(PropertyGroup):
     width: FloatProperty(
         name="Width", default=units.inch(18.0), unit='LENGTH', precision=4,
         update=_update_bay_width,
+    )  # type: ignore
+    width_anchor: EnumProperty(
+        name="Anchor",
+        description="Which part of the bay stays put when its width changes, "
+                    "and so which bays beside it make room",
+        items=[
+            ('NONE', "Off", "Every unlocked bay shares the difference"),
+            ('LEFT', "Left", "The left edge stays put; the bay to the right "
+                             "takes the difference"),
+            ('CENTER', "Center", "The centerline stays put; the bays on both "
+                                 "sides split the difference"),
+            ('RIGHT', "Right", "The right edge stays put; the bay to the "
+                               "left takes the difference"),
+        ],
+        default='NONE',
     )  # type: ignore
     height: FloatProperty(
         name="Height", default=units.inch(34.5), unit='LENGTH', precision=4,

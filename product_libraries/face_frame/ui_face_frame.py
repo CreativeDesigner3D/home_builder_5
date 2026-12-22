@@ -1479,6 +1479,13 @@ def draw_bay_finish_options(layout, bay_obj):
             col.prop(bp, 'finish_bay_flush_top', text="Flush Top")
 
 
+def _has_neighbor_bay(bay_obj):
+    root = types_face_frame.find_cabinet_root(bay_obj)
+    return root is not None and sum(
+        1 for c in root.children
+        if c.get(types_face_frame.TAG_BAY_CAGE)) > 1
+
+
 def draw_bay_properties(layout, bay_obj):
     """All editable properties of a single bay. Used by both the
     sidebar Selection sub-panel and the bay_prompts popup. Includes a
@@ -1510,10 +1517,16 @@ def draw_bay_properties(layout, bay_obj):
     # Width with unlock toggle - field disabled when auto, unlocked when manual
     width_row = col.row(align=True)
     field = width_row.row(align=True)
-    field.enabled = bp.unlock_width
+    several = _has_neighbor_bay(bay_obj)
+    field.enabled = (bp.unlock_width
+                     or (several and bp.width_anchor != 'NONE'))
     field.prop(bp, 'width', text="Width")
     lock_icon = 'UNLOCKED' if bp.unlock_width else 'LOCKED'
     width_row.prop(bp, 'unlock_width', text="", icon=lock_icon)
+    if several:
+        anchor_row = col.row(align=True)
+        anchor_row.label(text="Anchor")
+        anchor_row.prop(bp, 'width_anchor', expand=True)
 
     # Height with unlock toggle - same pattern as width. Greyed out on
     # auto since the recalc owns the value (= cabinet height - toe kick).
@@ -2779,10 +2792,15 @@ def draw_bay_in_prompts(layout, bay_obj):
         unlocked = getattr(bp, f'unlock_{attr}')
         row = col.row(align=True)
         field = row.row(align=True)
-        field.enabled = unlocked
+        anchors = attr == 'width' and _has_neighbor_bay(bay_obj)
+        field.enabled = unlocked or (anchors and bp.width_anchor != 'NONE')
         field.prop(bp, attr, text=attr.capitalize())
         lock_icon = 'UNLOCKED' if unlocked else 'LOCKED'
         row.prop(bp, f'unlock_{attr}', text="", icon=lock_icon)
+        if anchors:
+            anchor_row = col.row(align=True)
+            anchor_row.label(text="Anchor")
+            anchor_row.prop(bp, 'width_anchor', expand=True)
     col.separator()
     cab_type = bay_obj.parent.face_frame_cabinet.cabinet_type if bay_obj.parent else ''
     if cab_type in ('BASE', 'TALL', 'LAP_DRAWER'):

@@ -1313,7 +1313,8 @@ def apply_panel_split_structure(cab_obj, panel_obj, side,
                         if not bp.unlock_width:
                             bp.unlock_width = True
                         if abs(bp.width - e.width) > 1e-6:
-                            bp.width = e.width
+                            with types_face_frame.bay_anchors_off():
+                                bp.width = e.width
                     elif bp.unlock_width:
                         bp.unlock_width = False
             elif add_mid_stile and any(e.override for e in col_entries):

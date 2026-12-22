@@ -1177,9 +1177,17 @@ def _bay_quick(bay_obj, bp):
     ))
 
 
+def _bay_anchored(bp):
+    return bp.width_anchor != 'NONE' and _several_bays(bp)
+
+
 def _bay_fields(bay_obj, bp):
     return (
-        ('locked', 'width', "Width", {'unlock': 'unlock_width'}),
+        # An anchored bay's width is there to be typed: no padlock first.
+        ('locked', 'width', "Width", {'unlock': 'unlock_width',
+                                      'open': _bay_anchored}),
+        ('choices', 'width_anchor', "Anchor",
+         {'cols': 4, 'when': _several_bays}),
         ('locked', 'height', "Height", {'unlock': 'unlock_height'}),
         ('locked', 'depth', "Depth", {'unlock': 'unlock_depth'}),
         ('locked', 'kick_height', "Kick Height",
