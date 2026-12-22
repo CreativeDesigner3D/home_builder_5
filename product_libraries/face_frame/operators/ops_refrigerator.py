@@ -780,8 +780,8 @@ class hb_face_frame_OT_refrigerator_panels(bpy.types.Operator):
     bl_label = "Appliance Panels"
     bl_description = (
         "Put door-style panels on the panel-ready refrigerator in this "
-        "opening (or every bay's) and open its Appliance Panels, sized "
-        "from the refrigerator")
+        "opening (or every bay's) and open its Appliance Panels. They "
+        "line up with the doors above unless sized from the appliance")
     bl_options = {'UNDO'}
 
     opening_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore

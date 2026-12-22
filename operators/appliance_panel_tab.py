@@ -39,7 +39,6 @@ import sys
 import bpy
 import gpu
 
-from .. import hb_types
 from .. import units
 from ..hb_gpu_draw import (
     draw_rect,
@@ -182,9 +181,9 @@ def _panelled(bp):
 
 
 def _cage(bp):
-    """(width, height) of the appliance front, in metres."""
-    cage = hb_types.GeoNodeCage(bp)
-    return (cage.get_input('Dim X') or 0.0, cage.get_input('Dim Z') or 0.0)
+    """(width, height) the panels are laid out over, in metres: the
+    appliance front, or the door its cabinet opening would take."""
+    return ap.run_size(bp)
 
 
 def default_config(bp):
@@ -295,6 +294,8 @@ def _blocks(context, bp):
     out.append(('run_cmds', None))
     if bp.get('APPLIANCE_TYPE') in ap.KICK_APPLIANCE_TYPES:
         out.append(('field', (('run', 0, 'toe_kick'), "Toe Kick", 'SIZE')))
+    if ap.can_line_up(bp):
+        out.append(('field', (('run', 0, 'size_from'), "Size From", 'MENU')))
     # The gaps, one row each and in the order they read on the model:
     # around the outside, then between the columns and between the faces
     # stacked in them. An edge with no size of its own follows Edge Gap,

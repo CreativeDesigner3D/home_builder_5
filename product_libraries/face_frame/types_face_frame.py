@@ -15505,20 +15505,53 @@ class FaceFrameCabinet(GeoNodeCage):
                 width += n_left + n_right
             span = (x0, width, z0, height)
         # Panels on the appliance are laid out again only when it changes
-        # size: any other cabinet rebuild leaves them as they are.
+        # size, or the door they line up with does: any other cabinet
+        # rebuild leaves them as they are.
+        door_run = None
+        if kind == 'REFRIGERATOR' and layout is not None:
+            door_run = self._appliance_door_run(layout, rect,
+                                                opening_obj.face_frame_opening)
         if kind is not None:
             from . import appliance_panels
             was = appliance_geo.opening_appliance(opening_obj)
             size = appliance_panels._cage_dims(was) if was else None
+            run = appliance_panels._door_run(was) if was else None
+        if door_run is not None:
+            opening_obj[APPLIANCE_DOOR_RUN] = door_run
+        elif APPLIANCE_DOOR_RUN in opening_obj:
+            del opening_obj[APPLIANCE_DOOR_RUN]
+        if kind is not None:
             cage = appliance_geo.sync_opening_appliance(opening_obj, kind,
                                                         span)
             if (cage is not None and cage is was
                     and cage.get('APPLIANCE_PANEL_STRUCTURE')
                     and any(abs(a - b) > 1e-5 for a, b in zip(
-                        size, appliance_panels._cage_dims(cage)))):
+                        size + (run or ()),
+                        appliance_panels._cage_dims(cage)
+                        + (appliance_panels._door_run(cage) or ())))):
                 appliance_panels.rebuild(cage)
         else:
             appliance_geo.remove_opening_appliance(opening_obj)
+
+    def _appliance_door_run(self, layout, rect, op_props):
+        """[x0, x1, z0, z1, face_y] of the door a refrigerator opening
+        would take, in the opening's own space: the frame opening, the
+        fillers included, plus the cabinet's overlays (inset doors come
+        out the inset size), with face_y the door's outer face. Panels
+        lined up with the doors are laid out over it, so they keep the
+        same reveal at the rail as the doors above."""
+        cab = self.obj.face_frame_cabinet
+        ov = {side: solver.front_overlay(rect, cab, op_props, side)
+              for side in ('left', 'right', 'top', 'bottom')}
+        x0 = rect['reveal_left'] - ov['left']
+        x1 = rect['cage_dim_x'] - rect['reveal_right'] + ov['right']
+        z0 = rect['reveal_bottom'] - ov['bottom']
+        z1 = rect['cage_dim_z'] - rect['reveal_top'] + ov['top']
+        back = (solver._ff_front_y_bay_local(layout)
+                - solver.DOOR_TO_FRAME_GAP + cab.default_door_inset_amount)
+        if x1 - x0 <= 0.0 or z1 - z0 <= 0.0:
+            return None
+        return [x0, x1, z0, z1, back - cab.door_thickness]
 
     def _update_fronts_in_opening(self, opening_obj, layout, rect,
                                   bay_index=None):
@@ -19722,10 +19755,9 @@ HOUSED_APPLIANCE_BY_CLASS = {
     'LaundryCabinet': 'STACKED_LAUNDRY',
 }
 
-# Once stamped on a refrigerator opening (the door it would take, which
-# panels on its refrigerator were laid over). Those panels keep that size
-# until they are edited, when they are laid out from the refrigerator
-# (appliance_panels._drop_door_run).
+# Stamped on a refrigerator opening: the door it would take, in its own
+# space, which panels lined up with the doors are laid out over
+# (_appliance_door_run, appliance_panels._door_run).
 APPLIANCE_DOOR_RUN = 'APPLIANCE_DOOR_RUN'
 
 

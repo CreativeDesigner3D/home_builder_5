@@ -212,6 +212,16 @@ WIDTH_MODE_ITEMS = [
     ('WIDTH', "Set Width", "Type the panel width; the left and right gaps follow"),
 ]
 
+# What the panels of a refrigerator in a face frame opening are sized
+# from. Any other appliance has only its own front to go by.
+SIZE_FROM_ITEMS = [
+    ('DOORS', "Line Up With Doors", "Size the panels like the door the opening "
+     "would take, so they line up with the doors above"),
+    ('APPLIANCE', "Appliance Size", "Size the panels from the appliance itself"),
+]
+# Between two panels side by side, the gap a pair of doors is hung with.
+DOOR_PAIR_GAP = _I(0.125)
+
 
 # ----------------------------------------------------------------------
 # Property groups
@@ -245,7 +255,7 @@ def _on_width_mode(self, context):
     if (self.width_mode == 'WIDTH' and isinstance(obj, bpy.types.Object)
             and obj.get('IS_APPLIANCE')):
         try:
-            dim_x = _cage_dims(obj)[0]
+            dim_x = run_size(obj)[0]
         except Exception:
             dim_x = 0.0
         if dim_x > 0.0:
@@ -253,6 +263,14 @@ def _on_width_mode(self, context):
             if measured > 0.0:
                 with suspended():
                     self.panel_width = measured
+    _on_change(self, context)
+
+
+def _on_size_from(self, context):
+    if _SUSPEND[0]:
+        return
+    if self.size_from == 'DOORS':
+        _door_gaps(self)
     _on_change(self, context)
 
 
@@ -334,6 +352,10 @@ class Appliance_Panel_Props(PropertyGroup):
                               update=_on_change)  # type: ignore
     reveal_bottom: FloatProperty(name="Bottom", unit='LENGTH', default=-1.0, min=-1.0,
                                  update=_on_change)  # type: ignore
+    size_from: EnumProperty(name="Size From", items=SIZE_FROM_ITEMS, default='DOORS',
+                            description="What the panels of a refrigerator in a cabinet "
+                                        "opening are sized from",
+                            update=_on_size_from)  # type: ignore
     width_mode: EnumProperty(name="Width", items=WIDTH_MODE_ITEMS, default='GAPS',
                              update=_on_width_mode)  # type: ignore
     panel_width: FloatProperty(name="Panel Width", unit='LENGTH', default=_I(22.5),
@@ -535,8 +557,12 @@ def ff_door_face(appliance_obj, dim_y):
     it), on that cabinet's frame -- or the appliance front when the
     appliance is the deeper of the two, so a panel never sinks into it.
     With no cabinet beside it, the style's overlay on the appliance
-    front. None for frameless and housed appliances (they keep their
-    own rule)."""
+    front. Panels lined up with the doors of the face frame opening they
+    stand in take the face of the door that opening would hang. None for
+    frameless and other housed appliances (they keep their own rule)."""
+    run = _door_run(appliance_obj)
+    if run is not None:
+        return run[4]
     if _is_frameless(appliance_obj) or _is_housed(appliance_obj):
         return None
     from . import solver_face_frame as solver
@@ -555,12 +581,96 @@ def ff_door_face(appliance_obj, dim_y):
     return front - gap - door_t + inset
 
 
+def _opening_run(appliance_obj):
+    """(x0, x1, z0, z1, face_y) in the appliance's own space of the door
+    the face frame opening housing it would take -- the frame opening
+    with its fillers, plus the cabinet's overlays -- or None for any
+    other appliance. The cabinet stamps it on the opening each recalc."""
+    opening = appliance_obj.parent
+    run = opening.get(types_face_frame.APPLIANCE_DOOR_RUN) if opening else None
+    if run is None or len(run) != 5:
+        return None
+    lx, ly, lz = appliance_obj.location
+    x0, x1, z0, z1, face_y = (float(v) for v in run)
+    return (x0 - lx, x1 - lx, z0 - lz, z1 - lz, face_y - ly)
+
+
+def _lined_up(appliance_obj):
+    """Whether the panels are sized like doors. Panels built before there
+    was a choice are read from what they are: wider than the appliance is
+    a door layout. New panels line up."""
+    props = appliance_obj.appliance_panels
+    if props.is_property_set('size_from'):
+        return props.size_from == 'DOORS'
+    if not appliance_obj.get('APPLIANCE_PANEL_STRUCTURE'):
+        return True
+    fronts = [c for c in appliance_obj.children if c.get(TAG_FRONT)]
+    return (not fronts
+            or min(c.location.x for c in fronts) < -_I(1.0 / 16.0))
+
+
+def _door_run(appliance_obj):
+    """The opening's door run when the panels line up with the doors."""
+    run = _opening_run(appliance_obj)
+    return run if run is not None and _lined_up(appliance_obj) else None
+
+
+def can_line_up(appliance_obj):
+    """Whether Size From means anything for this appliance."""
+    return _opening_run(appliance_obj) is not None
+
+
+def _door_gaps(props):
+    """Door-sized panels fill the run: the ends and the pair gap that were
+    never given a size take a door's."""
+    with suspended():
+        for key, gap in (('reveal_left', 0.0), ('reveal_right', 0.0),
+                         ('reveal_top', 0.0), ('column_gap', DOOR_PAIR_GAP)):
+            if getattr(props, key) < 0.0:
+                setattr(props, key, gap)
+
+
+def _settle_size_from(appliance_obj, props):
+    """Store what the panels are sized from the first time a refrigerator
+    in a face frame opening is built or edited, so a later default never
+    resizes them."""
+    opening = appliance_obj.parent
+    if (opening is None or appliance_obj.get('APPLIANCE_TYPE') != 'REFRIGERATOR'
+            or not opening.get(types_face_frame.TAG_OPENING_CAGE)):
+        return
+    if (types_face_frame.APPLIANCE_DOOR_RUN not in opening
+            and _lined_up(appliance_obj)):
+        # An opening saved before it carried its door run.
+        root = types_face_frame.find_cabinet_root(opening)
+        if root is not None:
+            types_face_frame.recalculate_face_frame_cabinet(root)
+    if props.is_property_set('size_from') or not can_line_up(appliance_obj):
+        return
+    lined_up = _lined_up(appliance_obj)
+    with suspended():
+        props.size_from = 'DOORS' if lined_up else 'APPLIANCE'
+    if lined_up and not appliance_obj.get('APPLIANCE_PANEL_STRUCTURE'):
+        _door_gaps(props)
+
+
+def run_size(appliance_obj):
+    """(width, height) of the run the panels are laid out over."""
+    dim_x, _dim_y, dim_z = _cage_dims(appliance_obj)
+    x0, x1, z0, z1 = _flush_run(appliance_obj, dim_x, dim_z)
+    return x1 - x0, z1 - z0
+
+
 def _flush_run(appliance_obj, dim_x, dim_z):
     """(x_lo, x_hi, z_lo, z_hi) of the panel run in the appliance's own
     space. The appliance's front, except for a unit set flush in a
     frameless cabinet opening (the opening says how proud): there the run
     covers the opening the way a door would, over the cabinet sides to a
-    reveal, from the floor to a door gap under the doors above."""
+    reveal, from the floor to a door gap under the doors above; and a
+    refrigerator in a face frame opening whose panels line up with the
+    doors, laid out over the door the opening would take."""
+    run = _door_run(appliance_obj)
+    if run is not None:
+        return run[:4]
     opening = appliance_obj.parent
     if (opening is None or opening.get('APPLIANCE_PROUD') is None
             or not opening.get('IS_FRAMELESS_OPENING_CAGE')):
@@ -1801,20 +1911,6 @@ def show_label_clear_of_panels(appliance_obj):
             child.hide_render = hide
 
 
-def _drop_door_run(appliance_obj, props):
-    """Panels once laid over the door their opening would take carry that
-    run on the opening. Laying them out again sizes them from the
-    refrigerator, like any other; the 0 end reveal they were seeded with
-    becomes the default."""
-    opening = appliance_obj.parent
-    if opening is None or types_face_frame.APPLIANCE_DOOR_RUN not in opening:
-        return
-    del opening[types_face_frame.APPLIANCE_DOOR_RUN]
-    if props.end_reveal == 0.0:
-        with suspended():
-            props.end_reveal = props.bl_rna.properties['end_reveal'].default
-
-
 def rebuild(appliance_obj):
     """Build / resize the appliance's fronts, backers and rails from the
     property groups. In place when the structure is unchanged; teardown +
@@ -1822,7 +1918,7 @@ def rebuild(appliance_obj):
     props = appliance_obj.appliance_panels
     if not props.sections:
         return
-    _drop_door_run(appliance_obj, props)
+    _settle_size_from(appliance_obj, props)
     # A standalone appliance keeps the style its panels were first built
     # in, so picking another active style later doesn't restyle it.
     if (not _is_frameless(appliance_obj) and not _is_housed(appliance_obj)
@@ -2014,6 +2110,7 @@ def _stamp(appliance_obj, props, key, faces, backers, rails):
         'rail_top_width': props.rail_top_width,
         'rail_bottom_width': props.rail_bottom_width,
         'width_mode': props.width_mode, 'panel_width': props.panel_width,
+        'size_from': props.size_from,
         'faces': {str(i): list(r) for i, r in faces.items()},
         'backers': {str(i): list(r) for i, r in backers.items()}})
     if props.has_rails() and rails:
@@ -2056,6 +2153,16 @@ def apply_spec(appliance_obj, spec):
         props.weight_max_lb = float(w) if isinstance(w, (int, float)) else 0.0
         it = (spec.get('install_type') or '').lower()
         props.install_type = 'FLUSH_INSET' if 'inset' in it and 'overlay' not in it else 'OVERLAY'
+        if can_line_up(appliance_obj):
+            # The guide's sizes are the appliance's own, spaced by the
+            # guide, so the gaps a door run filled in give way to it.
+            if _lined_up(appliance_obj):
+                for key, gap in (('reveal_left', 0.0), ('reveal_right', 0.0),
+                                 ('reveal_top', 0.0),
+                                 ('column_gap', DOOR_PAIR_GAP)):
+                    if abs(getattr(props, key) - gap) < 1e-6:
+                        setattr(props, key, -1.0)
+            props.size_from = 'APPLIANCE'
         dim_x = spec.get('appliance_dim_x_m')
         if dim_x:
             try:

@@ -203,7 +203,7 @@ class hb_face_frame_OT_appliance_panel_split_across(_Appliance_Panel_Edit,
 
     def edit(self, bp):
         height = None
-        dim_x, _dim_y, dim_z = ap._cage_dims(bp)
+        dim_x, dim_z = ap.run_size(bp)
         if dim_x > 0 and dim_z > 0:
             box = ap.solve(bp.appliance_panels, dim_x, dim_z)[0].get(self.index)
             height = (box[3] - box[2]) if box else None
@@ -379,9 +379,10 @@ class hb_face_frame_OT_add_appliance_panels(bpy.types.Operator):
         row.prop(props, 'panel_type', text="Backer")
         row.prop(props, 'install_type', text="")
 
-        cage = hb_types.GeoNodeCage(bp)
-        dim_x = cage.get_input('Dim X') or 0.0
-        dim_z = cage.get_input('Dim Z') or 0.0
+        if ap.can_line_up(bp):
+            layout.prop(props, 'size_from')
+
+        dim_x, dim_z = ap.run_size(bp)
         faces, backers, rails = ap.solve(props, dim_x, dim_z)
 
         opts = layout.box()
