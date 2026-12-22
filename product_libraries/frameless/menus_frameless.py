@@ -2,6 +2,7 @@ import bpy
 from ... import hb_utils, units
 from ..common import appliance_geo
 from ..common import door_labels as DL
+from ..common import part_edges
 
 class HOME_BUILDER_MT_applied_end_commands(bpy.types.Menu):
     bl_label = "Applied Finished End Commands"
@@ -143,6 +144,7 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
             layout.separator()
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")
+        part_edges.draw_menu(layout, obj)
         _draw_pipe_chase(layout, context)
         _draw_cutouts(layout, obj)
 
@@ -545,6 +547,7 @@ class HOME_BUILDER_MT_interior_part_commands(bpy.types.Menu):
         _draw_opening_accessory(layout, context)
         layout.separator()
         layout.menu("HOME_BUILDER_MT_interior_change", text="Change Interior")
+        part_edges.draw_menu(layout, context.object)
         _draw_cutouts(layout, context.object)
         layout.separator()
         layout.operator("hb_frameless.delete_interior_part", text="Delete Part")
@@ -632,6 +635,7 @@ class HOME_BUILDER_MT_part_commands(bpy.types.Menu):
         if is_misc:
             layout.operator("hb_frameless.convert_to_door_panel", text="Convert to Door Panel")
             layout.separator()
+        part_edges.draw_menu(layout, obj)
         _draw_cutouts(layout, obj)
         layout.separator()
         layout.operator("hb_frameless.delete_product", text="Delete Part")

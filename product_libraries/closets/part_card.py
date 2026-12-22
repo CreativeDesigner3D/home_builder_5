@@ -318,11 +318,16 @@ def blocks(context, item):
     else:
         out.extend(options_panel.field_blocks(
             context, MISC_FIELDS, prop_proxy.owner(obj, MISC_SCHEMA)))
+        # A loose back, cleat or shelf bands as that part does, edge by
+        # edge from there.
+        from . import part_dialogs
+        out.extend(part_dialogs.edge_blocks(context, obj))
     # The part's dialog is this page.
     from .selected_card import _actions
     _actions(context, out, obj, skip=(
         'hb_closets.slab_countertop_prompts', 'hb_closets.bay_countertop_prompts',
-        'hb_closets.wall_rod_prompts', 'hb_closets.misc_part_prompts'))
+        'hb_closets.wall_rod_prompts', 'hb_closets.misc_part_prompts',
+        'home_builder.part_edgebanding'))
     return out
 
 

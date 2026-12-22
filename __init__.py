@@ -64,6 +64,7 @@ from .product_libraries.common import wood_hoods
 from .product_libraries.common import door_window_geo
 from .product_libraries.common import appliance_geo
 from .product_libraries.common import cabinet_groups
+from .product_libraries.common import part_edges
 from .product_libraries.common import recessed
 # Must stay below the product libraries: this tab imports the face frame
 # library, and pulling that in earlier starts it mid-way through its own
@@ -583,6 +584,7 @@ def register():
     door_window_geo.register()
     appliance_geo.register()
     cabinet_groups.register()
+    part_edges.register()
     recessed.register()
     molding.register()
     # catalog.register()
@@ -669,6 +671,7 @@ def unregister():
     closets.unregister()
     molding.unregister()
     recessed.unregister()
+    part_edges.unregister()
     cabinet_groups.unregister()
     appliance_geo.unregister()
     door_window_geo.unregister()

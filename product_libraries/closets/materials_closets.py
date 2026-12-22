@@ -27,6 +27,7 @@ import zlib
 import bpy
 
 from ... import hb_utils
+from ..common import part_edges
 
 
 MATERIALS_BLEND = os.path.join(os.path.dirname(__file__), 'assets',
@@ -548,31 +549,106 @@ _LOOSE_BAND_ROLES = {
 }
 
 
+def _band_role(obj):
+    """The kind of part `obj` is banded as."""
+    role = obj.get('hb_part_role')
+    if obj.get('hb_l_index') is not None:
+        if role == 'CLOSET_ADJ_SHELF':
+            return 'CLOSET_L_ADJ_SHELF'
+        if role in ('CLOSET_FIXED_SHELF', 'CLOSET_TOP_SHELF',
+                    'CLOSET_BOTTOM_SHELF'):
+            return 'CLOSET_L_LOCK_SHELF'
+    elif role == 'CLOSET_ACCESSORY_PART':
+        return _ACCESSORY_BAND_ROLES.get(obj.get('hb_acc_part'), role)
+    elif role == 'CLOSET_MISC_PART':
+        return _LOOSE_BAND_ROLES.get(obj.get('hb_loose_kind'), role)
+    return role
+
+
 def banded_edges(obj):
     """The edges (of W1 W2 L1 L2) a part is banded on, or None for all
     four. A misc part bands the edges ticked on it; any other part what
-    its kind always does (BAND_EDGES)."""
+    its kind always does (BAND_EDGES), but for an edge set by hand."""
     if is_bandable_misc_part(obj):
         return tuple(e for e in MISC_BAND_EDGES if obj.get('hb_band_' + e))
     slab_edges = _slab_band_edges(obj)
     if slab_edges is not None:
         return slab_edges
-    role = obj.get('hb_part_role')
-    if obj.get('hb_l_index') is not None:
-        if role == 'CLOSET_ADJ_SHELF':
-            role = 'CLOSET_L_ADJ_SHELF'
-        elif role in ('CLOSET_FIXED_SHELF', 'CLOSET_TOP_SHELF',
-                      'CLOSET_BOTTOM_SHELF'):
-            role = 'CLOSET_L_LOCK_SHELF'
-    elif role == 'CLOSET_ACCESSORY_PART':
-        role = _ACCESSORY_BAND_ROLES.get(obj.get('hb_acc_part'), role)
-    elif role == 'CLOSET_MISC_PART':
-        role = _LOOSE_BAND_ROLES.get(obj.get('hb_loose_kind'), role)
+    edges = _rule_banded_edges(obj)
+    if not part_edges.is_changed(obj) or not takes_edge_override(obj):
+        return edges
+    return tuple(e for e in MISC_BAND_EDGES
+                 if (obj.get(part_edges.OVERRIDE_KEY + e)
+                     or ('CABINET' if e in edges else 'NONE')) != 'NONE')
+
+
+def _rule_banded_edges(obj):
+    role = _band_role(obj)
     edges = BAND_EDGES.get(role)
     if edges is None:
         return None
     extra = _context_band_edges(obj, role)
     return edges + tuple(e for e in extra if e not in edges)
+
+
+# ---- Edges set by hand (common.part_edges) ----
+
+EDGE_STATES = (
+    ('CABINET', "Banded"),
+    ('NONE', "Not Banded"),
+)
+
+# Banded by settings of their own, or cut to a shape the four edges
+# don't describe.
+_NO_EDGE_OVERRIDE = ('CLOSET_COUNTERTOP', 'CLOSET_BACKSPLASH',
+                     'CLOSET_L_LOCK_SHELF', 'CLOSET_L_ADJ_SHELF')
+
+
+def takes_edge_override(obj):
+    """A closet board whose edges can be set one by one: not a misc part
+    (it has its own ticks), a front, a top or an L shelf."""
+    if obj is None or obj.type != 'MESH' or is_bandable_misc_part(obj):
+        return False
+    role = _band_role(obj)
+    return role in BAND_EDGES and role not in _NO_EDGE_OVERRIDE
+
+
+def edge_state(obj, socket):
+    """How one edge is banded, as EDGE_STATES names it."""
+    edges = banded_edges(obj)
+    return 'CABINET' if edges is None or socket in edges else 'NONE'
+
+
+def set_edge_state(obj, socket, state):
+    """Set one edge by hand and re-band the part. Setting it to what
+    its rule gives hands it back to the rule."""
+    if (state not in ('CABINET', 'NONE') or socket not in MISC_BAND_EDGES
+            or not takes_edge_override(obj)):
+        return
+    key = part_edges.OVERRIDE_KEY + socket
+    usual = 'CABINET' if socket in _rule_banded_edges(obj) else 'NONE'
+    if state != usual:
+        obj[key] = state
+    elif key in obj:
+        del obj[key]
+    part_edges.stamp_changed(obj)
+    # Painted afresh rather than from the band it wears: a part with no
+    # edge banded until now wears none.
+    from . import types_closets
+    if types_closets.find_starter_root(obj) is not None:
+        finish_parts([obj])
+    else:
+        apply_to_part(obj)
+
+
+def edge_labels(obj):
+    """{socket: where it lies in the closet}. A loose part is read by
+    what it stands on, its wall."""
+    from . import types_closets
+    root = types_closets.find_starter_root(obj) or obj.parent
+    if root is None:
+        return {e: e for e in MISC_BAND_EDGES}
+    return part_edges.facing_labels(obj, root)
 
 
 def _slab_band_edges(obj):

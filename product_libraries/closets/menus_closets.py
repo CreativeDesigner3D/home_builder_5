@@ -7,6 +7,7 @@ import bpy
 
 from . import types_closets
 from ..common import door_labels as DL
+from ..common import part_edges
 
 
 def _parents(obj):
@@ -587,6 +588,7 @@ class HOME_BUILDER_MT_closet_part_commands(bpy.types.Menu):
             layout.separator()
         # The reference's Part Info comments (comment 1 overrides the stamped
         # number; 2 and 3 are free text).
+        part_edges.draw_menu(layout, obj)
         if role:
             layout.operator("hb_closets.part_comments",
                             text="Part Comments...", icon='TEXT')

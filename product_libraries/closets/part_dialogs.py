@@ -10,11 +10,15 @@ stood when it opened -- so they have fields of their own.
 
 from ... import hb_types, units
 from ...operators import dialog_fields, prop_proxy
+from ..common import part_edges
 from . import const_closets as const
+from . import materials_closets
 from . import types_closets as tc
 
 SHELF_SCHEMA = 'CL_FIXED_SHELF'
 TOP_SCHEMA = 'CL_CONTINUOUS_TOP'
+EDGES_SCHEMA = 'CL_PART_EDGES'
+EDGES_GROUP = 'cl_part_edges'
 
 ROD = 'cl_rod'
 CORNER = 'cl_corner_opening'
@@ -31,7 +35,8 @@ ON_PAGE = ('hb_closets.adj_shelf_prompts', 'hb_closets.fixed_shelf_prompts',
            'hb_closets.front_style', 'hb_closets.front_pull',
            'hb_closets.drawer_accessory', 'hb_closets.divide_opening',
            'hb_closets.corner_opening_prompts',
-           'hb_closets.continuous_top_prompts', 'hb_closets.part_comments')
+           'hb_closets.continuous_top_prompts', 'hb_closets.part_comments',
+           'home_builder.part_edgebanding')
 
 
 def _ops():
@@ -194,6 +199,16 @@ def _top_blocks(context, obj):
     ), prop_proxy.owner(obj, TOP_SCHEMA))
 
 
+# ---- Edgebanding --------------------------------------------------------------
+
+def edge_blocks(context, obj):
+    """The Edgebanding group of a closet board."""
+    if EDGES_SCHEMA not in prop_proxy._schemas:
+        part_edges.register_schema(EDGES_SCHEMA, materials_closets)
+    return part_edges.blocks(context, obj, materials_closets, EDGES_SCHEMA,
+                             EDGES_GROUP)
+
+
 # ---- On the page ---------------------------------------------------------------
 
 def blocks(context, obj):
@@ -206,6 +221,7 @@ def blocks(context, obj):
         out.extend(_top_blocks(context, obj))
     for key in _INLINE:
         out.extend(dialog_fields.field_blocks(context, key, obj))
+    out.extend(edge_blocks(context, obj))
     for key in _FOLDS:
         out.extend(dialog_fields.blocks(context, key, obj))
     return out

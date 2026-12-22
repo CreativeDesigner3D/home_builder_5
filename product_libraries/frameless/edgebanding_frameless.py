@@ -46,6 +46,7 @@ functions, so it holds through a restyle.
 import bpy
 
 from . import solver_frameless
+from ..common import part_edges
 
 EDGE_SOCKETS = ('W1', 'W2', 'L1', 'L2')
 
@@ -177,7 +178,7 @@ def is_bandable_misc_part(obj):
 
 
 # One edge set by hand, kept on the part as OVERRIDE_KEY + socket.
-OVERRIDE_KEY = 'hb_edge_'
+OVERRIDE_KEY = part_edges.OVERRIDE_KEY
 EDGE_STATES = (
     ('CABINET', "Banded"),
     ('INTERIOR', "Banded, Interior Color"),
@@ -324,6 +325,7 @@ def set_edge_state(obj, socket, state):
             del obj[key]
     else:
         obj[key] = state
+    part_edges.stamp_changed(obj)
     # From the style rather than what the part wears: an edge taken
     # back from the interior's banding still wears that.
     edge = _native_edge(obj)
@@ -350,40 +352,13 @@ def _native_edge(obj):
         return None
 
 
-# Which way an edge faces in its cabinet, front being -Y.
-_FACINGS = (("Right", "Left"), ("Back", "Front"), ("Top", "Bottom"))
-
-
 def edge_labels(obj):
     """{socket: "Front" / "Back" / "Left" / "Right" / "Top" / "Bottom"}:
-    where each edge of a part lies in its cabinet. W1 and L1 are the
-    edges at the part's origin, W2 and L2 the far ones along its length
-    and width, turned round by its mirrors."""
-    from mathutils import Vector
-    from ...hb_types import GeoNodeObject
+    where each edge of a part lies in its cabinet."""
     root = owner_root(obj)
     if root is None:
         return {e: e for e in EDGE_SOCKETS}
-    part = GeoNodeObject(obj)
-
-    def mirrored(axis):
-        try:
-            return bool(part.get_input('Mirror ' + axis))
-        except Exception:
-            return False
-
-    basis = (root.matrix_world.inverted() @ obj.matrix_world).to_3x3()
-    labels = {}
-    for far, near, local, axis in (('W2', 'W1', (1.0, 0.0, 0.0), 'X'),
-                                   ('L2', 'L1', (0.0, 1.0, 0.0), 'Y')):
-        way = basis @ Vector(local)
-        if mirrored(axis):
-            way = -way
-        i = max(range(3), key=lambda n: abs(way[n]))
-        plus, minus = _FACINGS[i]
-        labels[far], labels[near] = ((plus, minus) if way[i] > 0.0
-                                     else (minus, plus))
-    return labels
+    return part_edges.facing_labels(obj, root)
 
 
 def _rule_interior_edges(obj):

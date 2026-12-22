@@ -27,7 +27,7 @@ valances ...) get their size and height off the floor.
 import bpy
 
 from ... import hb_types, hb_utils, hb_project, units
-from ..common import misc_part, unit_number
+from ..common import misc_part, part_edges, unit_number
 
 
 SOURCE_KEY = 'FRAMELESS'
@@ -1049,44 +1049,12 @@ def _cage(obj):
     return GeoNodeCage(obj)
 
 
-def _edge_state(socket):
-    """How one edge of a cabinet part is banded."""
-    from ...operators import prop_proxy
-    from . import edgebanding_frameless as eb
-
-    def get(obj):
-        return eb.edge_state(obj, socket)
-
-    def set(obj, value):
-        eb.set_edge_state(obj, socket, value)
-    return prop_proxy.computed(get, set, type='ENUM',
-                               items=list(eb.EDGE_STATES))
-
-
-def _edge_summary(owner):
-    from . import edgebanding_frameless as eb
-    obj = owner.id_data
-    count = sum(1 for e in eb.EDGE_SOCKETS if eb.edge_state(obj, e) != 'NONE')
-    return "%d of %d" % (count, len(eb.EDGE_SOCKETS))
-
-
 def edge_blocks(context, part_obj):
     """The Edgebanding group of a cabinet or product part: each edge by where it
     lies in the cabinet, banded or not and in which banding."""
-    from ...operators import options_panel, prop_proxy
     from . import edgebanding_frameless as eb
-    if not eb.takes_edge_override(part_obj):
-        return []
-    labels = eb.edge_labels(part_obj)
-    order = ("Front", "Back", "Top", "Bottom", "Left", "Right")
-    sockets = sorted(eb.EDGE_SOCKETS, key=lambda e: (
-        order.index(labels[e]) if labels[e] in order else len(order)))
-    fields = tuple(('enum', 'edge_' + e.lower(), labels[e] + " Edge")
-                   for e in sockets)
-    return options_panel.field_blocks(context, (
-        ('group', PART_EDGES_GROUP, "Edgebanding",
-         {'summary': _edge_summary, 'fields': fields}),
-    ), prop_proxy.owner(part_obj, PART_EDGES_SCHEMA))
+    return part_edges.blocks(context, part_obj, eb, PART_EDGES_SCHEMA,
+                             PART_EDGES_GROUP)
 
 
 PART_MATERIAL_SCHEMA = 'FL_PART_MATERIAL'
@@ -1259,9 +1227,8 @@ def _register_schemas():
         'center_mid_rail': _frame_input('Center Mid Rail', 'BOOLEAN'),
         'mid_rail_location': _frame_input('Mid Rail Location'),
     }, after=_solve_front)
-    P.register(PART_EDGES_SCHEMA, {
-        'edge_' + socket.lower(): _edge_state(socket)
-        for socket in ('W1', 'W2', 'L1', 'L2')})
+    from . import edgebanding_frameless
+    part_edges.register_schema(PART_EDGES_SCHEMA, edgebanding_frameless)
 
 
 def _unregister_schemas():
@@ -1960,9 +1927,11 @@ def _menu(label, menu_id, icon=None):
 
 def _menu_actions(context, obj, skip=(), limit=8):
     """The first commands of `obj`'s right-click menu, as buttons. Add
-    Accessory is left out: the page's Accessories list has it."""
+    Accessory is left out: the page's Accessories list has it, and
+    Edgebanding is a group of its own."""
     from ...operators import generic_page, quick_actions
-    skip = tuple(skip) + ('hb_frameless.add_opening_accessory',)
+    skip = tuple(skip) + ('hb_frameless.add_opening_accessory',
+                          'home_builder.part_edgebanding')
     return quick_actions.from_menu(context, generic_page.menu_id(obj),
                                    skip=skip, limit=limit)
 
