@@ -124,6 +124,19 @@ PRESET_KEY = "Pre-configured: some settings are filled in"
 FILTER_H = 20
 LIB_H = 20          # the library picker row
 SECTION_H = 21      # taller, to carry FONT_SECTION
+# Grouped sections (a catalog that says GROUPED): the header is a solid
+# bar, and each group of products sits in its own box with its name on a
+# band across the top. The tiles keep their size; the room for the boxes
+# comes out of the label line and the gap between rows.
+GROUP_LABEL_H = 12
+GROUP_ROW_GAP = 2
+GROUP_BAND_H = 13
+GROUP_GAP = 2       # between boxes, and under a section's header
+SECTION_GAP = 4     # above every header but the first
+# Solid, not a wash of white: the viewport blends one much lighter than
+# it looks on paper, and the boxes then outshine the headers.
+GROUP_BG = (0.125, 0.125, 0.135, 1.0)
+GROUP_BAND_BG = (0.175, 0.175, 0.19, 1.0)
 FOOTER_H = 18
 FONT_TITLE = 11
 FONT_LABEL = 9
@@ -208,7 +221,14 @@ def current_query():
 
 
 def current_category():
-    return getattr(_wm(), 'hb_library_category', 'ALL') or 'ALL'
+    """The category being shown. One the library does not have -- picked
+    in another library, or saved before its sections changed -- counts
+    as All, rather than an empty panel."""
+    key = getattr(_wm(), 'hb_library_category', 'ALL') or 'ALL'
+    cat = active_catalog()
+    if cat is not None and key not in {i[0] for i in category_items(cat)}:
+        return 'ALL'
+    return key
 
 
 def library_props(context=None):
@@ -553,7 +573,40 @@ def _tile_metrics(panel_w, s):
     gap = TILE_GAP * s
     reserve = (_list.bar_width + _list.bar_pad) * s
     tile = ((panel_w - reserve) - gap * (COLS - 1)) / COLS
+    if _grouped():
+        return tile, gap, tile + (GROUP_LABEL_H + GROUP_ROW_GAP) * s
     return tile, gap, tile + LABEL_H * s + gap
+
+
+def _grouped(cat=None):
+    """True when the library's sections are drawn as boxed groups."""
+    return bool(getattr(cat or active_catalog(), 'GROUPED', False))
+
+
+def _group_lines(products):
+    """A section's products as lines of groups: [[(label, first column,
+    columns, [products]), ...], ...]. A group starts beside the one
+    before it when both fit in a single row, so two short groups do not
+    each take a row of their own."""
+    groups = []
+    for product in products:
+        label = product.get('row_label', '')
+        if not groups or groups[-1][0] != label:
+            groups.append((label, []))
+        groups[-1][1].append(product)
+    lines = []
+    used = COLS
+    for label, items in groups:
+        n = len(items)
+        if lines and used + n <= COLS:
+            lines[-1].append((label, used, n, items))
+            used += n
+        else:
+            lines.append([(label, 0, COLS if n > COLS else n, items)])
+            used = n if n <= COLS else COLS
+    # The last box on a line runs to the edge.
+    return [line[:-1] + [(line[-1][0], line[-1][1], COLS - line[-1][1],
+                          line[-1][3])] for line in lines]
 
 
 def compute_layout(context, rect):
@@ -583,7 +636,10 @@ def compute_layout(context, rect):
     # section to its header; searching opens every section and leaves the
     # headers in place so it stays obvious WHERE the matches came from.
     # ('header', section) | ('row', [products]) | ('note', text)
+    # | ('groups', [group]) | ('gap', height)
     blocks = []
+    grouped = _grouped(cat)
+    label_h = (GROUP_LABEL_H if grouped else LABEL_H) * s
     order = [sec['key'] for sec in cat.SECTIONS] if cat else []
     user_ns = _user_ns(cat)
     if user_ns:
@@ -602,6 +658,8 @@ def compute_layout(context, rect):
             continue
         section = _section_by_key(cat, key)
         actions = _user_actions(cat) if key == USER_SECTION else ()
+        if grouped and blocks:
+            blocks.append(('gap', SECTION_GAP * s))
         blocks.append(('header', (key, section['label'],
                                   _section_toggle(context, section),
                                   actions)))
@@ -611,10 +669,22 @@ def compute_layout(context, rect):
             blocks.append(('note', getattr(cat, 'USER_EMPTY_NOTE',
                                            USER_EMPTY_NOTE)))
             continue
+        if grouped:
+            blocks.append(('gap', GROUP_GAP * s))
+            blocks.extend(('groups', line) for line in _group_lines(group))
+            continue
         for i in range(0, len(group), COLS):
             blocks.append(('row', group[i:i + COLS]))
 
+    def _band_h(line):
+        return GROUP_BAND_H * s if any(g[0] for g in line) else 0.0
+
     def _block_h(block):
+        if block[0] == 'gap':
+            return block[1]
+        if block[0] == 'groups':
+            rows = max((len(g[3]) + COLS - 1) // COLS for g in block[1])
+            return _band_h(block[1]) + rows * cell_h + GROUP_GAP * s
         return cell_h if block[0] == 'row' else sect_h
 
     content_h = sum(_block_h(b) for b in blocks)
@@ -664,9 +734,35 @@ def compute_layout(context, rect):
     #  [(label, operator, tip, off_tip, rect)])
     headers = []
     notes = []           # (text, rect)
+    boxes = []           # (label, box rect, band rect or None)
     for block, block_top, _block_bottom in _list.visible(
             blocks, list_top, list_bottom, _block_h):
         kind, payload = block
+        if kind == 'gap':
+            continue
+        if kind == 'groups':
+            band = _band_h(payload)
+            box_h = _block_h(block) - GROUP_GAP * s
+            for label, first, n, group in payload:
+                x0 = (content_x if first == 0 else
+                      content_x + first * (tile + gap) - gap / 2.0
+                      + GROUP_GAP * s / 2.0)
+                x1 = (content_x + content_w if first + n == COLS else
+                      content_x + (first + n) * (tile + gap) - gap / 2.0
+                      - GROUP_GAP * s / 2.0)
+                boxes.append((label, (x0, block_top - box_h, x1 - x0, box_h),
+                              (x0, block_top - band, x1 - x0, band)
+                              if band else None))
+                for i, product in enumerate(group):
+                    tx = content_x + (first + i % COLS) * (tile + gap)
+                    ty = (block_top - band - tile
+                          - (i // COLS) * cell_h)
+                    if ty - label_h > list_top or ty + tile < list_bottom:
+                        continue
+                    tiles.append((product,
+                                  (tx, ty - label_h, tile, tile + label_h),
+                                  (tx, ty, tile, tile)))
+            continue
         if kind == 'note':
             notes.append((payload, (content_x, block_top - sect_h,
                                     content_w, sect_h)))
@@ -703,7 +799,7 @@ def compute_layout(context, rect):
     return (panel_rect, header_rect,
             (cat_rect, search_rect, autojoin_rect, sizes_rect, lib_rects),
             clip_rect,
-            tiles, track, thumb, len(items), headers, notes)
+            tiles, track, thumb, len(items), headers, notes, boxes)
 
 def _hit_section_toggle(mx, my, layout):
     """(section key, toggle) for the header switch under the cursor, or
@@ -1086,7 +1182,7 @@ def _paint_grid(layout, mx, my):
     (panel_rect, header_rect,
      (cat_rect, search_rect, autojoin_rect, sizes_rect, lib_rects),
      clip_rect,
-     tiles, track, thumb, _total, headers, notes) = layout
+     tiles, track, thumb, _total, headers, notes, boxes) = layout
 
     # Hover comes from the cursor the shell hands us, so this module
     # needs no listener of its own.
@@ -1173,20 +1269,40 @@ def _paint_grid(layout, mx, my):
     # Scissor the grid so a partly scrolled row cuts off cleanly.
     prev = begin_clip(clip_rect)
     try:
+        # The boxes behind grouped products, under everything else.
+        grouped = _grouped()
+        bold = semibold_font() if grouped else font_id
+        for label, box, band in boxes:
+            r = BUTTON_RADIUS * s
+            draw_round_rect(shader, *box, r, GROUP_BG)
+            if band is not None:
+                draw_round_rect(shader, *band, r, GROUP_BAND_BG,
+                                corners=(True, True, False, False))
+                draw_text(font_id, band[0] + 6 * s,
+                          band[1] + (band[3] - FONT_LABEL * s) / 2.0 + 1 * s,
+                          FONT_LABEL * s, Theme.TEXT_NORMAL,
+                          fit_text(font_id, FONT_LABEL * s, label,
+                                   band[2] - 8 * s))
+                shader.bind()
         # Section headers: a chevron and the name. Clicking one folds
         # the section away.
         for key, label, rect, tog_rect, toggle, actions in headers:
             hx, hy, hw, hh = rect
+            if grouped:
+                draw_round_rect(shader, hx, hy, hw, hh, BUTTON_RADIUS * s,
+                                Theme.BTN_HOVER_BG)
             if key == hover_section:
                 draw_round_rect(shader, hx, hy + 1 * s, hw, hh - 1 * s,
                                 BUTTON_RADIUS * s, Theme.ROW_HOVER_BG)
             collapsed = is_collapsed(key, context)
             glyph_chevron(shader, hx + 6 * s, hy + hh / 2.0, 7 * s,
                           collapsed, Theme.GLYPH)
-            draw_text(font_id, hx + 16 * s,
+            draw_text(bold, hx + 16 * s,
                       hy + (hh - FONT_SECTION * s) / 2.0 + 1 * s,
                       FONT_SECTION * s, Theme.TEXT_PRIMARY, label)
-            draw_rects(shader, [(hx, hy, hw, 1 * s)], Theme.SEPARATOR)
+            shader.bind()
+            if not grouped:
+                draw_rects(shader, [(hx, hy, hw, 1 * s)], Theme.SEPARATOR)
             if tog_rect is not None:
                 on = bool(getattr(toggle[1], toggle[2], False))
                 paint_button(shader, tog_rect, hovered=key == hover_toggle,
@@ -1255,7 +1371,7 @@ def _paint_grid(layout, mx, my):
         for product, tile_rect, _img in tiles:
             lx, ly, lw, _lh = tile_rect
             label = _label_for(product, font_id, FONT_LABEL * s, lw - 2 * s)
-            draw_centered_text(font_id, (lx, ly, lw, LABEL_H * s),
+            draw_centered_text(font_id, (lx, ly, lw, _lh - _img[3]),
                                FONT_LABEL * s,
                                Theme.TEXT_PRIMARY
                                if product['key'] == hover

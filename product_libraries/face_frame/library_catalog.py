@@ -20,11 +20,12 @@ Shape
      'toggle': optional (label, scene group, bool name) -- a switch the
                viewport panel draws on the section's header row}
 
-``row_label`` is the small left-hand caption in the sidebar ("Pie Cut",
-"Diagonal", "Cabinet", "Standalone"); blank means an unlabelled row.
-It is kept because it carries real meaning -- "Base" under "Pie Cut" and
-"Base" under "Diagonal" are different products -- and the viewport panel
-folds it into the searchable text for exactly that reason.
+``row_label`` names a group of related products ("Uppers", "Bases",
+"Night Stands"); blank means the section is one group. Both browsers
+print it over the group, because it carries real meaning -- "Diagonal"
+under "Uppers" and under "Bases" are different products -- and it is part
+of the searchable text for the same reason. Sections and groups follow the
+printed product catalog's order.
 
 ``display`` is the short button label; ``cabinet_name`` is the payload
 for ``hb_face_frame.draw_cabinet`` AND the thumbnail filename in
@@ -49,12 +50,21 @@ SECTIONS = (
         'label': "Standard Cabinets",
         'prop': 'show_cabinet_library',
         'rows': (
-            ("", (("Base", "Base"), ("Tall", "Tall"), ("Upper", "Upper"),
-                  ("Lap", "Lap Drawer"), ("Stacked", "Upper Stacked"))),
-            # Bases with one front type throughout: full height doors
-            # (one or a pair by width) or a 3 drawer stack, for jobs that
-            # never want the drawer-over-door default.
-            ("Base", (("Doors", "Base Door"), ("Drawers", "Base Drawer"))),
+            ("Uppers", (("Upper", "Upper"), ("Stacked", "Upper Stacked"),
+                        ("Wood Hood", "Wood Hood"))),
+            # Doors / Drawers are bases with one front type throughout:
+            # full height doors (one or a pair by width) or a 3 drawer
+            # stack, for jobs that never want the drawer-over-door default.
+            ("Bases", (("Base", "Base"), ("Doors", "Base Door"),
+                       ("Drawers", "Base Drawer"), ("Lap", "Lap Drawer"),
+                       ("Sink Base", "Sink"),
+                       ("Cooktop Base", "Cooktop Base"))),
+            # Labels name the cabinet so these read apart from the
+            # standalone appliances (two "Refrigerator"s otherwise). No
+            # dedicated Oven product: this places the built-in tall.
+            ("Talls", (("Tall", "Tall"), ("Oven Tall", "Built in Tall"),
+                       ("Refrig. Tall", "Refrigerator Cabinet"),
+                       ("Laundry Tall", "Laundry Cabinet"))),
         ),
     },
     {
@@ -65,32 +75,16 @@ SECTIONS = (
         # each one's own choice, in its prompts.
         'toggle': ("Show Model", 'home_builder', 'show_appliance_models'),
         'rows': (
-            # No dedicated Oven product: the Oven button places the
-            # built-in tall oven tower.
-            # Labels name the cabinet so these read apart from the
-            # standalone appliances (two "Refrigerator"s otherwise).
-            ("Cabinet", (("Sink Base", "Sink"),
-                         ("Cooktop Base", "Cooktop Base"),
-                         ("Refrig. Tall", "Refrigerator Cabinet"),
-                         ("Oven Tall", "Built in Tall"))),
-            ("Standalone", (("Dishwasher", "Dishwasher"),
-                            ("Range", "Range"),
-                            ("Metal Hood", "Range Hood"),
-                            ("Wood Hood", "Wood Hood"),
-                            ("Refrigerator", "Standalone Refrigerator"))),
-            # Generic under-counter appliance (beverage centre, wine
+            # Under Counter is a generic appliance (beverage centre, wine
             # fridge, ice maker) - relabel after placing via Set Label.
-            ("", (("Under Counter", "Under Counter Appliance"),)),
-            ("Laundry", (("Washer", "Washer"),
-                         ("Dryer", "Dryer"),
-                         ("Stacked", "Stacked Washer Dryer"),
-                         ("Laundry Tall", "Laundry Cabinet"))),
-            ("Bath", (("Toilet", "Toilet"),
-                      ("Pedestal Sink", "Pedestal Sink"),
-                      ("Alcove Tub", "Alcove Tub"),
-                      ("Freestanding Tub", "Freestanding Tub"),
-                      ("Shower", "Shower"),
-                      ("Tub Shower", "Tub Shower"))),
+            ("", (("Refrigerator", "Standalone Refrigerator"),
+                  ("Dishwasher", "Dishwasher"),
+                  ("Range", "Range"),
+                  ("Metal Hood", "Range Hood"),
+                  ("Under Counter", "Under Counter Appliance"),
+                  ("Washer", "Washer"),
+                  ("Dryer", "Dryer"),
+                  ("Stacked", "Stacked Washer Dryer"))),
         ),
     },
     {
@@ -100,9 +94,8 @@ SECTIONS = (
         'prop': 'show_galley_library',
         'rows': (
             ("", (("IWS 2", "Galley IWS 2"), ("IWS 3", "Galley IWS 3"),
-                  ("IWS 4", "Galley IWS 4"))),
-            ("", (("IWS 5", "Galley IWS 5"), ("IWS 6", "Galley IWS 6"),
-                  ("IWS 7", "Galley IWS 7"))),
+                  ("IWS 4", "Galley IWS 4"), ("IWS 5", "Galley IWS 5"),
+                  ("IWS 6", "Galley IWS 6"), ("IWS 7", "Galley IWS 7"))),
         ),
     },
     {
@@ -110,98 +103,124 @@ SECTIONS = (
         'label': "Corner Cabinets",
         'prop': 'show_corner_cabinet_library',
         'rows': (
-            ("Pie Cut", (("Base", "Pie Cut Base"),
-                         ("Drawer", "Pie Cut Drawer"),
-                         ("Upper", "Pie Cut Upper"))),
-            ("Diagonal", (("Base", "Diagonal Base"),
-                          ("Tall", "Diagonal Tall"),
-                          ("Upper", "Diagonal Upper"))),
-        ),
-    },
-    {
-        'key': 'vanity',
-        'label': "Vanities",
-        'prop': 'show_vanity_library',
-        'rows': (
-            ("Vanity", (("Special", "Special"),
-                        ("Combination", "Combination"),
-                        ("Deluxe", "Deluxe"))),
-            ("Wall Hung", (("Floating", "Floating Vanity"),)),
-        ),
-    },
-    {
-        'key': 'parts',
-        'label': "Parts",
-        'prop': 'show_part_library',
-        'rows': (
-            ("", (("Panel", "Panel"), ("Loose Back", "Loose Back"),
-                  ("Leg", "Leg Product"))),
-            ("", (("Door / Drawer", "Door"),)),
-            ("", (("Misc", "Misc Part"),
-                  ("Floating Shelf", "Floating Shelves"),
-                  ("Valance", "Valance"))),
-            ("", (("Wood Top", "Wood Top"), ("Mantle", "Mantle"),
-                  ("Corbel", "Corbel"))),
-            ("", (("Tambour", "Tambour"),
-                  ("Steel Bracket", "Steel Bracket"))),
-            ("Desk Leg", (("Curved", "Curved Desk Leg"),
-                          ("Square", "Square Desk Leg"))),
-            ("Wrap", (("Column", "Column"), ("Beam", "Beam"))),
-        ),
-    },
-    {
-        # Open shelves that finish the end of a run.
-        'key': 'end_shelves',
-        'label': "End Shelves",
-        'prop': 'show_end_shelves_library',
-        'rows': (
-            ("", (("Base", "Base End Shelves"),
-                  ("Wall", "Wall End Shelves"),
-                  ("Tall", "Tall End Shelves"))),
+            ("Uppers", (("Diagonal", "Diagonal Upper"),
+                        ("Pie Cut", "Pie Cut Upper"))),
+            ("Bases", (("Diagonal", "Diagonal Base"),
+                       ("Pie Cut", "Pie Cut Base"),
+                       ("Drawer", "Pie Cut Drawer"))),
+            ("Talls", (("Diagonal", "Diagonal Tall"),)),
         ),
     },
     {
         'key': 'bath',
-        'label': "Specialty Bath",
+        'label': "Bath Cabinets",
         'prop': 'show_specialty_bath_library',
         'rows': (
-            ("Medicine", (("Recessed", "Standard Recessed Medicine Cabinet"),
-                          ("Standard", "Medicine Cabinet"),
-                          ("Tri-View", "Tri-View Medicine Cabinet"))),
-            ("Sink", (("ADA", "ADA Sink"),)),
-            ("Other", (("Overstool", "Overstool Cabinet"),
-                       ("Mirror", "Mirror Frame"),
-                       ("Tub Skirt", "Tub Skirt"))),
+            ("Wall Items", (("Medicine", "Medicine Cabinet"),
+                            ("Recessed", "Standard Recessed Medicine Cabinet"),
+                            ("Tri-View", "Tri-View Medicine Cabinet"),
+                            ("Overstool", "Overstool Cabinet"),
+                            ("Mirror", "Mirror Frame"))),
+            ("Base Items", (("Special", "Special"),
+                            ("Combination", "Combination"),
+                            ("Deluxe", "Deluxe"),
+                            ("Floating", "Floating Vanity"),
+                            ("ADA Sink", "ADA Sink"),
+                            ("Pedestal Sink", "Pedestal Sink"),
+                            ("Toilet", "Toilet"),
+                            ("Tub Skirt", "Tub Skirt"),
+                            ("Alcove Tub", "Alcove Tub"),
+                            ("Freestanding Tub", "Freestanding Tub"),
+                            ("Shower", "Shower"),
+                            ("Tub Shower", "Tub Shower"))),
         ),
     },
     {
-        'key': 'bedroom',
-        'label': "Specialty Bedroom & Bookcases",
+        'key': 'furniture',
+        'label': "Furniture & Shelving",
         'prop': 'show_bedroom_bookcase_library',
         'rows': (
-            ("Bookcase", (("Base", "Bookcase"),
-                          ("Storage", "Bookcase Storage Unit"),
-                          ("Upper", "Bookcase Upper"))),
-            ("Dresser", (("5 Drawer", "5 Drawer Dresser"),
-                         ("6 Drawer", "6 Drawer Dresser"))),
-            ("Night Stand", (("Standard", "Night Stand"),
-                             ("3 Drawer", "3 Drawer Night Stand"))),
-            ("Other", (("Hutch", "Hutch Upper"),
-                       ("Window Seat", "Window Seat"))),
+            ("Bookcases & Hutches", (("Bookcase", "Bookcase"),
+                                     ("Storage", "Bookcase Storage Unit"),
+                                     ("Upper", "Bookcase Upper"),
+                                     ("Hutch", "Hutch Upper"))),
+            ("Dressers", (("5 Drawer", "5 Drawer Dresser"),
+                          ("6 Drawer", "6 Drawer Dresser"))),
+            ("Night Stands", (("Standard", "Night Stand"),
+                              ("3 Drawer", "3 Drawer Night Stand"))),
+            # End ...: open shelves that finish the end of a run.
+            ("Shelves, Tops & Mantles", (("End Base", "Base End Shelves"),
+                                         ("End Wall", "Wall End Shelves"),
+                                         ("End Tall", "Tall End Shelves"),
+                                         ("Floating Shelf",
+                                          "Floating Shelves"),
+                                         ("Wood Top", "Wood Top"),
+                                         ("Window Seat", "Window Seat"),
+                                         ("Mantle", "Mantle"))),
         ),
     },
     {
-        'key': 'misc',
-        'label': "Misc",
-        'prop': 'show_misc_library',
+        'key': 'parts',
+        'label': "Panels & Parts",
+        'prop': 'show_part_library',
         'rows': (
             # X-Frame Ends hidden until that product has a builder.
-            ("", (("Half Wall", "Half Wall"), ("Support", "Support Frame"),
-                  ("FF & Doors", "Face Frame and Doors"))),
+            ("Panels, Frames & Wraps", (("Panel", "Panel"),
+                                        ("Loose Back", "Loose Back"),
+                                        ("Door / Drawer", "Door"),
+                                        ("FF & Doors",
+                                         "Face Frame and Doors"),
+                                        ("Half Wall", "Half Wall"),
+                                        ("Support", "Support Frame"),
+                                        ("Column", "Column"),
+                                        ("Beam", "Beam"))),
+            ("Legs, Brackets & Trim", (("Leg", "Leg Product"),
+                                       ("Curved Leg", "Curved Desk Leg"),
+                                       ("Square Leg", "Square Desk Leg"),
+                                       ("Valance", "Valance"),
+                                       ("Corbel", "Corbel"),
+                                       ("Steel Bracket", "Steel Bracket"),
+                                       ("Tambour", "Tambour"),
+                                       ("Misc", "Misc Part"))),
         ),
     },
 )
 
+# The viewport panel boxes each row as a named group (see its "Grouped
+# sections"); a library without this shows a section as one run of tiles.
+GROUPED = True
+
+# Words a product was listed under before the sections were regrouped, so
+# a search people already know still finds it.
+SEARCH_WORDS = (
+    ("appliance products", ("Sink", "Cooktop Base", "Refrigerator Cabinet",
+                            "Built in Tall", "Wood Hood", "Laundry Cabinet",
+                            "Toilet", "Pedestal Sink", "Alcove Tub",
+                            "Freestanding Tub", "Shower", "Tub Shower")),
+    ("cabinet", ("Sink", "Cooktop Base", "Refrigerator Cabinet",
+                 "Built in Tall")),
+    ("standalone", ("Dishwasher", "Range", "Range Hood", "Wood Hood",
+                    "Standalone Refrigerator")),
+    ("laundry", ("Washer", "Dryer", "Stacked Washer Dryer",
+                 "Laundry Cabinet")),
+    ("vanities vanity", ("Special", "Combination", "Deluxe",
+                         "Floating Vanity")),
+    ("wall hung", ("Floating Vanity",)),
+    ("specialty other", ("Overstool Cabinet", "Mirror Frame", "Tub Skirt")),
+    ("specialty", ("Standard Recessed Medicine Cabinet", "Medicine Cabinet",
+                   "Tri-View Medicine Cabinet", "ADA Sink")),
+    ("standard", ("Medicine Cabinet",)),
+    ("specialty bedroom & bookcases",
+     ("Bookcase", "Bookcase Storage Unit", "Bookcase Upper",
+      "5 Drawer Dresser", "6 Drawer Dresser", "Night Stand",
+      "3 Drawer Night Stand", "Hutch Upper", "Window Seat")),
+    ("base", ("Bookcase",)),
+    ("other", ("Hutch Upper", "Window Seat")),
+    ("parts", ("Floating Shelves", "Wood Top", "Mantle")),
+    ("desk leg", ("Curved Desk Leg", "Square Desk Leg")),
+    ("wrap", ("Column", "Beam")),
+    ("misc", ("Half Wall", "Support Frame", "Face Frame and Doors")),
+)
 
 # Products that come in with settings already made, and what those are --
 # keyed by cabinet_name. The viewport library marks them, so a sink base
@@ -251,8 +270,13 @@ def products(section_key=None):
     ``search`` is the pre-lowered haystack a search box matches
     against: the display name, the real product name, the section and
     the row caption. The row caption matters -- it is the only thing
-    separating a Pie Cut "Base" from a Diagonal "Base".
+    separating a "Diagonal" upper from a "Diagonal" base. SEARCH_WORDS
+    adds the words a product used to be listed under.
     """
+    words = {}
+    for text, names in SEARCH_WORDS:
+        for name in names:
+            words.setdefault(name, []).append(text)
     out = []
     for section in SECTIONS:
         if section_key and section['key'] != section_key:
@@ -274,6 +298,7 @@ def products(section_key=None):
                     'row_label': row_label,
                     'search': ' '.join((display, cabinet_name,
                                         section['label'], row_label,
+                                        ' '.join(words.get(cabinet_name, ())),
                                         'pre-configured preconfigured'
                                         if sets else '')).lower(),
                     'path_draw': can_draw_path(cabinet_name),

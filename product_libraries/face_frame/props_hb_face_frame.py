@@ -14569,13 +14569,10 @@ class Face_Frame_Scene_Props(PropertyGroup):
     show_corner_cabinet_library: BoolProperty(name="Show Corner Cabinets", default=False)  # type: ignore
     show_appliance_library: BoolProperty(name="Show Appliance Products", default=False)  # type: ignore
     show_galley_library: BoolProperty(name="Show Galley Workstations", default=False)  # type: ignore
-    show_vanity_library: BoolProperty(name="Show Vanities", default=False)  # type: ignore
-    show_part_library: BoolProperty(name="Show Parts", default=False)  # type: ignore
-    show_end_shelves_library: BoolProperty(name="Show End Shelves", default=False)  # type: ignore
-    show_specialty_bath_library: BoolProperty(name="Show Specialty Bath", default=False)  # type: ignore
-    show_bedroom_bookcase_library: BoolProperty(name="Show Specialty Bedroom & Bookcases", default=False)  # type: ignore
+    show_part_library: BoolProperty(name="Show Panels & Parts", default=False)  # type: ignore
+    show_specialty_bath_library: BoolProperty(name="Show Bath Cabinets", default=False)  # type: ignore
+    show_bedroom_bookcase_library: BoolProperty(name="Show Furniture & Shelving", default=False)  # type: ignore
     show_angled_library: BoolProperty(name="Show Angled", default=False)  # type: ignore
-    show_misc_library: BoolProperty(name="Show Misc", default=False)  # type: ignore
     show_user_library: BoolProperty(name="Show User Library", default=False)  # type: ignore
 
     # User library category filter. Items are dynamic so newly-created
@@ -15505,32 +15502,28 @@ class Face_Frame_Scene_Props(PropertyGroup):
             op.cabinet_name = name
 
     def _draw_catalog_labeled_row(self, layout, label, items):
-        """One row: an optional left LABEL (omitted when blank) then
-        product buttons to its right. `items` is a list of
-        (display, cabinet_name) so the button
-        can show a short name (e.g. "Base") while firing the full product
-        ("Pie Cut Base"). Honors the thumbnail/list toggle: thumbnails get
-        a tile each, list gets compact text buttons.
+        """One group: its LABEL on a line of its own (omitted when blank),
+        then its product buttons four across. `items` is a list of
+        (display, cabinet_name) so the button can show a short name
+        (e.g. "Diagonal") while firing the full product ("Diagonal
+        Base"). Honors the thumbnail/list toggle: thumbnails get a tile
+        each, list gets compact text buttons.
         """
         from . import library_catalog
-        row = layout.row(align=True)
         if label:
-            row.label(text=label)
-        if self.library_view_mode == 'LIST':
-            for display, cab in items:
-                op = row.operator('hb_face_frame.draw_cabinet', text=display)
-                op.cabinet_name = cab
-                self._draw_path_button(row, cab, library_catalog)
-        else:
-            for display, cab in items:
-                cell = row.column(align=True)
+            layout.label(text=label)
+        flow = layout.grid_flow(row_major=True, columns=4, even_columns=True,
+                                even_rows=False, align=True)
+        for display, cab in items:
+            cell = flow.column(align=True)
+            if self.library_view_mode != 'LIST':
                 icon_id = load_cabinet_thumbnail(cab)
                 if icon_id:
                     cell.template_icon(icon_value=icon_id, scale=4.0)
-                sub = cell.row(align=True)
-                op = sub.operator('hb_face_frame.draw_cabinet', text=display)
-                op.cabinet_name = cab
-                self._draw_path_button(sub, cab, library_catalog)
+            sub = cell.row(align=True)
+            op = sub.operator('hb_face_frame.draw_cabinet', text=display)
+            op.cabinet_name = cab
+            self._draw_path_button(sub, cab, library_catalog)
 
     @staticmethod
     def _draw_path_button(layout, cabinet_name, library_catalog):
@@ -15560,37 +15553,8 @@ class Face_Frame_Scene_Props(PropertyGroup):
             return
         for row_label, items in section['rows']:
             self._draw_catalog_labeled_row(layout, row_label, items)
-
-    def draw_cabinet_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'standard')
-        layout.prop(self, 'auto_join_cabinets')
-
-    def draw_corner_cabinet_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'corner')
-
-    def draw_appliance_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'appliance')
-
-    def draw_galley_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'galley')
-
-    def draw_vanity_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'vanity')
-
-    def draw_part_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'parts')
-
-    def draw_end_shelves_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'end_shelves')
-
-    def draw_specialty_bath_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'bath')
-
-    def draw_bedroom_bookcase_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'bedroom')
-
-    def draw_misc_library_ui(self, layout, context):
-        self._draw_library_section(layout, 'misc')
+        if section_key == 'standard':
+            layout.prop(self, 'auto_join_cabinets')
 
     # =====================================================================
     # UI: angled library
@@ -15914,23 +15878,18 @@ class Face_Frame_Scene_Props(PropertyGroup):
 
             # Each section is one collapsible box; default state matches
             # the "Standard Cabinets open, rest closed" hierarchy of the
-            # catalog. Order mirrors the canonical product-list order so
+            # catalog. Sections and order come from library_catalog, so
             # users can scan top-down.
+            from . import library_catalog
             sections = [
-                ('show_cabinet_library',          "Standard Cabinets",            self.draw_cabinet_library_ui),
-                ('show_appliance_library',        "Appliance Products",           self.draw_appliance_library_ui),
-                ('show_galley_library',           "Galley Workstations",          self.draw_galley_library_ui),
-                ('show_corner_cabinet_library',   "Corner Cabinets",              self.draw_corner_cabinet_library_ui),
-                ('show_vanity_library',           "Vanities",                     self.draw_vanity_library_ui),
-                ('show_part_library',             "Parts",                        self.draw_part_library_ui),
-                ('show_end_shelves_library',      "End Shelves",                  self.draw_end_shelves_library_ui),
-                ('show_specialty_bath_library',   "Specialty Bath",               self.draw_specialty_bath_library_ui),
-                ('show_bedroom_bookcase_library', "Specialty Bedroom & Bookcases", self.draw_bedroom_bookcase_library_ui),
-                # Angled hidden for now -- re-add when Angled products exist:
-                # ('show_angled_library', "Angled", self.draw_angled_library_ui),
-                ('show_misc_library',             "Misc",                         self.draw_misc_library_ui),
-                ('show_user_library',             "User",                         self.draw_user_library_ui),
-            ]
+                (section['prop'], section['label'],
+                 lambda box, _context, key=section['key']:
+                     self._draw_library_section(box, key))
+                for section in library_catalog.SECTIONS]
+            # Angled hidden for now -- re-add when Angled products exist:
+            # ('show_angled_library', "Angled", self.draw_angled_library_ui),
+            sections.append(('show_user_library', "User",
+                             self.draw_user_library_ui))
             for prop_name, label, draw_fn in sections:
                 expanded = getattr(self, prop_name)
                 box = col.box()
