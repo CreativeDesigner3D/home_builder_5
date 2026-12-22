@@ -675,8 +675,12 @@ _DRAWER_BOX_DEFAULT = next(
 
 
 def update_drawer_box_system(self, context):
-    """Every frameless drawer box re-sizes for the system picked."""
-    from . import solver_frameless
+    """Every frameless drawer box re-sizes for the system picked, and so
+    does every roll-out with no box construction of its own."""
+    from . import interior_items, solver_frameless
+    for obj in context.scene.objects:
+        if interior_items.is_items_interior(obj):
+            interior_items.follow_room_box(obj)
     for obj in context.scene.objects:
         if obj.get('IS_FRAMELESS_CABINET_CAGE') and not (
                 obj.parent and obj.parent.get('IS_FRAMELESS_CABINET_CAGE')):

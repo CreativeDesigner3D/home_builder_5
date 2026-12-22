@@ -124,6 +124,7 @@ def add_item(interior_obj, kind):
         item = props.interior_items.add()
         item.kind = kind
         if kind == 'ROLLOUT':
+            interior_obj[ROLLOUT_ROOM_KEY] = True
             _x, _y, dim_z = solver_frameless.cage_dims(interior_obj)
             _seed_rollouts(interior_obj, item, dim_z)
             if interior_obj.parent is None:
@@ -138,6 +139,11 @@ def add_item(interior_obj, kind):
 def _sync_items(interior_obj, dim_y, dim_z):
     """Auto shelf counts, and a box list for any roll-out without one."""
     solver_ff, _types_ff = _face_frame()
+    if (interior_obj.get(ROLLOUT_SYSTEM_KEY)
+            and not getattr(item_props(interior_obj),
+                            'drawer_box_construction', '')):
+        # Its own pick was just set back to the project default.
+        interior_obj[ROLLOUT_ROOM_KEY] = True
     if interior_obj.parent is not None and SEED_PENDING_KEY in interior_obj:
         del interior_obj[SEED_PENDING_KEY]
         for item in item_props(interior_obj).interior_items:
@@ -170,6 +176,18 @@ def _sync_items(interior_obj, dim_y, dim_z):
 
 ROLLOUT_SYSTEM_KEY = 'hb_rollout_box_type'
 ROLLOUT_SIZE_KEY = 'hb_rollout_box_size'
+# On an interior whose roll-outs are built in the room's Drawer Box system
+# while they have no pick of their own. Set on new roll-outs, and on every
+# interior in the room when the Drawer Box setting is picked. Roll-outs
+# placed before the choice existed keep the box they were drawn with.
+ROLLOUT_ROOM_KEY = 'hb_rollout_room_box'
+
+
+def follow_room_box(interior_obj):
+    """Build this interior's roll-outs in the room's Drawer Box system."""
+    if any(i.kind == 'ROLLOUT'
+           for i in item_props(interior_obj).interior_items):
+        interior_obj[ROLLOUT_ROOM_KEY] = True
 
 
 def rollout_system(interior_obj):
@@ -177,10 +195,16 @@ def rollout_system(interior_obj):
     from ... import accessory_registry
     from ..closets import drawer_boxes_closets as boxes
     code = getattr(item_props(interior_obj), 'drawer_box_construction', '')
-    if not code:
+    if code:
+        entry = accessory_registry.lookup(
+            'drawer_box_construction', code) or {}
+        system = entry.get('box_system') or ''
+    elif interior_obj.get(ROLLOUT_ROOM_KEY):
+        system = solver_frameless._drawer_box_system()
+        if system == solver_frameless.DRAWER_BOX_PARAMETRIC:
+            return ''
+    else:
         return ''
-    entry = accessory_registry.lookup('drawer_box_construction', code) or {}
-    system = entry.get('box_system') or ''
     if system == 'WOOD' or not boxes.standard_sizes(system)[0]:
         return ''
     return system
