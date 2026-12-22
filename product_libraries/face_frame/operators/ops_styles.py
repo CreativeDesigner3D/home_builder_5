@@ -336,6 +336,8 @@ class hb_face_frame_OT_add_door_style(Operator):
         new_style.name = _next_unique_name(base, existing)
         if src is not None:
             _copy_door_style(src, new_style)
+            # A code tells styles apart on the drawings: not copied.
+            new_style.front_code = ""
         else:
             # No style to copy: match the door-style seed default --
             # rail callouts are a drawer-rail concern.
@@ -738,6 +740,8 @@ class hb_face_frame_OT_add_drawer_front_style(Operator):
         new_style.name = _next_unique_name(base, existing)
         if src is not None:
             _copy_door_style(src, new_style)
+            # A code tells styles apart on the drawings: not copied.
+            new_style.front_code = ""
         ff.active_drawer_front_style_index = len(ff.drawer_front_styles) - 1
         _join_active_section(context, 'DRAWER', new_style.name)
         self.report({'INFO'}, f"Added drawer front style: {new_style.name}")

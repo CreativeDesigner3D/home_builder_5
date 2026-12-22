@@ -6274,6 +6274,16 @@ class Face_Frame_Door_Style(PropertyGroup):
         update=_propagate_door_style,
     )  # type: ignore
 
+    front_code: StringProperty(
+        name="Code",
+        description="Short code for this style's fronts (e.g. S.S.). A "
+                    "host's drawings can print it on each front and next "
+                    "to the style's name. Empty = none",
+        default="",
+        maxlen=8,
+        update=_propagate_door_style,
+    )  # type: ignore
+
     match_door_rail_width: BoolProperty(
         name="Match Door Rail Width When Possible",
         description="Drawer fronts tall enough to carry the door rail "
@@ -7476,6 +7486,7 @@ class Face_Frame_Door_Style(PropertyGroup):
         # a direction set on one.
         grain_row.enabled = not grain_is_implied(self)
         grain_row.prop(self, "grain_direction", text="Grain Direction")
+        box.prop(self, "front_code", text="Code")
 
         # Hardware callouts: the checkbox DECLARES the option for the
         # job (style-page legend line); the brush button paints which

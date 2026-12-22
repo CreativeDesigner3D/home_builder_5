@@ -439,6 +439,7 @@ def _front_style_fields(kind):
         ('enum', 'front_shape', "Shape"),
         ('enum', 'front_panel', "Panel"),
         ('enum', 'grain_direction', "Grain Direction", {'when': grained}),
+        ('text', 'front_code', "Code"),
         ('gap', None, None, {'when': five_piece}),
         ('label', None, "Frame Widths", {'when': five_piece}),
         ('locked', 'stile_width', "Stile Width",
