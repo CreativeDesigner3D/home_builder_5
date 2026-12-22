@@ -1,6 +1,7 @@
 import bpy
 from .. import hb_utils
 from .. import hb_project
+from ..units import copy_unit_settings
 
 # =============================================================================
 # ROOM MANAGEMENT OPERATORS
@@ -1056,9 +1057,7 @@ def _copy_room_settings(source, target):
             source.hb_face_frame.top_drawer_opening_height)
     except Exception:
         pass
-    target.unit_settings.system = source.unit_settings.system
-    target.unit_settings.scale_length = source.unit_settings.scale_length
-    target.unit_settings.length_unit = source.unit_settings.length_unit
+    copy_unit_settings(source, target)
     ts_src, ts_dst = source.tool_settings, target.tool_settings
     for ident in ('snap_elements', 'use_snap', 'snap_target',
                   'use_snap_grid_absolute', 'use_snap_align_rotation',

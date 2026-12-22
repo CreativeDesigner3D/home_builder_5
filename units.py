@@ -48,6 +48,21 @@ def format_number(value):
     else:
         return f"{rounded:.5f}".rstrip('0').rstrip('.')
 
+def copy_unit_settings(source, target):
+    """Give the scene ``target`` the units of the scene ``source``. Setting
+    a scene's unit system makes Blender reset the length unit of the scene
+    on screen, whichever scene was set, so that one gets its own back."""
+    import bpy
+    src, dst = source.unit_settings, target.unit_settings
+    system, scale, length = src.system, src.scale_length, src.length_unit
+    current = getattr(bpy.context, 'scene', None)
+    keep = current.unit_settings.length_unit if current is not None else None
+    dst.system = system
+    if current is not None and current.unit_settings.length_unit != keep:
+        current.unit_settings.length_unit = keep
+    dst.scale_length = scale
+    dst.length_unit = length
+
 def unit_to_string(unit_settings, value, step=16, exact=False, places=4):
     """``step``: inch values round to the nearest 1/step". ``exact``: a
     value off that grid (an equal three-way split) keeps its real size,

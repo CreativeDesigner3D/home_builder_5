@@ -25,7 +25,7 @@ import bmesh
 from mathutils import Vector
 
 from . import hb_house, hb_utils, hb_wall_graph, hb_porches
-from .units import inch
+from .units import copy_unit_settings, inch
 
 ROOM_KEY = 'HB_ROOM'
 MARKER_KEY = 'IS_ROOM_MARKER'
@@ -1830,9 +1830,7 @@ def apply_stairwells(scene):
 # onto the level.
 
 def _copy_view_settings(src, dst, room, level):
-    dst.unit_settings.system = src.unit_settings.system
-    dst.unit_settings.scale_length = src.unit_settings.scale_length
-    dst.unit_settings.length_unit = src.unit_settings.length_unit
+    copy_unit_settings(src, dst)
     dst.world = src.world
     dst.home_builder.product_tab = src.home_builder.product_tab
     dst.home_builder.ceiling_height = room_height(room, level)
