@@ -142,9 +142,10 @@ def _strips(obj, run, deep):
     on_wall = obj.parent is not None and obj.parent.get('IS_WALL_BP')
 
     def end(side):
-        if slab_joints.is_joined(obj, side):
-            return 0.0
-        if obj.get('hb_ctop_%s_finished' % side):
+        # A joint takes a strip across under it like a finished end, for
+        # the draw bolts to land in.
+        if (slab_joints.is_joined(obj, side)
+                or obj.get('hb_ctop_%s_finished' % side)):
             return -1.0
         return clear + float(obj.get(_types().PROP_SLAB_SCRIBE + side, 0.0))
 

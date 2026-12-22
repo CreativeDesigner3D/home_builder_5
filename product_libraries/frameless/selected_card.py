@@ -655,8 +655,9 @@ def _top_finish_shown(owner):
     """A top shows on a wall or tall cabinet; a base top is under the
     countertop."""
     from . import solver_frameless
-    return (_finish_side('TOP')(owner) and solver_frameless.carcass_kind(
-        owner.id_data) not in ('BASE', 'CORNER_BASE', 'LAP_DRAWER'))
+    from . import exposure
+    return (_finish_side('TOP')(owner) and exposure.cabinet_kind(
+        owner.id_data) not in ('BASE', 'LAP_DRAWER'))
 
 
 def _manual(side):
@@ -668,10 +669,12 @@ def _manual(side):
 
 def _ends_summary(owner):
     from .operators import ops_finished_ends as fe
-    words = {'FINISHED': "finished", 'SLAB': "slab panel",
+    words = {'FINISHED': "finished", 'SLAB': "applied fin. end",
              '5PIECE': "5-piece panel"}
     said = []
-    for side, name in (('LEFT', "Left"), ('RIGHT', "Right"), ('BACK', "Back")):
+    for side, name in (('LEFT', "Left"), ('RIGHT', "Right"), ('BACK', "Back"),
+                       ('LEFT_BACK', "Left back"),
+                       ('RIGHT_BACK', "Right back")):
         cond = fe.finish_condition(owner.id_data, side)
         if cond in words:
             said.append(f"{name} {words[cond]}")
@@ -682,7 +685,10 @@ def _ends_fields():
     fields = []
     for side, prop, label in (('LEFT', 'left_finish', "Left End"),
                               ('RIGHT', 'right_finish', "Right End"),
-                              ('BACK', 'back_finish', "Back")):
+                              ('BACK', 'back_finish', "Back"),
+                              ('LEFT_BACK', 'left_back_finish', "Left Back"),
+                              ('RIGHT_BACK', 'right_back_finish',
+                               "Right Back")):
         fields.append(('enum', prop, label, {'when': _finish_side(side)}))
         fields.append(('actions', (
             _act(f"{label}: Follow Neighbors",
@@ -1186,6 +1192,8 @@ def _register_schemas():
         'left_finish': _finish_condition('LEFT'),
         'right_finish': _finish_condition('RIGHT'),
         'back_finish': _finish_condition('BACK'),
+        'left_back_finish': _finish_condition('LEFT_BACK'),
+        'right_back_finish': _finish_condition('RIGHT_BACK'),
         'top_finish': _finish_condition('TOP'),
         'upper_height_anchor': _upper_height_anchor(),
     }, after=_solve)
@@ -2370,7 +2378,9 @@ def _drawer_page(context, out, part_obj, drawers):
 
 _SIDE_FINISH = {'LEFT': ('left_finish', "Finished End"),
                 'RIGHT': ('right_finish', "Finished End"),
-                'BACK': ('back_finish', "Back")}
+                'BACK': ('back_finish', "Back"),
+                'LEFT_BACK': ('left_back_finish', "Left Back"),
+                'RIGHT_BACK': ('right_back_finish', "Right Back")}
 _OTHER_SIDE = {'LEFT': ('RIGHT', "Right"), 'RIGHT': ('LEFT', "Left")}
 
 

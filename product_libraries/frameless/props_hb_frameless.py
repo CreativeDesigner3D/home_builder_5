@@ -3360,7 +3360,7 @@ class Frameless_Scene_Props(PropertyGroup):
         name="Default Finished End",
         description="What an end that shows is given",
         items=[('FINISHED', "Finished Side", "The cabinet side itself in the finish material"),
-               ('SLAB', "Applied Slab Panel", "A finished slab panel applied over the side"),
+               ('SLAB', "Applied Finished End", "A finished slab panel applied over the side"),
                ('5PIECE', "Applied 5-Piece Panel", "A five-piece panel matching the doors")],
         default='FINISHED',
         update=update_auto_finished_ends)# type: ignore
@@ -3379,7 +3379,7 @@ class Frameless_Scene_Props(PropertyGroup):
                     "other cabinet stands behind, as on an island",
         items=[('UNFINISHED', "Unfinished", "Backs are left unfinished"),
                ('FINISHED', "Finished Back", "The cabinet back itself in the finish material"),
-               ('SLAB', "Applied Slab Panel", "A finished slab panel applied behind the cabinet's own back"),
+               ('SLAB', "Applied Finished End", "A finished slab panel applied behind the cabinet's own back"),
                ('5PIECE', "Applied 5-Piece Panel", "A five-piece panel matching the doors")],
         default='FINISHED',
         update=update_auto_finished_ends)# type: ignore

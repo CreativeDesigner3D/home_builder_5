@@ -4,7 +4,7 @@ from ..common import appliance_geo
 from ..common import door_labels as DL
 
 class HOME_BUILDER_MT_applied_end_commands(bpy.types.Menu):
-    bl_label = "Applied End Commands"
+    bl_label = "Applied Finished End Commands"
 
     def draw(self, context):
         layout = self.layout
@@ -16,7 +16,7 @@ class HOME_BUILDER_MT_applied_end_commands(bpy.types.Menu):
         
         layout.operator("hb_frameless.update_finished_end", text="Change Finished End Type")
         layout.separator()
-        layout.operator("hb_frameless.remove_applied_end", text="Remove Applied End")
+        layout.operator("hb_frameless.remove_applied_end", text="Remove Applied Finished End")
 
 
 def _draw_finish_conditions(layout, side, sides_label=None, panels=True,
@@ -66,7 +66,7 @@ def _draw_panel_options(layout, cabinet, side):
         op.finished_end_type = '5PIECE'
     else:
         layout.operator("hb_frameless.applied_end_prompts",
-                        text="End Panel Options...").side = side
+                        text="Applied Finished End Options...").side = side
 
 
 class HOME_BUILDER_MT_finish_condition(bpy.types.Menu):
@@ -127,11 +127,16 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
             _draw_bottom_finish(layout, 'PART', "Bottom Finish:")
             layout.separator()
         elif side is not None:
-            _draw_finish_conditions(layout, 'PART', side.title() + " Finish:",
+            _draw_finish_conditions(layout, 'PART',
+                                    side.replace('_', ' ').title() + " Finish:",
                                     panels=side in ops_finished_ends.PANEL_SIDES,
-                                    auto=(side in ('LEFT', 'RIGHT', 'BACK')
-                                          or (side == 'TOP' and ops_finished_ends
-                                              .takes_finished_bottom(obj.parent))
+                                    auto=(side in exposure.SIDES + exposure.BACKS
+                                          or (side == 'TOP' and obj.parent is not None
+                                              and (ops_finished_ends
+                                                   .takes_finished_bottom(obj.parent)
+                                                   or (exposure.is_corner(obj.parent)
+                                                       and exposure.takes_auto_top(
+                                                           obj.parent))))
                                           or (side == 'BOTTOM' and obj.parent is not None
                                               and exposure.takes_auto_bottom(
                                                   obj.parent))))
@@ -160,7 +165,7 @@ class HOME_BUILDER_MT_cabinet_commands(bpy.types.Menu):
         obj = context.object
         if obj is not None and not obj.get('IS_APPLIED_PANEL_5PIECE') and any(
                 obj.get('IS_APPLIED_END_' + s) for s in ('LEFT', 'RIGHT', 'BACK')):
-            layout.operator("hb_frameless.applied_end_prompts", text="End Panel Options...")
+            layout.operator("hb_frameless.applied_end_prompts", text="Applied Finished End Options...")
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
         from . import blind_corner
         if (obj is not None and blind_corner.placed_corner(

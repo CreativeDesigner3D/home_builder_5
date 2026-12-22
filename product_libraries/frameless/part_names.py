@@ -38,6 +38,18 @@ PRODUCT_TYPES = {'UPPER': "Upper", 'BASE': "Base", 'TALL': "Tall"}
 # named that too.
 ROLE_NAMES = {'SINK_APRON': "Sub Front"}
 
+# A slab panel applied over a cabinet side or back is an "Applied
+# Finished End", in cabinets made when it was called "Applied End" too.
+APPLIED_END_ROLES = {'APPLIED_END_LEFT': "Left", 'APPLIED_END_RIGHT': "Right",
+                     'APPLIED_END_BACK': "Back"}
+
+
+def _applied_end_name(obj):
+    side = APPLIED_END_ROLES.get(obj.get('hb_part_role'))
+    if side is None or obj.get('IS_APPLIED_PANEL_5PIECE'):
+        return None
+    return "Applied Finished End " + side
+
 # Carcass parts that take "Finished" / "Open", and the side each one is.
 CARCASS_SIDES = {
     'LEFT_SIDE': 'LEFT',
@@ -139,6 +151,7 @@ def part_name(obj):
         base = _filler_part_name(base)
     else:
         base = (ROLE_NAMES.get(obj.get('hb_part_role'))
+                or _applied_end_name(obj)
                 or _drawer_stretcher_name(obj, base) or base)
     words = base.split()
     if words and words[0].lower() == ptype.lower():

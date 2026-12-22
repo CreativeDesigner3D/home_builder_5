@@ -845,7 +845,7 @@ def rebuild(obj, follow=True):
         if 0.0 < deck < thickness:
             _add_slab(bm, poly, top + thickness - deck, top + thickness)
             _add_buildup(bm, piece, top, thickness - deck,
-                         piece_spec(buildup, i, last, 0.0))
+                         buildup_piece_spec(obj, i, last))
         else:
             _add_slab(bm, poly, top, top + thickness)
         if splash:
@@ -928,6 +928,20 @@ def piece_spec(spec, index, last, joint):
         out['right'] = joint
         out['radius_right'] = 0.0
     return out
+
+
+def buildup_piece_spec(obj, index, last):
+    """The strip spec for one piece of a built-up top. A field joint and
+    an end that butts another top's front edge get a strip across under
+    them like a finished end, for the draw bolts to land in, with a
+    square corner."""
+    spec = piece_spec(_dict(obj.get(BUILDUP_KEY)), index, last, -1.0)
+    lam = _dict(obj.get(LAMINATE_KEY))
+    for side, end in (('left', index == 0), ('right', index == last)):
+        if end and lam.get(side) == 'JOIN':
+            spec[side] = -1.0
+            spec['radius_' + side] = 0.0
+    return spec
 
 
 def clip_x(points, lo, hi):

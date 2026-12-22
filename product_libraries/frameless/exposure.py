@@ -24,7 +24,9 @@ the countertop and stays unfinished, and so does its bottom: the toe kick
 hides the underside, and an unfinished interior is the inside face.
 
 A corner cabinet's ends are the far ends of its two wings, as deep as
-each wing. Its backs, top and bottom are left as they were built.
+each wing. Its two backs are read one at a time, like the back of a
+straight cabinet, and its top and bottom go by the straight cabinet of
+the same height: base, tall or wall.
 
 An end set by hand is left alone until it is handed back to automatic.
 """
@@ -56,15 +58,19 @@ SLIDE_IN_SHORT = units.inch(1.0)
 TOP_SEEN_HEIGHT = units.inch(72.0)
 
 SIDES = ('LEFT', 'RIGHT')
-# Every face this module settles: the ends, the back, the top of a
+# A corner cabinet has a back along each of its two walls.
+CORNER_BACKS = ('LEFT_BACK', 'RIGHT_BACK')
+BACKS = ('BACK',) + CORNER_BACKS
+# Every face this module settles: the ends, the backs, the top of a
 # base, wall or tall cabinet, then the bottom of a base.
-AUTO_SIDES = SIDES + ('BACK', 'TOP', 'BOTTOM')
+AUTO_SIDES = SIDES + BACKS + ('TOP', 'BOTTOM')
 # Faces only ever set by hand through the menus, which mark them: one
 # never settled here is taken as it was built, whatever that is.
-_MENU_ONLY_SIDES = ('TOP', 'BOTTOM')
+_MENU_ONLY_SIDES = ('TOP', 'BOTTOM') + CORNER_BACKS
 # What a face is in before it is first settled here: every carcass part
 # is built finished on its outside face.
 BUILT_AS = {'LEFT': 'FINISHED', 'RIGHT': 'FINISHED', 'BACK': 'FINISHED',
+            'LEFT_BACK': 'FINISHED', 'RIGHT_BACK': 'FINISHED',
             'TOP': 'FINISHED', 'BOTTOM': 'FINISHED'}
 AUTO_KEY = 'hb_end_auto_'      # + side.lower(): the condition set here last
 MANUAL_KEY = 'hb_end_manual_'  # + side.lower(): set by hand, leave alone
@@ -114,6 +120,16 @@ def _is_cover(obj):
 def is_corner(obj):
     return (bool(obj.get('IS_FRAMELESS_CABINET_CAGE'))
             and solver_frameless.carcass_kind(obj) in solver_frameless.CORNER_KINDS)
+
+
+def cabinet_kind(obj):
+    """'BASE', 'TALL' or 'UPPER' for a straight or corner cabinet: a
+    corner is finished by the rules of the straight cabinet it matches."""
+    if is_corner(obj):
+        if solver_frameless.carcass_kind(obj) == 'CORNER_UPPER':
+            return 'UPPER'
+        return 'TALL' if obj.get('CABINET_TYPE') == 'TALL' else 'BASE'
+    return solver_frameless.carcass_kind(obj)
 
 
 def is_auto_cabinet(obj):
@@ -249,14 +265,19 @@ def _wall_end_closed(cab_obj, side, box, scan):
 
 def side_exposure(cab_obj, side, scan):
     """'EXPOSED', 'PARTIAL' or 'UNEXPOSED' for one end of a cabinet, or
-    for its back."""
+    for one of its backs."""
     entry = next((e for e in scan.cabinets if e[0] is cab_obj), None)
     if entry is None:
         entry = (cab_obj, hb_utils.world_matrix(cab_obj), _cage_box(cab_obj))
     _obj, mw, box = entry
     inv = mw.inverted_safe()
     (x0, x1), (y0, y1), (z0, z1) = box
-    if side == 'BACK':
+    if side == 'LEFT_BACK':
+        # The left wing's back, seen across the corner's depth.
+        axis, across = 0, 1
+        plane, out = x0, -1.0
+        a_lo, a_hi = y0, y1
+    elif side in ('BACK', 'RIGHT_BACK'):
         # The back face, seen across the width.
         axis, across = 1, 0
         plane, out = y1, 1.0
@@ -305,7 +326,7 @@ def side_exposure(cab_obj, side, scan):
         spans = _box_in(inv, omw, obox)
         if spans is None:
             continue
-        if (side != 'BACK' and obj.get('IS_APPLIANCE')
+        if (side not in BACKS and obj.get('IS_APPLIANCE')
                 and obj.get('APPLIANCE_TYPE') in SLIDE_IN_TYPES):
             cover(spans, SLIDE_IN_GAP, SLIDE_IN_GAP, SLIDE_IN_SHORT)
         else:
@@ -318,7 +339,7 @@ def side_exposure(cab_obj, side, scan):
     covered = _union_area(rects)
     if covered >= full - 1e-7:
         return 'UNEXPOSED'
-    if side != 'BACK' and _wall_end_closed(cab_obj, side, box, scan):
+    if side not in BACKS and _wall_end_closed(cab_obj, side, box, scan):
         return 'UNEXPOSED'
     if covered > 1e-7:
         return 'PARTIAL'
@@ -332,7 +353,7 @@ AUTO_TOP_KINDS = ('BASE', 'UPPER', 'TALL')
 
 def takes_auto_top(cab_obj):
     """A cabinet whose top is settled here."""
-    return solver_frameless.carcass_kind(cab_obj) in AUTO_TOP_KINDS
+    return cabinet_kind(cab_obj) in AUTO_TOP_KINDS
 
 
 # Cabinets whose bottom is settled here: always unfinished.
@@ -341,7 +362,7 @@ AUTO_BOTTOM_KINDS = ('BASE',)
 
 def takes_auto_bottom(cab_obj):
     """A cabinet whose bottom is settled here."""
-    return solver_frameless.carcass_kind(cab_obj) in AUTO_BOTTOM_KINDS
+    return cabinet_kind(cab_obj) in AUTO_BOTTOM_KINDS
 
 
 def top_condition(mw, box, kind='UPPER'):
@@ -360,9 +381,13 @@ def top_condition(mw, box, kind='UPPER'):
 def _settings(scene):
     props = scene.hb_frameless
     end = getattr(props, 'default_finished_end', 'FINISHED')
+    back = getattr(props, 'default_finished_back', 'FINISHED')
+    # Applied panels are not built on a corner's backs: one that shows is
+    # finished itself.
+    corner_back = 'UNFINISHED' if back == 'UNFINISHED' else 'FINISHED'
     return (bool(getattr(props, 'auto_finished_ends', True)),
-            {'LEFT': end, 'RIGHT': end,
-             'BACK': getattr(props, 'default_finished_back', 'FINISHED')})
+            {'LEFT': end, 'RIGHT': end, 'BACK': back,
+             'LEFT_BACK': corner_back, 'RIGHT_BACK': corner_back})
 
 
 def target_condition(state, default):
@@ -454,14 +479,15 @@ def recalc_scene(scene=None, context=None):
     scan = Scan(scene)
     wanted = []
     for cab_obj, mw, box in scan.cabinets:
-        for side in SIDES if is_corner(cab_obj) else SIDES + ('BACK',):
+        for side in SIDES + (CORNER_BACKS if is_corner(cab_obj)
+                             else ('BACK',)):
             if is_manual(cab_obj, side):
                 continue
             state = side_exposure(cab_obj, side, scan)
             # With no walls drawn an open back may still face one that
             # was never drawn; only a back another cabinet stands
             # against (an island's back row) is settled.
-            if side == 'BACK' and not scan.walls and state == 'EXPOSED':
+            if side in BACKS and not scan.walls and state == 'EXPOSED':
                 continue
             wanted.append((cab_obj, side,
                            target_condition(state, defaults[side])))
@@ -469,7 +495,7 @@ def recalc_scene(scene=None, context=None):
             _clear_guessed_top(cab_obj)
             if not is_manual(cab_obj, 'TOP'):
                 wanted.append((cab_obj, 'TOP', top_condition(
-                    mw, box, solver_frameless.carcass_kind(cab_obj))))
+                    mw, box, cabinet_kind(cab_obj))))
         if takes_auto_bottom(cab_obj) and not is_manual(cab_obj, 'BOTTOM'):
             wanted.append((cab_obj, 'BOTTOM', 'UNFINISHED'))
     changed = []

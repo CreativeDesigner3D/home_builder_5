@@ -78,7 +78,7 @@ class hb_frameless_OT_update_finished_end(bpy.types.Operator):
         name="Finished End Type",
         items=[
             ('NONE', "None (Remove)", "Remove finished end"),
-            ('SLAB', "Slab Panel", "Simple slab panel"),
+            ('SLAB', "Applied Finished End", "A finished slab panel applied over the side"),
             ('5PIECE', "5-Piece Panel", "5-piece panel matching door style"),
         ],
         default='5PIECE'
@@ -152,7 +152,7 @@ class hb_frameless_OT_update_finished_end(bpy.types.Operator):
         front_extension = inch(0.875)  # gap + thickness
         
         panel = types_frameless.CabinetPart()
-        panel.create(f'Applied End {side.title()}')
+        panel.create(f'Applied Finished End {side.title()}')
         panel.obj['IS_APPLIED_END_' + side] = True
         panel.obj['IS_SLAB_PANEL'] = True
         panel.obj[solver_frameless.PART_ROLE_KEY] = 'APPLIED_END_' + side
@@ -494,6 +494,9 @@ FINISH_SIDE_ROLES = {
     'LEFT': 'LEFT_SIDE',
     'RIGHT': 'RIGHT_SIDE',
     'BACK': 'BACK',
+    # A corner cabinet has a back along each wall.
+    'LEFT_BACK': 'LEFT_BACK',
+    'RIGHT_BACK': 'RIGHT_BACK',
     'TOP': 'TOP',
     'BOTTOM': 'BOTTOM',
 }
@@ -503,7 +506,7 @@ PANEL_SIDES = ('LEFT', 'RIGHT', 'BACK')
 FINISH_CONDITIONS = [
     ('UNFINISHED', "Unfinished", "The outside face in the interior material"),
     ('FINISHED', "Finished", "The outside face in the finish material"),
-    ('SLAB', "Applied Slab Panel", "A finished slab panel applied over the side"),
+    ('SLAB', "Applied Finished End", "A finished slab panel applied over the side"),
     ('5PIECE', "Applied 5-Piece Panel", "A five-piece panel matching the doors"),
 ]
 
@@ -627,6 +630,7 @@ class hb_frameless_OT_set_finish_condition(bpy.types.Operator):
         name="Side",
         items=[('PART', "Selected Parts", "The carcass parts selected"),
                ('LEFT', "Left", ""), ('RIGHT', "Right", ""), ('BACK', "Back", ""),
+               ('LEFT_BACK', "Left Back", ""), ('RIGHT_BACK', "Right Back", ""),
                ('TOP', "Top", ""), ('BOTTOM', "Bottom", "")],
         default='PART') # type: ignore
     condition: bpy.props.EnumProperty(
@@ -689,7 +693,8 @@ class hb_frameless_OT_auto_finish_condition(bpy.types.Operator):
         name="Side",
         items=[('PART', "Selected Parts", "The cabinet sides selected"),
                ('LEFT', "Left", ""), ('RIGHT', "Right", ""),
-               ('BACK', "Back", ""), ('TOP', "Top", ""),
+               ('BACK', "Back", ""), ('LEFT_BACK', "Left Back", ""),
+               ('RIGHT_BACK', "Right Back", ""), ('TOP', "Top", ""),
                ('BOTTOM', "Bottom", "")],
         default='PART') # type: ignore
 

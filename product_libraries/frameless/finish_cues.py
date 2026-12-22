@@ -31,7 +31,8 @@ CUE_FIXED = 'FIXED'
 # The sides whose finish is marked: every carcass side that can be
 # finished. Most cabinets come with an unfinished top, so a finished one
 # is worth seeing.
-CUE_SIDES = ('LEFT', 'RIGHT', 'BACK', 'TOP', 'BOTTOM')
+CUE_SIDES = ('LEFT', 'RIGHT', 'BACK', 'LEFT_BACK', 'RIGHT_BACK', 'TOP',
+             'BOTTOM')
 
 # Finish parts hung under the box: an applied bottom panel and a light
 # valance are always finished.

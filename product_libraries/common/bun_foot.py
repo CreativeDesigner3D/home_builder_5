@@ -349,6 +349,21 @@ def _cutpart_mod(obj):
     return None
 
 
+_FOOT_PREFIX = 'Bun Foot '
+_CASTER_PREFIX = 'Caster '
+
+
+def _name_for_kind(obj, caster):
+    """Name the corner part for what it is (part lists, cut lists and
+    the inspector show it): 'Caster Front Left' on casters, 'Bun Foot
+    Front Left' on feet. Only the generated prefix is swapped, so a
+    name typed by hand is left alone."""
+    old, new = ((_FOOT_PREFIX, _CASTER_PREFIX) if caster
+                else (_CASTER_PREFIX, _FOOT_PREFIX))
+    if obj.name.startswith(old):
+        obj.name = new + obj.name[len(old):]
+
+
 def fit_cutpart(obj, style_key, height, outer_x='MIN', outer_y='MIN'):
     """Draw a foot into an unrotated cutpart: the cutpart keeps the box
     (Length = width along X, Width = depth along Y, Thickness = height
@@ -381,6 +396,7 @@ def fit_cutpart(obj, style_key, height, outer_x='MIN', outer_y='MIN'):
         obj[STYLE_TAG] = style_key
         if CASTER_TAG in obj:
             del obj[CASTER_TAG]
+    _name_for_kind(obj, caster)
     mod = _cutpart_mod(obj)
     if mod is not None:
         mod.show_viewport = False
