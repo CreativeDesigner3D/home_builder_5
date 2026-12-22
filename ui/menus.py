@@ -521,7 +521,9 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
     update_all_dimensions: bpy.props.BoolProperty(
         name="Update All Dimensions",
         description="Apply Text Size, Tick Length, Tick Thickness, Line Thickness and Extend Line to every dimension in this scene")  # type: ignore
-    update_selected_dimensions: bpy.props.BoolProperty(name="Update Selected Dimensions")  # type: ignore
+    update_selected_dimensions: bpy.props.BoolProperty(
+        name="Apply Length Changes to Selected Dimensions",
+        description="Apply the Leader Length and Extra Length values changed here to every selected dimension. Values left alone are not copied")  # type: ignore
     set_defaults: bpy.props.BoolProperty(
         name="Set As Default",
         description="Save Text Size, Tick Length, Tick Thickness, Line Thickness, Extend Line and the Additional Text offset and size as this scene's defaults")  # type: ignore
@@ -570,6 +572,8 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
 
     # The active dimension being live-previewed; set in invoke().
     dimension = None
+    # (leader length, start extra, end extra) the dialog opened with.
+    opened_lengths = (0.0, 0.0, 0.0)
 
     @classmethod
     def poll(cls, context):
@@ -594,9 +598,7 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
             for obj in context.selected_objects:
                 if not obj.get('IS_DIMENSION'):
                     continue
-                dim = hb_types.GeoNodeDimension(obj)
-                hb_types.set_leader_length_keep_extras(
-                    dim, self.leader_length)
+                self._apply_length_changes(hb_types.GeoNodeDimension(obj))
 
         if self.set_defaults:
             hb_props.annotation_dimension_tick_length = self.tick_length
@@ -655,6 +657,27 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
             context.area.tag_redraw()
         return True
 
+    def _apply_length_changes(self, dim):
+        """Copy the length fields changed in this dialog onto dim, each
+        extra keeping its meaning (+ closer, - away) on dim's own side."""
+        leader, start, end = self.opened_lengths
+        leader_changed = abs(self.leader_length - leader) > 1e-6
+        start_changed = abs(self.leader_extra_start - start) > 1e-6
+        end_changed = abs(self.leader_extra_end - end) > 1e-6
+        if not (start_changed or end_changed):
+            # Only the leader changed, or nothing: match the leaders.
+            hb_types.set_leader_length_keep_extras(dim, self.leader_length)
+            return
+        if leader_changed:
+            hb_types.set_leader_length_keep_extras(dim, self.leader_length)
+        hb_types.ensure_dimension_leader_extras(
+            hb_types.dimension_node_group(dim.obj))
+        cur_start, cur_end = hb_types.get_leader_extras_toward(dim)
+        hb_types.set_leader_extras_toward(
+            dim,
+            self.leader_extra_start if start_changed else cur_start,
+            self.leader_extra_end if end_changed else cur_end)
+
     def _joined_additional_text(self):
         """The additional text lines joined with newlines, dropping empty
         trailing lines (an empty middle line is kept as a blank line)."""
@@ -692,6 +715,8 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         self.line_thickness = d.get_input("Line Thickness")
         self.text_size = d.get_input("Text Size")
         self.leader_length = d.get_input("Leader Length")
+        self.opened_lengths = (self.leader_length, self.leader_extra_start,
+                               self.leader_extra_end)
         self.extend_line_amount = d.get_input("Extend Line")
         self.align_text_to_curve = d.get_input("Align Text To Curve")
         self.offset_text = d.get_input("Offset Text From Line")
