@@ -1,6 +1,7 @@
 import bpy
 from .... import hb_types, units, hb_project
 from .. import types_products
+from ...common import unit_number
 
 
 def _turned_leg():
@@ -25,6 +26,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
     bl_description = "Edit product properties"
     bl_options = {'UNDO'}
 
+    unit_number: bpy.props.StringProperty(
+        name="Number",
+        description="The number this is known by on the drawings. Clear it "
+                    "to have one given")  # type: ignore
     width: bpy.props.FloatProperty(name="Width", unit='LENGTH', precision=5)  # type: ignore
     height: bpy.props.FloatProperty(name="Height", unit='LENGTH', precision=5)  # type: ignore
     depth: bpy.props.FloatProperty(name="Depth", unit='LENGTH', precision=5)  # type: ignore
@@ -92,6 +97,7 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
     def invoke(self, context, event):
         product_bp = get_product_bp(context.object)
         self.part_type = product_bp.get('PART_TYPE', '')
+        self.unit_number = unit_number.read(product_bp)
         if (self.part_type == 'CORNER_FILLER'
                 and types_products.BOTTOM_RETURN_KEY not in product_bp):
             # Fillers built before the option.
@@ -152,6 +158,9 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             props_hb_frameless.push_misc_part_thickness(style, obj)
 
     def check(self, context):
+        if unit_number.editable(self.product.obj):
+            unit_number.set_number(self.product.obj, self.unit_number)
+            self.unit_number = unit_number.read(self.product.obj)
         if self.product.obj.get('IS_FRAMELESS_MISC_PART'):
             self.product.set_input('Length', self.width)
             self.product.set_input('Width', self.depth)
@@ -234,6 +243,8 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
     def draw(self, context):
         layout = self.layout
         obj = self.product.obj
+        if unit_number.editable(obj):
+            layout.prop(self, 'unit_number')
         if obj.get('IS_FRAMELESS_MISC_PART'):
             self.draw_misc_part(layout)
             return

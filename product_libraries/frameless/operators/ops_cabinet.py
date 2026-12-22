@@ -5,6 +5,7 @@ from .. import solver_frameless
 from .. import props_hb_frameless
 from .. import selected_card
 from . import ops_placement
+from ...common import unit_number
 import os
 from types import SimpleNamespace
 from mathutils import Vector
@@ -21,6 +22,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
     bl_description = "Edit cabinet properties"
     bl_options = {'UNDO'}
 
+    unit_number: bpy.props.StringProperty(
+        name="Number",
+        description="The number this is known by on the drawings. Clear it "
+                    "to have one given")  # type: ignore
     cabinet_width: bpy.props.FloatProperty(name="Width", unit='LENGTH', precision=5) # type: ignore
     cabinet_height: bpy.props.FloatProperty(name="Height", unit='LENGTH', precision=5) # type: ignore
     cabinet_depth: bpy.props.FloatProperty(name="Depth", unit='LENGTH', precision=5) # type: ignore
@@ -194,6 +199,7 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         if not self.cabinet.has_modifier():
             self.report({'WARNING'}, "Cabinet has been flattened (modifier applied) and can no longer be edited parametrically.")
             return {'CANCELLED'}
+        self.unit_number = unit_number.read(cabinet_bp)
         self.cabinet_width = self.cabinet.get_input('Dim X')
         self.cabinet_height = self.cabinet.get_input('Dim Z')
         self.cabinet_depth = self.cabinet.get_input('Dim Y')
@@ -250,6 +256,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
 
     def check(self, context):
         obj = self.cabinet.obj
+        if unit_number.editable(obj):
+            unit_number.set_number(obj, self.unit_number)
+            self.unit_number = unit_number.read(obj)
         if self._can_angle_front():
             if self.angled_front:
                 # The cabinet is as deep as its deeper end.
@@ -391,6 +400,8 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
 
     def draw(self, context):
         layout = self.layout
+        if unit_number.editable(self.cabinet.obj):
+            layout.prop(self, 'unit_number')
         box = layout.box()
         col = box.column(align=True)
         
@@ -1695,7 +1706,7 @@ _CORNER_CLASSES = {
 # Keys a rebuilt corner keeps from the one it replaces even when the new
 # class does not write them: the unit's identity and its style.
 _CORNER_KEEP_KEYS = ('SPACES_UUID', 'SPACES_UNIT_SEQ', 'SPACES_UNIT_NUMBER',
-                     'CABINET_STYLE_INDEX', 'CABINET_STYLE_NAME')
+                     'SPACES_UNIT_TYPED', 'CABINET_STYLE_INDEX', 'CABINET_STYLE_NAME')
 # Keys that say what the cabinet is: the new class's own stand.
 _CORNER_OWN_KEYS = ('CORNER_TYPE', 'CARCASS', 'CABINET_TYPE', 'MENU_ID',
                     'IS_GEONODE_CAGE', 'IS_FRAMELESS_CABINET_CAGE',
