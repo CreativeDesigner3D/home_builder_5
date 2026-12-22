@@ -21,7 +21,10 @@ The top of a wall or tall cabinet goes by how high it is: one at or
 below TOP_SEEN_HEIGHT can be looked down on and is finished, a higher
 one is out of sight and stays unfinished. A base cabinet's top is under
 the countertop and stays unfinished, and so does its bottom: the toe kick
-hides the underside, and an unfinished interior is the inside face.
+hides the underside, and an unfinished interior is the inside face. The
+bottom of a tall cabinet goes the same way while a door or drawer front
+closes the opening on it; one standing open shows its bottom and is
+finished.
 
 A corner cabinet's ends are the far ends of its two wings, as deep as
 each wing. Its two backs are read one at a time, like the back of a
@@ -62,7 +65,7 @@ SIDES = ('LEFT', 'RIGHT')
 CORNER_BACKS = ('LEFT_BACK', 'RIGHT_BACK')
 BACKS = ('BACK',) + CORNER_BACKS
 # Every face this module settles: the ends, the backs, the top of a
-# base, wall or tall cabinet, then the bottom of a base.
+# base, wall or tall cabinet, then the bottom of a base or tall.
 AUTO_SIDES = SIDES + BACKS + ('TOP', 'BOTTOM')
 # Faces only ever set by hand through the menus, which mark them: one
 # never settled here is taken as it was built, whatever that is.
@@ -187,7 +190,12 @@ class Scan:
             rows.append((obj.name,
                          tuple(round(v, 5) for row in mw for v in row),
                          tuple(round(v, 5) for span in box for v in span)))
-        rows.sort()
+        # A tall cabinet's bottom goes by the fronts on it.
+        for obj, _mw, _box in self.cabinets:
+            if cabinet_kind(obj) == 'TALL':
+                rows.append((obj.name, ('closed',),
+                             (bottom_opening_closed(obj),)))
+        rows.sort(key=repr)
         return tuple(rows)
 
 
@@ -356,13 +364,46 @@ def takes_auto_top(cab_obj):
     return cabinet_kind(cab_obj) in AUTO_TOP_KINDS
 
 
-# Cabinets whose bottom is settled here: always unfinished.
-AUTO_BOTTOM_KINDS = ('BASE',)
+# Cabinets whose bottom is settled here: a base is always unfinished, a
+# tall goes by whether a front closes its lowest opening.
+AUTO_BOTTOM_KINDS = ('BASE', 'TALL')
 
 
 def takes_auto_bottom(cab_obj):
     """A cabinet whose bottom is settled here."""
     return cabinet_kind(cab_obj) in AUTO_BOTTOM_KINDS
+
+
+def bottom_opening_closed(cab_obj):
+    """True when a front closes the opening standing on the bottom. Where
+    several stand on it side by side, every one has to be closed. A
+    cabinet with no openings has nothing closing it."""
+    lowest, closed = None, False
+    inv = hb_utils.world_matrix(cab_obj).inverted()
+    queue = list(cab_obj.children)
+    while queue:
+        obj = queue.pop()
+        if not obj.get('IS_GEONODE_CAGE') or obj.get('IS_FRAMELESS_LADDER_CAGE'):
+            continue
+        shut = any(c.get('IS_CABINET_FRONT') for c in obj.children)
+        inner = [c for c in obj.children if c.get('IS_GEONODE_CAGE')
+                 and not c.get('IS_FRAMELESS_INTERIOR_CAGE')]
+        if not shut and (inner or not obj.get('IS_FRAMELESS_OPENING_CAGE')):
+            queue.extend(inner)
+            continue
+        z = (inv @ hb_utils.world_matrix(obj)).translation.z
+        if lowest is None or z < lowest - TOUCH:
+            lowest, closed = z, shut
+        elif z <= lowest + TOUCH:
+            closed = closed and shut
+    return closed
+
+
+def bottom_condition(cab_obj):
+    """'UNFINISHED' for a bottom out of sight, else 'FINISHED'."""
+    if cabinet_kind(cab_obj) == 'TALL' and not bottom_opening_closed(cab_obj):
+        return 'FINISHED'
+    return 'UNFINISHED'
 
 
 def top_condition(mw, box, kind='UPPER'):
@@ -497,7 +538,7 @@ def recalc_scene(scene=None, context=None):
                 wanted.append((cab_obj, 'TOP', top_condition(
                     mw, box, cabinet_kind(cab_obj))))
         if takes_auto_bottom(cab_obj) and not is_manual(cab_obj, 'BOTTOM'):
-            wanted.append((cab_obj, 'BOTTOM', 'UNFINISHED'))
+            wanted.append((cab_obj, 'BOTTOM', bottom_condition(cab_obj)))
     changed = []
     was_running = _running
     _running = True
