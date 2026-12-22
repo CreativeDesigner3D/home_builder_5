@@ -239,17 +239,20 @@ _FRONT_LOOK = {
 FRONT_THICKNESS = inch(0.625)
 _FRONT_DROP = inch(0.125)
 _FRONT_OVERHANG = inch(0.375)
+# The illuminated side stands taller than the plain one on the same size.
+_FRONT_EXTRA = {'AVANTECH_ILL': inch(0.25)}
 _FRONT_STEP = inch(0.25)
 
 
 def rollout_front_height(system, box_height):
     """How tall the front on a roll-out box is: the box (slide bottom to
-    side top) plus 3/8" of overhang, to the nearest 1/4". 0 when the
-    system takes none."""
+    side top) plus 3/8" of overhang, to the nearest 1/4", plus what the
+    system's own side adds. 0 when the system takes none."""
     if system not in _FRONT_LOOK:
         return 0.0
     steps = (box_height + _FRONT_OVERHANG) / _FRONT_STEP
-    return max(math.floor(steps + 0.5), 1) * _FRONT_STEP
+    return (max(math.floor(steps + 0.5), 1) * _FRONT_STEP
+            + _FRONT_EXTRA.get(system, 0.0))
 
 
 def _front_rise(system, box_height):
