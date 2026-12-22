@@ -14,7 +14,11 @@ from ...units import inch, millimeter
 # ---------------------------------------------------------------------------
 PANEL_THICKNESS = inch(0.75)
 SHELF_THICKNESS = inch(0.75)
-COUNTERTOP_THICKNESS = inch(1.125)
+# Laminate on a 1-1/8" core with a backer, 1-1/4" overall: the same slab
+# the frameless Countertops options build.
+COUNTERTOP_THICKNESS = inch(1.25)
+# What it was before; a file saved then keeps it.
+COUNTERTOP_THICKNESS_LEGACY = inch(1.125)
 APPLIED_BACK_THICKNESS = inch(0.75)
 # How far an applied back laps onto the panels and shelves around the
 # bay it closes.

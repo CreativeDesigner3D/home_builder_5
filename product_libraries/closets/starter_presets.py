@@ -57,7 +57,7 @@ PART_SECTIONS = [
          "the same height",
          'hb_closets.place_bay_countertop', {}),
         ('Slab Countertop', "Slab Top",
-         "A 1 1/8 inch laminate countertop as a part of its own: hover "
+         "A 1 1/4 inch laminate countertop as a part of its own: hover "
          "a closet or a run of cabinets and it sits on it, or put it "
          "down anywhere",
          'hb_closets.place_slab_countertop', {}),

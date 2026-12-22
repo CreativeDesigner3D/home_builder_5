@@ -779,7 +779,7 @@ _SLAB_EDGE_ITEMS = (
 
 
 class Closet_Slab_Countertop_Props(PropertyGroup):
-    """A slab countertop standing on its own: a 1 1/8" laminate top
+    """A slab countertop standing on its own: a 1 1/4" laminate top
     set on whatever it was placed over (closet or cabinets) or wherever
     it was put down. Width and depth are of what it covers; the
     overhangs are added to them, so the top grows past its ends and

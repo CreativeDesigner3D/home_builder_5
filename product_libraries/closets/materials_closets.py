@@ -317,7 +317,7 @@ def migrate_frameless_selections(scene):
 # the version, and gate a new step on it, when a saved setting changes
 # meaning again.
 DATA_VERSION_KEY = 'hb_closets_data_version'
-DATA_VERSION = 1
+DATA_VERSION = 2
 
 
 def _data_version(scene):
@@ -327,11 +327,37 @@ def _data_version(scene):
         return 0
 
 
-def _saved_file_steps():
+def keep_countertop_thickness(scene):
+    """The Countertop Thickness default went from 1 1/8" to 1 1/4", and a
+    default is not saved: a room that never had one typed was drawn at
+    1 1/8", so it is given that, and its tops stay where they are.
+    Returns how many settings were filled in."""
+    from . import const_closets as const, types_closets
+    props = getattr(scene, 'hb_closets', None)
+    if props is None:
+        return 0
+    owners = [props] + [o.hb_closet_starter for o in scene.objects
+                        if o.get(types_closets.TAG_STARTER_CAGE)]
+    changed = 0
+    for owner in owners:
+        if not owner.is_property_set('countertop_thickness'):
+            # Past the update callback: nothing is redrawn.
+            owner['countertop_thickness'] = const.COUNTERTOP_THICKNESS_LEGACY
+            changed += 1
+    return changed
+
+
+def _saved_file_steps(version):
+    """The steps a scene saved at `version` still needs."""
     from . import types_closets
-    return (migrate_saved_materials, migrate_saved_selections,
-            migrate_frameless_selections,
-            types_closets.migrate_saved_layout)
+    steps = ()
+    if version < 1:
+        steps += (migrate_saved_materials, migrate_saved_selections,
+                  migrate_frameless_selections,
+                  types_closets.migrate_saved_layout)
+    if version < 2:
+        steps += (keep_countertop_thickness,)
+    return steps
 
 
 @bpy.app.handlers.persistent
@@ -355,7 +381,7 @@ def _run_saved_file_steps(saved):
         if _data_version(scene) >= DATA_VERSION:
             continue
         if saved:
-            for migrate in _saved_file_steps():
+            for migrate in _saved_file_steps(_data_version(scene)):
                 try:
                     migrate(scene)
                 except Exception:

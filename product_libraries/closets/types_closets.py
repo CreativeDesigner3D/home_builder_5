@@ -1775,7 +1775,7 @@ def layout_loose_l_shelf(obj):
         lrad.show_render = round_it
 
 
-# A slab countertop: the 1 1/8" laminate top as a part of its own,
+# A slab countertop: the 1 1/4" laminate top as a part of its own,
 # set on a closet or a run of cabinets, or put down anywhere. It is a
 # loose part to everything that prices and lists parts (its own kind),
 # carries its settings on the object, and lays its splashes out
@@ -1841,7 +1841,7 @@ def layout_slab_countertop(obj):
     if not is_slab_countertop(obj):
         return
     sp = obj.hb_closet_slab
-    # Laminate comes 1 1/8"; a top cut from the closet material is a
+    # Laminate comes 1 1/4"; a top cut from the closet material is a
     # shelf, as thick as one - the run's own tops' rule (the reference sized its
     # Countertop insert so too).
     scene_props = bpy.context.scene.hb_closets
@@ -10909,7 +10909,7 @@ def _cap_insert(cage, opening, root, st):
 
 def room_countertop_thickness(scene_props):
     """How thick the room's tops are: the room's Countertop Thickness
-    (1 1/8" by default, the laminate slab), typed for the room as the reference's
+    (1 1/4" by default, the laminate slab), typed for the room as the reference's
     was; a top in the closet material is a shelf, as thick as one."""
     if scene_props.use_closet_material_for_countertops:
         return scene_props.shelf_thickness
