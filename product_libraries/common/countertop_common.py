@@ -1000,12 +1000,15 @@ def drawbolt_offsets(depth):
     return [o * _DB_IN for o in offs]
 
 
-# The pocket a drawbolt is let into the underside with: a round hole
-# either side of the joint and a slot between them for the bolt.
-BOLT_HOLE_RADIUS = 0.6875 * _DB_IN
-BOLT_HOLE_OFFSET = 1.375 * _DB_IN       # joint to the hole's center
-BOLT_SLOT_HALF = 0.1875 * _DB_IN
-BOLT_DEPTH = 0.875 * _DB_IN
+# The pocket a drawbolt is let into the underside with, the same T either
+# side of the joint: a slot for the bolt, the wide cross its head bears on
+# and a narrower pocket past that to turn it in. Half of it, (from the
+# joint, across the bolt), front to back.
+BOLT_POCKET_HALF = tuple((x * _DB_IN, y * _DB_IN) for x, y in (
+    (1.0, -0.25), (1.0, -1.0), (1.625, -1.0), (1.625, -0.375),
+    (2.9375, -0.375), (2.9375, 0.375), (1.625, 0.375), (1.625, 1.0),
+    (1.0, 1.0), (1.0, 0.25)))
+BOLT_DEPTH = 0.75 * _DB_IN
 
 
 def bolts_on(obj):
@@ -1155,16 +1158,7 @@ def bolt_pockets(obj):
 
 def _pocket_outline(x, y, angle):
     """One drawbolt pocket seen from above, counterclockwise."""
-    steps = 16
-    open_at = math.asin(BOLT_SLOT_HALF / BOLT_HOLE_RADIUS)
-    pts = []
-    for cx, start in ((BOLT_HOLE_OFFSET, math.pi + open_at),
-                      (-BOLT_HOLE_OFFSET, open_at)):
-        sweep = 2.0 * math.pi - 2.0 * open_at
-        for i in range(steps + 1):
-            a = start + sweep * i / steps
-            pts.append((cx + BOLT_HOLE_RADIUS * math.cos(a),
-                        BOLT_HOLE_RADIUS * math.sin(a)))
+    pts = list(BOLT_POCKET_HALF) + [(-px, -py) for px, py in BOLT_POCKET_HALF]
     c, s = math.cos(angle), math.sin(angle)
     return [(x + px * c - py * s, y + px * s + py * c) for px, py in pts]
 

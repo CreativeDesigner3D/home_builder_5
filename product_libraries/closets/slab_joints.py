@@ -412,6 +412,12 @@ def _cut(top, pockets):
 
     key = ([v for p in pockets for v in p] + [top.thickness]
            if pockets else None)
+    cutter = next((c for c in top.obj.children if c.get(POCKET_FLAG)), None)
+    if (cutter is not None and PROP_POCKETS in top.obj
+            and len(cutter.data.vertices)
+            != 4 * len(common.BOLT_POCKET_HALF) * len(pockets)):
+        # Cut to another pocket shape by an earlier version: cut it again.
+        del top.obj[PROP_POCKETS]
     set_cutter(top.obj, POCKET_FLAG, _POCKET_MOD, PROP_POCKETS, key, build)
 
 
