@@ -3564,6 +3564,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         'SHELF_PANEL_LEFT', 'SHELF_PANEL_RIGHT',
         # End shelves product boards - finished material
         'END_SHELF', 'END_SHELF_TOP', 'END_SHELF_BACK',
+        'END_SHELF_RAIL', 'END_SHELF_RAIL_SIDE',
         # Mantle boards (shelf assembly + surround legs / header) -
         # finished material throughout; the crown / base moulding
         # sweeps are curves handled in _apply_materials_to_cabinet.
@@ -17407,6 +17408,23 @@ class Face_Frame_End_Shelves_Props(PropertyGroup):
         description="Build the toe kick with square corners under rounded "
                     "shelves. Shelves with no corner radius always get a "
                     "square toe kick",
+    )  # type: ignore
+    include_top_rail: BoolProperty(
+        name="Top Rail", default=False, update=_update_cabinet_dim,
+        description="Add a 3/4\" top rail across the front and the open "
+                    "side, with the top shelf behind it",
+    )  # type: ignore
+    top_rail_height: FloatProperty(
+        name="Top Rail Height", default=units.inch(1.5), min=units.inch(0.75),
+        unit='LENGTH', precision=4, update=_update_cabinet_dim,
+        description="Height of the top rail. New end shelves match the "
+                    "top rail of the cabinet they are placed against",
+    )  # type: ignore
+    shelf_setback: FloatProperty(
+        name="Shelf Setback", default=0.0, min=0.0,
+        unit='LENGTH', precision=4, update=_update_cabinet_dim,
+        description="How far the shelves below the top one are held back "
+                    "from the front of the face frame",
     )  # type: ignore
 
 

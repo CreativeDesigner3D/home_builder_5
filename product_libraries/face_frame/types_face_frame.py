@@ -321,6 +321,8 @@ PART_ROLE_END_SHELF = 'END_SHELF'
 PART_ROLE_END_SHELF_TOP = 'END_SHELF_TOP'
 PART_ROLE_END_SHELF_BACK = 'END_SHELF_BACK'
 PART_ROLE_END_SHELF_KICK = 'END_SHELF_KICK'
+PART_ROLE_END_SHELF_RAIL = 'END_SHELF_RAIL'
+PART_ROLE_END_SHELF_RAIL_SIDE = 'END_SHELF_RAIL_SIDE'
 
 # Valance product (a decorative board spanning the gap between two
 # upper cabinets). Same non-bay pattern as the floating shelf.
@@ -21597,7 +21599,10 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
     (or the bottom) to the top, a 3/4" finished back against the wall,
     and on base / tall a 3/4" kick bent round the shelves' radius, or
     square when the shelves are or ``square_kick`` asks for it. Wall
-    and tall take a square top shelf. A peninsula opens both front and
+    and tall take a square top shelf, and can take a top rail across the
+    front and the open side with that shelf behind it, and hold the
+    shelves below back from the front (wall units start with both). A
+    peninsula opens both front and
     back, rounding both outer corners, and has no back.
 
     The Base / Wall / Tall library items are subclasses that only set
@@ -21642,6 +21647,12 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
         try:
             es.kind = self.end_shelves_kind
             es.shelf_quantity = self._DEFAULT_SHELVES[self.end_shelves_kind]
+            if self.end_shelves_kind == 'WALL':
+                es.include_top_rail = True
+                es.shelf_setback = inch(0.75)
+                ff = getattr(bpy.context.scene, 'hb_face_frame', None)
+                if ff is not None:
+                    es.top_rail_height = ff.ff_top_rail_width
         finally:
             _RECALCULATING.discard(cabinet_id)
         if self.end_shelves_kind == 'WALL':
@@ -21716,7 +21727,13 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
         right = es.rounded_side == 'RIGHT'
         tkh = cab.toe_kick_height if has_kick else 0.0
         y_rear = -t if has_back else 0.0
-        shelf_d = D + y_rear
+        # Top rail and set back shelves, on the kinds with a square top.
+        rail_h = (max(min(es.top_rail_height, H - t), t)
+                  if square_top and es.include_top_rail else 0.0)
+        setback = (max(min(es.shelf_setback, (D + y_rear) / 2.0), 0.0)
+                   if square_top else 0.0)
+        shelf_front = -D + setback
+        shelf_d = D + y_rear - setback
 
         # The radius stays inside the shelf: no wider than the shelf and,
         # with both corners rounded, no deeper than half of it.
@@ -21727,7 +21744,7 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
         if has_back:
             back = self._child(PART_ROLE_END_SHELF_BACK) or self._new_part(
                 PART_ROLE_END_SHELF_BACK, 'End Shelves Back')
-            back_h = H - t if square_top else H
+            back_h = H - t if square_top and not rail_h else H
             self._place(back, W, back_h, t, (0.0, -t, 0.0),
                         (math.radians(-90), 0.0, 0.0))
             if not back.get('IS_MANUAL_PART'):
@@ -21742,7 +21759,7 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
         m = inch(2.0)
         corners = []
         if r > inch(1 / 32):
-            corners.append(('ES_FRONT', (xo, -D, ax, 1.0)))
+            corners.append(('ES_FRONT', (xo, shelf_front, ax, 1.0)))
             if pen:
                 corners.append(('ES_BACK', (xo, 0.0, ax, -1.0)))
         cutters = {}
@@ -21767,11 +21784,16 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
             top = square_top and i == n - 1
             obj['hb_part_role'] = (PART_ROLE_END_SHELF_TOP if top
                                    else PART_ROLE_END_SHELF)
-            if top:
+            if top and rail_h:
+                # Square top behind the rails, against the back.
+                self._place(obj, W - t, D - t + y_rear, t,
+                            (0.0 if right else t, -D + t, z),
+                            (0.0, 0.0, 0.0))
+            elif top:
                 # Square top over the back, full depth.
                 self._place(obj, W, D, t, (0.0, -D, z), (0.0, 0.0, 0.0))
             else:
-                self._place(obj, W, shelf_d, t, (0.0, -D, z),
+                self._place(obj, W, shelf_d, t, (0.0, shelf_front, z),
                             (0.0, 0.0, 0.0))
             obj['IS_FINISHED'] = True
             if obj.get('IS_MANUAL_PART'):
@@ -21789,6 +21811,24 @@ class EndShelvesFaceFrameCabinet(FaceFrameCabinet):
                     mod.operation = 'DIFFERENCE'
                 if mod.object is not cutter:
                     mod.object = cutter
+
+        # --- Top rail ---
+        # Across the front, and back along the open side from behind it.
+        up = math.radians(-90)
+        for role, name, length, loc, turn in (
+                (PART_ROLE_END_SHELF_RAIL, 'End Shelves Top Rail',
+                 W, (0.0, -D, H - rail_h), 0.0),
+                (PART_ROLE_END_SHELF_RAIL_SIDE, 'End Shelves Side Top Rail',
+                 D - t + y_rear, (W if right else t, -D + t, H - rail_h),
+                 math.radians(90))):
+            if not rail_h:
+                self._remove_child(role)
+                continue
+            rail = self._child(role) or self._new_part(role, name)
+            self._place(rail, length, rail_h, t, loc, (up, 0.0, turn))
+            if not rail.get('IS_MANUAL_PART'):
+                GeoNodeCutpart(rail).set_input('Mirror Y', True)
+            rail['IS_FINISHED'] = True
 
         # --- Kick ---
         if has_kick and tkh > 0.0:

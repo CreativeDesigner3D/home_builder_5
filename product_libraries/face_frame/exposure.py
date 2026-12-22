@@ -1617,6 +1617,23 @@ def auto_end_shelves_side(shelves_obj):
     return None
 
 
+def auto_end_shelves_rail(shelves_obj):
+    """The top rail height of the cabinet end shelves stand against, read
+    from its nearest bay, or None with no cabinet beside them."""
+    left, right = _find_immediate_face_frame_neighbors(shelves_obj)
+    for cab, last in ((left, True), (right, False)):
+        if cab is None:
+            continue
+        bays = sorted((c for c in cab.children
+                       if c.get(types_face_frame.TAG_BAY_CAGE)),
+                      key=lambda c: c.get('hb_bay_index', 0))
+        if bays:
+            height = bays[-1 if last else 0].face_frame_bay.top_rail_width
+            if height > 0.0:
+                return height
+    return None
+
+
 def _refit_cabinet_group_of(obj):
     """Refit the cabinet group cage obj belongs to, if any."""
     from ..common import cabinet_groups

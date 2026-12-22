@@ -4804,11 +4804,15 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
             selection_target.leg_product.finish_type = \
                 exposure.auto_leg_finish_type(selection_target)
 
-        # End shelves open away from the cabinet they were set against.
+        # End shelves open away from the cabinet they were set against,
+        # and carry its top rail across.
         if selection_target.get('IS_END_SHELVES'):
             side = exposure.auto_end_shelves_side(selection_target)
             if side is not None:
                 selection_target.end_shelves.rounded_side = side
+            rail = exposure.auto_end_shelves_rail(selection_target)
+            if rail is not None:
+                selection_target.end_shelves.top_rail_height = rail
 
         # Auto-set a floating shelf's finished ends: an end gets a panel
         # when it's exposed, none when a cabinet / wall abuts it.

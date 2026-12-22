@@ -314,6 +314,10 @@ def _floating_shelf(root):
     return "Floating Shelf", 'cab_parts', size, root.floating_shelf, options, extra
 
 
+def _square_top(es):
+    return es.kind in ('WALL', 'TALL')
+
+
 def _end_shelves(root):
     size = (
         ('distance', 'width', "Width"),
@@ -329,6 +333,10 @@ def _end_shelves(root):
         ('bool', 'peninsula', "Peninsula", {'when': _base}),
         ('bool', 'include_back', "Finished Back",
          {'when': lambda es: not (es.kind == 'BASE' and es.peninsula)}),
+        ('distance', 'shelf_setback', "Shelf Setback", {'when': _square_top}),
+        ('bool', 'include_top_rail', "Top Rail", {'when': _square_top}),
+        ('distance', 'top_rail_height', "Top Rail Height",
+         {'when': lambda es: _square_top(es) and es.include_top_rail}),
         ('bool', 'square_kick', "Square Toe Kick",
          {'when': lambda es: _kicked(es) and es.corner_radius > 0.0}),
     )
