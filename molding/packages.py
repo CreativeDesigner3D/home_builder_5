@@ -59,6 +59,28 @@ def retire_profile(category, name, replacement):
     _profile_height_cache.clear()
 
 
+# Asset pack's wording for a profile file name: fn(name) -> label, or
+# None to list profiles by their file names.
+_profile_label = None
+
+
+def set_profile_label(fn):
+    """List profiles under fn(file name) in the pickers. The stored pick
+    stays the file name. Called by the asset pack that owns them."""
+    global _profile_label
+    _profile_label = fn
+    _category_enum_cache.clear()
+
+
+def _label_of(name):
+    if _profile_label is None:
+        return name
+    try:
+        return _profile_label(name) or name
+    except Exception:
+        return name
+
+
 def is_retired(category, name):
     return (category, name) in _RETIRED_PROFILES
 
@@ -152,7 +174,7 @@ def profile_enum_items(category):
     # its gap and every other pick keeps the number a file saved.
     items = tuple(
         [('DEFAULT', "Default", "Use the package's standard profile", 'NONE', 0)]
-        + [(n, n, "", 'NONE', i) for i, n in enumerate(names, 1)
+        + [(n, _label_of(n), "", 'NONE', i) for i, n in enumerate(names, 1)
            if _show_retired or (category, n) not in _RETIRED_PROFILES])
     _category_enum_cache[category] = items
     return items
