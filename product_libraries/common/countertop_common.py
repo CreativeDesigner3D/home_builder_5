@@ -1070,6 +1070,7 @@ BOLT_POCKET_HALF = tuple((x * _DB_IN, y * _DB_IN) for x, y in (
     (2.9375, -0.375), (2.9375, 0.375), (1.625, 0.375), (1.625, 1.0),
     (1.0, 1.0), (1.0, 0.25)))
 BOLT_DEPTH = 0.75 * _DB_IN
+BOLT_HEAD_OFFSET = 1.3125 * _DB_IN      # joint to the middle of the cross
 
 
 def bolts_on(obj):
@@ -1173,7 +1174,7 @@ def _landed(top, bolts, sign, other):
     if len(points) < 3:
         return []
     way = to_other.to_3x3() @ Vector((sign, 0.0, 0.0))
-    reach, back = BOLT_HOLE_OFFSET, 0.5 * _DB_IN
+    reach, back = BOLT_HEAD_OFFSET, 0.5 * _DB_IN
     out = []
     for x, y in bolts:
         p = to_other @ Vector((x, y, 0.0))
