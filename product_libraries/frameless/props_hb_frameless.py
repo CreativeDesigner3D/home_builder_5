@@ -1135,6 +1135,9 @@ def material_default_thickness(name):
             return value
     if name == STRUCTURAL_PLY_MATERIAL:
         return STRUCTURAL_PLY_THICKNESS
+    spec = INTERIOR_SHEET_MATERIALS.get(name)
+    if spec is not None:
+        return spec['thickness']
     return None
 
 
@@ -1146,14 +1149,22 @@ _THICKNESS_FROM_KEY = 'hb_thickness_from_'
 
 def apply_material_default_thicknesses(style):
     """After a material pick: a slot now cut from another material takes
-    that material's library thickness, when the library gives one."""
+    that material's library thickness, when the library gives one. When it
+    gives none, a slot still at the thickness its last material gave it
+    goes back to the room's."""
     for slot in THICKNESS_SLOTS:
         name = thickness_material(style, slot)
         key = _THICKNESS_FROM_KEY + slot
-        if style.get(key) == name:
+        last = style.get(key)
+        if last == name:
             continue
         style[key] = name
         value = material_default_thickness(name)
+        if value is None:
+            given = material_default_thickness(last)
+            if (given is not None
+                    and abs(style_thickness(style, slot) - given) <= 1e-6):
+                value = _room_thickness()
         if value is not None and abs(style_thickness(style, slot) - value) > 1e-9:
             set_material_thickness(style, slot, value)
 
@@ -1559,6 +1570,32 @@ def get_structural_ply_material():
     return mat
 
 
+# Prefinished plywood interiors: sheet goods only a frameless cabinet's
+# interior is offered in, so they are made here and stay out of the
+# materials library both libraries list. Name -> display colour and the
+# thickness the board really is.
+INTERIOR_SHEET_MATERIALS = {
+    'UV2S White Maple': {'color': (0.86, 0.76, 0.60, 1.0),
+                         'thickness': units.inch(0.72)},
+}
+
+
+def load_interior_sheet_material(name):
+    """An interior pick's material: the library's, or a prefinished
+    plywood made here on first use. None when it is neither."""
+    mat = _sheet_materials().load_material(name)
+    spec = INTERIOR_SHEET_MATERIALS.get(name)
+    if mat is None and spec is not None:
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        mat.diffuse_color = spec['color']
+        bsdf = mat.node_tree.nodes.get('Principled BSDF')
+        if bsdf is not None:
+            bsdf.inputs['Base Color'].default_value = spec['color']
+            bsdf.inputs['Roughness'].default_value = 0.4
+    return mat
+
+
 # ---- Custom material ------------------------------------------------
 # A one-off sheet good the library does not hold: the style names it,
 # with its SKU, sheet size and banding, and every slot set to Custom is
@@ -1631,6 +1668,11 @@ def get_interior_material_enum_items(self, context):
                  (m.MATCH, "Match Cabinet",
                   "The interior in the cabinet material")]
         items += [(n, n, "") for n in names if n != INTERIOR_MATERIAL]
+        # Numbered by name, so a colour added to the library never moves
+        # a saved pick.
+        items += [(n, n, "Prefinished plywood interior", 'NONE',
+                   m.stable_id(n))
+                  for n in INTERIOR_SHEET_MATERIALS if n not in names]
         items.append(_CUSTOM_ITEM)
         _interior_enum_cache = items
         _interior_enum_names = names
@@ -2204,7 +2246,7 @@ class Frameless_Cabinet_Style(PropertyGroup):
             if pick == CUSTOM_MATERIAL:
                 mat = self.get_custom_material()
             elif pick not in ('', INTERIOR_STANDARD):
-                mat = m.load_material(pick)
+                mat = load_interior_sheet_material(pick)
             mat = mat or m.load_material(INTERIOR_MATERIAL)
         return mat, m.rotated_variant(mat)
 
@@ -2250,8 +2292,11 @@ class Frameless_Cabinet_Style(PropertyGroup):
                 == thickness_material(self, 'exterior'))
 
     def exterior_two_sided(self):
-        """True when the exterior is a board made the same both faces,
-        so a part is that or the interior material right through."""
+        """True when a part is the exterior or the interior material
+        right through: the exterior is a board made the same both faces,
+        or the interior is a prefinished plywood, which is too."""
+        if self.interior_sheet_material in INTERIOR_SHEET_MATERIALS:
+            return True
         if self.sheet_material == CUSTOM_MATERIAL:
             return bool(self.custom_two_sided)
         from . import sheet_faces

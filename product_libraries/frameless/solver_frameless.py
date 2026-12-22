@@ -611,6 +611,8 @@ class _Prompts:
         self.lt = self.rt = self.bt = self.tt = self.bk = self.mt
         # A corner's two backs, left wing and right wing.
         self.lbk = self.rbk = self.mt
+        # The board across a sink base's front, under its top.
+        self.sf = self.mt
 
     def board_thicknesses(self, root, parts, kind, dim_y):
         """A carcass board cut from the exterior material is that
@@ -638,6 +640,7 @@ class _Prompts:
         self.lbk = board('LEFT_BACK')
         self.rbk = board('RIGHT_BACK')
         self.angled_back = board('ANGLED_BACK')
+        self.sf = board('SINK_APRON')
 
 
 # A cabinet's exterior-material thickness (props_hb_frameless writes it
@@ -785,7 +788,7 @@ def _solve_top_options(parts, p, dim_x, dim_y, dim_z, back_stretcher_y):
     part = parts.get('SINK_APRON')
     if part is not None:
         set_part(part, (p.lt, -dim_y, dim_z), length=inner, width=p.saw,
-                 thickness=p.mt, visible=p.btc == TOP_SINK)
+                 thickness=p.sf, visible=p.btc == TOP_SINK)
 
 
 def _solve_toe_kick_extras(parts, p, dim_x, dim_y, root=None):
