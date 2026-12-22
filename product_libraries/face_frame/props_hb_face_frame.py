@@ -11718,8 +11718,36 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         update=_update_finish_toe_kick_type,
     )  # type: ignore
 
-    include_external_nailer: BoolProperty(name="Include External Nailer", default=False)  # type: ignore
-    include_internal_nailer: BoolProperty(name="Include Internal Nailer", default=False)  # type: ignore
+    # What an upper has at its underside besides the finished bottom:
+    # noted for the drawings, not built in the model.
+    include_external_nailer: BoolProperty(
+        name="Bottom Nailer Under Cabinet",
+        description="This upper has a bottom nailer under the cabinet. "
+                    "Noted on the drawings; the model does not change",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    include_internal_nailer: BoolProperty(
+        name="Bottom Nailer Inside Cabinet",
+        description="This upper has a bottom nailer inside the cabinet. "
+                    "Noted on the drawings; the model does not change",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    light_rail_note: EnumProperty(
+        name="Light Rail Note",
+        description="The light rail noted under this upper on the "
+                    "drawings. The rail itself is sized by Bottom Rail or "
+                    "the room's Light Rail Height",
+        items=[
+            ('AUTO', "Automatic",
+             "Light rail where the bottom rail is taller than the style's, "
+             "light rail molding where the room runs one"),
+            ('NONE', "None", "No light rail note"),
+            ('RAIL', "Light Rail", "The bottom rail is a light rail"),
+            ('MOLDING', "Light Rail Molding",
+             "A light rail molding is applied under the cabinet"),
+        ],
+        default='AUTO', update=_update_cabinet_dim,
+    )  # type: ignore
     include_thin_finished_bottom: BoolProperty(name="Include 1/4 Finished Bottom", default=False)  # type: ignore
     include_thick_finished_bottom: BoolProperty(name="Include 3/4 Finished Bottom", default=False)  # type: ignore
     include_blocking: BoolProperty(name="Include Blocking", default=False)  # type: ignore

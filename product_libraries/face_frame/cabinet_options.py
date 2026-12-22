@@ -64,6 +64,19 @@ def _takes_finished_bottom(cab):
             and cab.corner_type == 'NONE')
 
 
+def _under_cabinet_summary(cab):
+    """What is noted under the cabinet, short enough for a closed fold."""
+    parts = []
+    if cab.light_rail_note != 'AUTO':
+        parts.append({'NONE': "No Light Rail", 'RAIL': "Light Rail",
+                      'MOLDING': "Light Rail Molding"}[cab.light_rail_note])
+    if cab.include_internal_nailer:
+        parts.append("Nailer Inside")
+    if cab.include_external_nailer:
+        parts.append("Nailer Under")
+    return ", ".join(parts)
+
+
 def _solid_top(cab):
     return any(c.get('hb_part_role') == types_face_frame.PART_ROLE_TOP
                for c in cab.id_data.children)
@@ -141,6 +154,14 @@ def group_fields(root):
                     act("Apply to Room",
                         'hb_face_frame.apply_finished_bottom_to_room',
                         {'cabinet_name': root.name})), None),
+            )}),
+        ('group', 'ff_cab_under', "Nailers & Light Rail", {
+            'when': _takes_finished_bottom,
+            'summary': _under_cabinet_summary,
+            'fields': (
+                ('bool', 'include_internal_nailer', "Nailer Inside Cabinet"),
+                ('bool', 'include_external_nailer', "Nailer Under Cabinet"),
+                ('enum', 'light_rail_note', "Light Rail Note"),
             )}),
         ('group', 'ff_cab_sloped_top', "Sloped Top", {
             'when': _solid_top, 'fields': (
