@@ -1598,10 +1598,12 @@ def _custom_sloped_frame(hood_obj, opts, prof, fz):
     mt = HOOD_MATERIAL
     W = prof.W
     # The frame lives on the sloped face only (fz..zb), so members use
-    # the slope normal throughout -- square ends, no mitred kinks (the
-    # straight top_height section is a separate plain box above it).
+    # the slope normal between each other, and are cut level where they
+    # meet the straight sections below and above (separate plain boxes),
+    # to sit flat on the one and under the other.
     n_y = -(prof.span or 1.0) / prof.ln
     n_z = prof.dy / prof.ln
+    level = mt * prof.ln / (prof.span or 1.0)
 
     def fx(z):
         # The front layer sits between the sides.
@@ -1611,9 +1613,12 @@ def _custom_sloped_frame(hood_obj, opts, prof, fz):
         for za, zc in prof.split(z0, z1):
             def ring(z):
                 y = prof.y_at(z)
+                if abs(z - fz) < 1e-6 or abs(z - prof.zb) < 1e-6:
+                    yi, zi = y + level, z
+                else:
+                    yi, zi = y - n_y * mt, z - n_z * mt
                 return [(x0f(z), y, z), (x1f(z), y, z),
-                        (x1f(z), y - n_y * mt, z - n_z * mt),
-                        (x0f(z), y - n_y * mt, z - n_z * mt)]
+                        (x1f(z), yi, zi), (x0f(z), yi, zi)]
             r0, r1 = ring(za), ring(zc)
             v = [r0[0], r0[1], r1[1], r1[0], r0[3], r0[2], r1[2], r1[3]]
             f = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1),
@@ -2037,12 +2042,13 @@ def _build_custom_angled(hood_obj, opts):
         # panels), the same choices as the straight hood.
         _sloped_bay_fronts(hood_obj, opts, prof, fz)
     else:
-        sy = prof.span * mt / prof.ln     # outer face -> inner face shift
-        sz = -prof.dy * mt / prof.ln
+        # Cut level at both ends, so it sits flat on the straight lower
+        # front and under the straight upper one: the inner corners stand
+        # at the outer corners' heights, a level cut's depth behind.
         outer = [(prof.x_in_at(fz) + mt, prof.y_at(fz), fz),
                  (W - prof.x_in_at(fz) - mt, prof.y_at(fz), fz),
                  (W - side_in - mt, -td, zb), (side_in + mt, -td, zb)]
-        inner = [(x, y + sy, z + sz) for (x, y, z) in outer]
+        inner = [(x, y + setback, z) for (x, y, z) in outer]
         _mesh_part(hood_obj, "Hood Front", outer + inner,
                    [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1),
                     (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)])
