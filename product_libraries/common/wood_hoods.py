@@ -24,7 +24,7 @@ from mathutils import Euler, Matrix
 
 from ... import hb_utils
 from ...hb_types import GeoNodeObject, GeoNodeCutpart
-from ...units import inch
+from ...units import inch, meter_to_inch
 from . import door_builder
 
 
@@ -850,6 +850,70 @@ def _back_thickness(opts):
     return HOOD_MATERIAL if opts.get('include_back') else 0.0
 
 
+def _angled_profile(opts, W, D, H):
+    """(front profile, setback) of an angled custom hood. The setback is
+    how far the angled front's inner face sits behind its outer one,
+    measured level."""
+    band = opts['mantle_height'] if opts['include_mantle'] else 0.0
+    tw, td = _custom_top_size(opts, W, D)
+    # Straight bottom section (the mantle zone -- the angle starts at the
+    # mantle height) and straight top section (top_height).
+    top_h = min(max(opts['top_height'], 0.0), max(H - band - inch(1.0), 0.0))
+    prof = _FrontProfile(W, D, H, td, (W - tw) / 2.0, top_h, bottom_h=band)
+    return prof, HOOD_MATERIAL * prof.ln / (prof.span or 1.0)
+
+
+def _liner_front_ext(opts, W, D, H):
+    """How far a custom hood's bottom shelf runs past the hood's front
+    (see _liner_shelf): forward under a projecting mantle, to close its
+    bottom while the shelf sits at the bottom; negative where a shelf
+    raised into an angled front stops short of it."""
+    band = opts['mantle_height'] if opts['include_mantle'] else 0.0
+    if not (opts['angle_front'] or opts['angle_sides']):
+        return (max(opts['mantle_depth'] - HOOD_MATERIAL, 0.0)
+                if band > 0.0 and opts['floor_height'] <= 0.0 else 0.0)
+    prof, setback = _angled_profile(opts, W, D, H)
+    mantle_dep = (opts['mantle_depth']
+                  if band > 0.0 and opts['mantle_depth'] > inch(0.125) else 0.0)
+    floor_z = min(max(opts['floor_height'], 0.0), max(H - inch(2.0), 0.0))
+    # (a loose bottom sits a cleat higher)
+    lift = HOOD_CLEAT_HEIGHT if opts.get('removable_bottom') else 0.0
+    z_top = min(floor_z + lift + HOOD_MATERIAL, H)
+    shrink = max(D + prof.y_at(z_top), 0.0)
+    if shrink > 0.0:
+        shrink += setback
+    return (mantle_dep if floor_z <= 0.0 else 0.0) - shrink
+
+
+def _liner_clear(W, D, front_ext, back, removable):
+    """(width, depth) the fan opening can take in the bottom shelf."""
+    mt = HOOD_MATERIAL
+    clr = HOOD_LOOSE_CLEARANCE if removable else 0.0
+    return W - 2.0 * mt - clr, (D - mt - max(back, 0.0) - clr) + front_ext
+
+
+def cutout_shortfall(hood_obj):
+    """(wanted width, wanted depth, clear width, clear depth) when a custom
+    hood's fan cutout is larger than its bottom, so it is built smaller
+    than asked for. None when it fits, or there is no cutout."""
+    if hood_obj is None or hood_obj.get(HOOD_STYLE_PROP) != 'CUSTOM':
+        return None
+    opts = _get_custom_opts(hood_obj)
+    want_w, want_d = opts['fan_cutout_width'], opts['fan_cutout_depth']
+    if want_w <= 0.0 or want_d <= 0.0:
+        return None
+    w = _HoodWrap(hood_obj)
+    W, D = w.get_input('Dim X'), w.get_input('Dim Y')
+    H = max(w.get_input('Dim Z'), inch(1.0))
+    clear_w, clear_d = _liner_clear(
+        W, D, _liner_front_ext(opts, W, D, H), _back_thickness(opts),
+        bool(opts.get('removable_bottom')))
+    tol = inch(1.0 / 64.0)
+    if want_w <= clear_w + tol and want_d <= clear_d + tol:
+        return None
+    return want_w, want_d, max(clear_w, 0.0), max(clear_d, 0.0)
+
+
 def _liner_shelf(hood_obj, cutout_w, cutout_d, front_ext=0.0,
                  cutout_offset=0.0, floor_z=0.0, back=0.0, removable=False):
     """Bottom liner-mount shelf: one 3/4" board across the hood bottom, inset
@@ -924,8 +988,8 @@ def _liner_shelf(hood_obj, cutout_w, cutout_d, front_ext=0.0,
     # opening may use all of it -- rim widths are the dealer's call
     # (liners can need a 3/8" front rim), so no extra reserve beyond the
     # hood sides/front material.
-    interior = (D - mt - bk - clr) + ext
-    cw = max(0.0, min(cutout_w, W - 2.0 * mt - clr))
+    clear_w, interior = _liner_clear(W, D, ext, bk, removable)
+    cw = max(0.0, min(cutout_w, clear_w))
     cd = max(0.0, min(cutout_d, interior))
     if cw <= 0.0 or cd <= 0.0:
         return
@@ -1943,10 +2007,7 @@ def _build_custom_angled(hood_obj, opts):
     tw, td = _custom_top_size(opts, W, D)
     side_in = (W - tw) / 2.0
     fz = band
-    # Straight bottom section (the mantle zone -- the angle starts at the
-    # mantle height) and straight top section (top_height).
-    top_h = min(max(opts['top_height'], 0.0), max(H - fz - inch(1.0), 0.0))
-    prof = _FrontProfile(W, D, H, td, side_in, top_h, bottom_h=fz)
+    prof, setback = _angled_profile(opts, W, D, H)
     zb0, zb = prof.z0b, prof.zb
     # A projecting mantle assembly supplies the mantle zone's front
     # itself, so the straight lower front is skipped (the one-piece sides
@@ -1959,7 +2020,6 @@ def _build_custom_angled(hood_obj, opts):
     # parts are 3/4" stock sitting BETWEEN them. On the slope the
     # perpendicular 3/4" of the front reads as a larger horizontal depth
     # (its inner face sits ``setback`` behind its outer face).
-    setback = mt * prof.ln / (prof.span or 1.0)
     bk = _back_thickness(opts)
 
     # A paneled face frame replaces the plain angled front: the frame
@@ -2094,18 +2154,9 @@ def _build_custom_angled(hood_obj, opts):
         # same corner geometry as the straight hood (the mantle front
         # when one projects, else the hood front plane).
         _bottom_molding(hood_obj, opts, W, -D - mantle_dep)
-    # Shelf extends forward under a projecting mantle to close its
-    # bottom (only while it sits at the bottom); a floor raised into the
-    # slope insets its front edge to the interior depth at that height.
     floor_z = min(max(opts['floor_height'], 0.0), max(H - inch(2.0), 0.0))
-    # (a loose bottom sits a cleat higher)
-    lift = HOOD_CLEAT_HEIGHT if opts.get('removable_bottom') else 0.0
-    z_top = min(floor_z + lift + mt, H)
-    shrink = max(D + prof.y_at(z_top), 0.0)
-    if shrink > 0.0:
-        shrink += setback
     _liner_shelf(hood_obj, opts['fan_cutout_width'], opts['fan_cutout_depth'],
-                 front_ext=(mantle_dep if floor_z <= 0.0 else 0.0) - shrink,
+                 front_ext=_liner_front_ext(opts, W, D, H),
                  cutout_offset=opts['fan_cutout_offset'], floor_z=floor_z,
                  back=bk, removable=bool(opts.get('removable_bottom')))
     if opts['include_shiplap']:
@@ -2164,11 +2215,11 @@ def _build_custom(hood_obj):
                           board=opts['shiplap_board_width'])
     if opts['include_front_panel']:
         _front_face_frame(hood_obj, opts, band, rail_over_band=rail_over_band)
-    # Shelf extends forward under a projecting mantle to close its
-    # bottom (only while it sits at the bottom).
+    w2 = _HoodWrap(hood_obj)
     _liner_shelf(hood_obj, opts['fan_cutout_width'], opts['fan_cutout_depth'],
-                 front_ext=max(opts['mantle_depth'] - HOOD_MATERIAL, 0.0)
-                 if band > 0.0 and opts['floor_height'] <= 0.0 else 0.0,
+                 front_ext=_liner_front_ext(
+                     opts, w2.get_input('Dim X'), w2.get_input('Dim Y'),
+                     max(w2.get_input('Dim Z'), inch(1.0))),
                  cutout_offset=opts['fan_cutout_offset'],
                  floor_z=opts['floor_height'],
                  back=_back_thickness(opts),
@@ -3166,6 +3217,14 @@ class HOME_BUILDER_OT_wood_hood_prompts(bpy.types.Operator):
         row.label(text="Fan Cutout:")
         row.prop(self, 'fan_cutout_width', text="W")
         row.prop(self, 'fan_cutout_depth', text="D")
+        short = cutout_shortfall(self.hood)
+        if short is not None:
+            warn = col.column(align=True)
+            warn.alert = True
+            warn.label(text="The cutout doesn't fit this hood", icon='ERROR')
+            warn.label(text="Clear inside: %s wide x %s deep" % tuple(
+                '{:g}"'.format(round(meter_to_inch(v), 3))
+                for v in short[2:]))
 
         row = col.row(align=True)
         row.label(text="Cutout Offset:")
