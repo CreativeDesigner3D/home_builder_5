@@ -686,6 +686,53 @@ def slide_edge(points, corners, index, delta):
     return new_pts, new_cns, edge_at
 
 
+def length_moves_end(points, index, tol=1e-5):
+    """Which end of edge ``index`` moves when its length is typed: True
+    for its second corner, False for its first.
+
+    An edge running front to back moves at the front, so the back stays
+    on the wall. One running side to side keeps the end that is on the
+    outside of the top (a leg keeps its outer side), else its left."""
+    count = len(points)
+    a, b = points[index % count], points[(index + 1) % count]
+    if abs(b[1] - a[1]) > abs(b[0] - a[0]):
+        return b[1] < a[1]
+    xs = [p[0] for p in points]
+
+    def outside(p):
+        return min(p[0] - min(xs), max(xs) - p[0]) < tol
+
+    if outside(a) != outside(b):
+        return outside(a)
+    return b[0] > a[0]
+
+
+def edge_length_move(points, index, move_end, length):
+    """The edit that makes edge ``index`` ``length`` long, moving its
+    second corner (``move_end``) or its first along the edge's own line.
+
+    Returns ('EDGE', i, delta) -- slide_edge on the neighbour at that end
+    -- or ('CORNER', i, length) where the neighbour runs straight on, so
+    the corner between them slides instead. None for an edge with no
+    length."""
+    count = len(points)
+    index %= count
+    nxt = (index + 1) % count
+    fixed, moved = (index, nxt) if move_end else (nxt, index)
+    a, b = points[fixed], points[moved]
+    u, now = _unit(b[0] - a[0], b[1] - a[1])
+    if u is None:
+        return None
+    beside = nxt if move_end else (index - 1) % count
+    n = edge_normal(points, beside)
+    if n is None:
+        return None
+    reach = u[0] * n[0] + u[1] * n[1]
+    if abs(reach) < 1e-6:
+        return 'CORNER', moved, length
+    return 'EDGE', beside, (length - now) * reach
+
+
 def split_edge(points, corners, index, point):
     """Put a new sharp corner on edge ``index`` at the spot nearest
     ``point``. Returns (points, corners, index of the new corner), or

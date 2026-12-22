@@ -752,6 +752,8 @@ def _draw_countertop_edit(op):
         return view3d_utils.location_3d_to_region_2d(region, rv3d, p)
 
     active = op.drag if op.drag is not None else op.hover
+    # Lengths to click, while nothing is held.
+    lengths = op._length_labels() if op.drag is None else []
     text = op.readout
     if op.typed:
         text = f"{text}   [{op.typed}]" if text else f"[{op.typed}]"
@@ -836,6 +838,9 @@ def _draw_countertop_edit(op):
                     (p.x, p.y - r), (p.x + r, p.y), (p.x, p.y + r),
                     (p.x - r, p.y)]}).draw(shader)
 
+        shader.uniform_float("color", COL_LABEL_BG)
+        for _i, _text, rect in lengths:
+            _quad(shader, *rect)
         if label is not None:
             x, y, tw, th = label
             shader.uniform_float("color", COL_LABEL_BG)
@@ -843,6 +848,12 @@ def _draw_countertop_edit(op):
                   th + 8.0 * ui)
     finally:
         gpu.state.blend_set('NONE')
+
+    for _i, length_text, (x, y, _w, _h) in lengths:
+        blf.size(0, LABEL_PX * ui)
+        blf.color(0, *COL_TEXT)
+        blf.position(0, x + 5.0 * ui, y + 4.0 * ui, 0)
+        blf.draw(0, length_text)
 
     if label is not None:
         x, y, _tw, _th = label
@@ -865,6 +876,7 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
     _draw_handle = None
 
     STATUS = ("Drag an edge or corner (click it to place, type a size)   |   "
+              "Click a length (or L on an edge): type it, Tab: other end   |   "
               "Shift+Click edge: add corner   |   B: bob corner   "
               "R: radius   X: remove corner   |   Ctrl: snap to the inch   |   "
               "Enter: done   |   Esc: cancel")
@@ -1474,6 +1486,7 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.sides = ()
         self.grab = False
         self.typed = ""
+        self.length = None
         self.readout = ""
         self._rebuild_handles()
         context.window.cursor_modal_restore()
@@ -1538,6 +1551,155 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.hover = self._find_handle('EDGE', index)
         self.readout = self._hover_readout(context, self.hover)
 
+    # -- typing an edge's length ---------------------------------------
+    def _length_labels(self):
+        """The length shown on each edge: [(edge index, text, (x, y, w,
+        h))] in region pixels. Clicking one types that edge's length. An
+        edge drawn shorter than its label goes without."""
+        context = bpy.context
+        region, rv3d = self.region, context.region_data
+        if rv3d is None:
+            return []
+        points, _corners = self._shape()
+        mw = countertop_common.world_matrix(self.obj)
+        z = self._top_z()
+        ui = hb_gpu_ui.scale()
+        blf.size(0, LABEL_PX * ui)
+        flat = [view3d_utils.location_3d_to_region_2d(
+            region, rv3d, mw @ Vector((p[0], p[1], z))) for p in points]
+        if any(p is None for p in flat):
+            return []
+        middle = sum(flat, Vector((0.0, 0.0))) / len(flat)
+        out = []
+        for i, p in enumerate(points):
+            q = points[(i + 1) % len(points)]
+            a, b = flat[i], flat[(i + 1) % len(flat)]
+            text = _length(context, math.hypot(q[0] - p[0], q[1] - p[1]))
+            tw, th = blf.dimensions(0, text)
+            if (b - a).length < tw:
+                continue
+            n = countertop_common.edge_normal(points, i)
+            mid = (a + b) / 2.0
+            tip = view3d_utils.location_3d_to_region_2d(
+                region, rv3d,
+                mw @ Vector(((p[0] + q[0]) / 2.0 + n[0] * 0.01,
+                             (p[1] + q[1]) / 2.0 + n[1] * 0.01, z)))
+            off = tip - mid if tip is not None else mid - middle
+            if off.length < 1e-6:
+                continue
+            off.normalize()
+            # Clear of the edge's own pick distance, whichever way it runs.
+            gap = (PICK_PX + 6.0 * ui + abs(off.x) * tw / 2.0
+                   + abs(off.y) * th / 2.0)
+            c = mid + off * gap
+            out.append((i, text, (c.x - tw / 2.0 - 5.0 * ui,
+                                  c.y - th / 2.0 - 4.0 * ui,
+                                  tw + 10.0 * ui, th + 8.0 * ui)))
+        return out
+
+    def _pick_length(self, event):
+        x, y = event.mouse_region_x, event.mouse_region_y
+        for i, _text, (rx, ry, rw, rh) in self._length_labels():
+            if rx <= x <= rx + rw and ry <= y <= ry + rh:
+                return i
+        return None
+
+    def _begin_length(self, context, event, edge, move_end=None):
+        """Take typing for edge ``edge``'s length. The edge at its moving
+        end is what is dragged; the mouse is left out of it."""
+        points, _corners = self._shape()
+        if move_end is None:
+            move_end = countertop_common.length_moves_end(points, edge)
+        a, b = points[edge], points[(edge + 1) % len(points)]
+        now = math.hypot(b[0] - a[0], b[1] - a[1])
+        move = countertop_common.edge_length_move(points, edge, move_end, now)
+        index = self._find_handle(*move[:2]) if move is not None else None
+        if index is None:
+            return
+        self._begin_drag(context, event, index)
+        self.length = (edge, move_end, now)
+        if move[0] == 'CORNER':
+            self.anchor_end = 'PREV' if move_end else 'NEXT'
+        self.grab = True
+        self.length_ok = True
+        self.readout = self._length_readout(context, now)
+
+    @staticmethod
+    def _length_readout(context, length):
+        return f"Length {_length(context, length)}   Tab: other end"
+
+    def _typed_length(self, context):
+        """The length typed so far, or the one the edge started with."""
+        value = _parse_length(context, self.typed)
+        return self.length[2] if value is None else value
+
+    def _apply_length(self, context, event):
+        edge, move_end, _now = self.length
+        want = self._typed_length(context)
+        self.length_ok = False
+        if want > 0.0:
+            if self.sides:
+                across = self.sides[0] in ('left', 'right')
+                value = (want, None) if across else (None, want)
+            else:
+                value = countertop_common.edge_length_move(
+                    self.start_points, edge, move_end, want)[2]
+            self._apply_drag(context, event, value)
+            self.length_ok = self._length_took(want)
+        self.readout = (self._length_readout(context, want) if self.length_ok
+                        else "That length does not fit")
+
+    def _length_took(self, want):
+        """Did the shape take the typed length?"""
+        if self.sides:
+            size = self._wood_part().outer_size(self.obj)
+            across = self.sides[0] in ('left', 'right')
+            return abs(size[0 if across else 1] - want) < 1e-5
+        edge, move_end, _now = self.length
+        start = self.start_points
+        a, b = start[edge], start[(edge + 1) % len(start)]
+        if not move_end:
+            a, b = b, a
+        u = self._unit((b[0] - a[0], b[1] - a[1]))
+        x, y = a[0] + u[0] * want, a[1] + u[1] * want
+        points = self._shape()[0]
+        if len(points) == len(start):
+            # Pushed past the next corner, an edge turns back on itself.
+            for i in range(len(points)):
+                j = (i + 1) % len(points)
+                if ((points[j][0] - points[i][0]) * (start[j][0] - start[i][0])
+                        + (points[j][1] - points[i][1])
+                        * (start[j][1] - start[i][1])) <= 0.0:
+                    return False
+        return any(math.hypot(p[0] - x, p[1] - y) < 1e-5 for p in points)
+
+    def _modal_length(self, context, event):
+        """Keys while an edge's length is being typed."""
+        if event.value != 'PRESS':
+            return {'RUNNING_MODAL'}
+        if event.type in {'ESC', 'RIGHTMOUSE'}:
+            self._end_drag(context, revert=True)
+        elif event.type in {'RET', 'NUMPAD_ENTER', 'LEFTMOUSE'}:
+            if not self.length_ok:
+                self.report({'WARNING'}, "That length does not fit")
+            self._end_drag(context, revert=not self.length_ok)
+        elif event.type == 'TAB':
+            edge, move_end, _now = self.length
+            typed = self.typed
+            self._end_drag(context, revert=True)
+            self._begin_length(context, event, edge, not move_end)
+            if self.length is not None:
+                self.typed = typed
+                self._apply_length(context, event)
+        elif event.type == 'BACK_SPACE':
+            self.typed = self.typed[:-1]
+            self._apply_length(context, event)
+        elif event.unicode and event.unicode in _TYPED_CHARS:
+            self.typed += event.unicode
+            self._apply_length(context, event)
+        context.area.tag_redraw()
+        return {'RUNNING_MODAL'}
+
     def _typed_value(self, context):
         if not self.sides:
             return _parse_length(context, self.typed)
@@ -1578,6 +1740,7 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.grab = False
         self.moved = False
         self.typed = ""
+        self.length = None
         self.readout = ""
         self._undo_size = (self._wood_part().size_state(self.obj)
                            if self.is_wood else None)
@@ -1609,6 +1772,11 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
             picked = self._pick(context, event)
             if picked is None:
+                edge = self._pick_length(event)
+                if edge is not None:
+                    self._begin_length(context, event, edge)
+                    context.area.tag_redraw()
+                    return {'RUNNING_MODAL'}
                 return self._finish(context)
             handle = self.handles[picked]
             if event.shift and handle['kind'] == 'EDGE':
@@ -1617,6 +1785,14 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
                 return {'RUNNING_MODAL'}
             self._begin_drag(context, event, picked)
             context.window.cursor_modal_set('SCROLL_XY')
+            return {'RUNNING_MODAL'}
+
+        if event.type == 'L' and event.value == 'PRESS':
+            if (self.hover is not None and 0 <= self.hover < len(self.handles)
+                    and self.handles[self.hover]['kind'] == 'EDGE'):
+                self._begin_length(context, event,
+                                   self.handles[self.hover]['index'])
+                context.area.tag_redraw()
             return {'RUNNING_MODAL'}
 
         if event.value == 'PRESS' and event.type in {'B', 'R', 'X', 'DEL', 'E',
@@ -1671,6 +1847,8 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         """A handle is held (mouse down) or picked up (clicked, following
         the mouse until the next click). Either way a typed size wins
         over the mouse and Enter commits it."""
+        if self.length is not None:
+            return self._modal_length(context, event)
         if event.type == 'MOUSEMOVE':
             if not self.moved:
                 dx = event.mouse_region_x - self.press_mouse[0]
