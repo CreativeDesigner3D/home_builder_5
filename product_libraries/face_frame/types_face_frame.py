@@ -20593,6 +20593,10 @@ class LegProductFaceFrameCabinet(FaceFrameCabinet):
             # sides) gate on these fields, so they must be present.
             is_angled=False,
             angled_multi=False,
+            # A leg has no bays and never hangs below its own box, so the
+            # panel starts at the leg's bottom like a base cabinet's.
+            cabinet_type='BASE',
+            bays=[],
             # A leg has no carcass toe kick for a return to wrap, so
             # the panel sits at the leg's own bottom. Absent, the
             # applied-panel pass raised partway through and left the
