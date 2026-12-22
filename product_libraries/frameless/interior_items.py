@@ -251,14 +251,14 @@ def _sync_rollout_heights(interior_obj, item):
 
 
 # A bought box has no front of its own: these systems take a drawer front
-# style panel across it, cut from the board its bottom and back are and
+# style panel across it, cut from Charcoal whatever the cabinet is, and
 # banded all round. The panel is as wide as the room the box and its slides
 # stand in. Its bottom edge drops the same 1/8" below the slide on every
 # size and it rises past the top of the box by what is left.
 # system -> (board finish, band finish)
 _FRONT_LOOK = {
-    'AVANTECH': ('Storm Silver Gray', 'Black'),
-    'AVANTECH_ILL': ('Storm Silver Gray', 'Black'),
+    'AVANTECH': ('Charcoal', 'Black'),
+    'AVANTECH_ILL': ('Charcoal', 'Black'),
 }
 FRONT_THICKNESS = inch(0.625)
 _FRONT_DROP = inch(0.125)
@@ -444,6 +444,7 @@ def descriptors(interior_obj):
 def _signature(interior_obj, descs):
     root = solver_frameless.cabinet_root(interior_obj)
     props = item_props(interior_obj)
+    system = rollout_system(interior_obj)
     parts = []
     for d in descs:
         parts.append((
@@ -464,7 +465,9 @@ def _signature(interior_obj, descs):
         scoops,
         notches,
         getattr(props, 'drawer_box_construction', ''),
-        rollout_system(interior_obj),
+        # With what its fronts are cut from, so a change of that rebuilds
+        # the ones already drawn.
+        (system, _FRONT_LOOK[system]) if system in _FRONT_LOOK else system,
         getattr(props, 'drawer_slides', ''),
         bool(root.get('Finished Interior', False)) if root else False,
         int(root.get('CABINET_STYLE_INDEX', 0)) if root else 0,
@@ -518,9 +521,27 @@ def _create_mesh_part(interior_obj, desc):
     return part.obj
 
 
+# Boards the finish library has no material for, and the one each looks
+# like: it is copied under the board's own name, so the part reads as the
+# board it is cut from.
+_BOARD_LOOKS_LIKE = {'Charcoal': 'Storm Silver Gray'}
+
+
+def _front_board_material(name):
+    """The material of the board a roll-out front is cut from."""
+    from ..closets import pulls_closets
+    mat = pulls_closets.load_finish_material(name)
+    if mat is None and name in _BOARD_LOOKS_LIKE:
+        look = pulls_closets.load_finish_material(_BOARD_LOOKS_LIKE[name])
+        if look is not None:
+            mat = look.copy()
+            mat.name = name
+    return mat
+
+
 def _create_rollout_front(interior_obj, desc):
-    """The panel across a bought roll-out box, in the board and banding
-    its system's boxes are made with rather than the cabinet's."""
+    """The panel across a bought roll-out box, in its system's own board
+    and banding rather than the cabinet's."""
     from ..closets import pulls_closets
     from ...hb_types import GeoNodeObject
     _solver_ff, types_ff = _face_frame()
@@ -531,7 +552,7 @@ def _create_rollout_front(interior_obj, desc):
     part = GeoNodeObject(obj)
     board, band = _FRONT_LOOK[desc['system']]
     for mat, names in (
-            (pulls_closets.load_finish_material(board),
+            (_front_board_material(board),
              ('Top Surface', 'Bottom Surface')),
             (pulls_closets.load_finish_material(band),
              ('Edge W1', 'Edge W2', 'Edge L1', 'Edge L2'))):

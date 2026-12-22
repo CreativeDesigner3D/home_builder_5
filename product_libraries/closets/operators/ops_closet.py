@@ -7402,7 +7402,7 @@ def _slab_of(obj):
 
 class hb_closets_OT_place_slab_countertop(bpy.types.Operator,
                                          WallObjectPlacementMixin):
-    """Place a 1 1/8" slab countertop.
+    """Place a 1 1/4" slab countertop.
 
     Hover a run of cabinets or a closet and the top sits on it, as wide
     and deep as what it covers plus its overhangs. With snap_to_wall, a
