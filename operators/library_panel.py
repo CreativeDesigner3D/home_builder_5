@@ -49,6 +49,7 @@ event through. NEVER a persistent modal operator -- Blender skips
 autosave for as long as one is running.
 """
 
+import json
 import os
 import sys
 import time
@@ -61,6 +62,7 @@ from ..hb_gpu_draw import (
     draw_rect,
     draw_rects,
     draw_round_rect,
+    draw_round_rect_outline,
     draw_text,
     point_in_rect,
 )
@@ -78,6 +80,7 @@ from ..hb_gpu_ui import (
     paint_button,
     paint_group_bar,
     paint_pill,
+    semibold_font,
     FRAME_RADIUS,
     BUTTON_RADIUS,
     glyph_chevron,
@@ -111,6 +114,13 @@ SIZES_LABEL = "Sizes"
 # small enough that the thumbnail stays the picture.
 BADGE = 16
 BADGE_PAD = 3
+# The mark on a product that comes in with settings already made: a
+# letter and a bolt on a warm disc, the one colour in the grid, so it
+# reads apart from the blue that means "on" and the grey draw mark.
+PRESET_MARK = 18
+PRESET_BG = (0.95, 0.66, 0.16, 1.0)
+PRESET_FG = (0.10, 0.09, 0.07, 1.0)
+PRESET_KEY = "Pre-configured: some settings are filled in"
 FILTER_H = 20
 LIB_H = 20          # the library picker row
 SECTION_H = 21      # taller, to carry FONT_SECTION
@@ -123,7 +133,6 @@ SCROLL_STEP_ROWS = 1
 
 # ---- Module state ----------------------------------------------------------
 _shutdown = False
-_collapsed = set()       # section keys the user folded away
 # No scrollbar: the grid is a wall of thumbnails and a bar down its edge
 # is one more line in a busy panel. A part-height row at the bottom edge
 # already says there is more, and the wheel scrolls it either way.
@@ -386,6 +395,65 @@ def category_label():
             return label
     return "All Categories"
 
+
+# ---- Folded sections -------------------------------------------------------
+# Which sections are folded away, as (library tab, section key): two
+# libraries both have an "appliance" section, and folding one is not
+# folding the other. Kept in the user's folder for this extension, so the
+# library comes back the way it was left in any file and after a restart.
+# A key the library no longer has does nothing; a new section starts open.
+
+_STATE_FILE = 'library_panel.json'
+_collapsed = None        # loaded the first time it is asked for
+
+
+def _state_path(create=False):
+    from . import options_panel
+    path = options_panel._state_path(create=create)
+    return os.path.join(os.path.dirname(path), _STATE_FILE) if path else None
+
+
+def _collapsed_sections():
+    global _collapsed
+    if _collapsed is None:
+        _collapsed = set()
+        try:
+            with open(_state_path(), encoding='utf-8') as fh:
+                saved = json.load(fh).get('collapsed')
+            _collapsed = {(str(tab), str(key)) for tab, key in saved}
+        except Exception:
+            pass            # no file yet, or one that cannot be read
+    return _collapsed
+
+
+def _save_collapsed():
+    try:
+        with open(_state_path(create=True), 'w', encoding='utf-8') as fh:
+            json.dump({'collapsed': sorted(_collapsed_sections())}, fh,
+                      indent=1)
+    except Exception as ex:
+        print('Home Builder: could not save the library sections: %s' % ex)
+
+
+def is_collapsed(key, context=None):
+    """True when the section is folded in the library being browsed. A
+    search opens every section: a match under a folded header would look
+    like no match at all."""
+    if current_query().strip():
+        return False
+    return (active_tab(context), key) in _collapsed_sections()
+
+
+def toggle_collapsed(key, context=None):
+    """Fold or unfold a section and remember it. Does nothing during a
+    search, when every section is shown open."""
+    if current_query().strip():
+        return
+    _collapsed_sections().symmetric_difference_update(
+        {(active_tab(context), key)})
+    _save_collapsed()
+
+
 # ---- Texture cache ---------------------------------------------------------
 
 def _cache_key(product, context=None):
@@ -512,8 +580,8 @@ def compute_layout(context, rect):
 
     # Group into sections so the grid reads like the sidebar's boxes
     # instead of one undifferentiated wall of tiles. Collapsing folds a
-    # section to its header; searching leaves the headers in place so it
-    # stays obvious WHERE the matches came from.
+    # section to its header; searching opens every section and leaves the
+    # headers in place so it stays obvious WHERE the matches came from.
     # ('header', section) | ('row', [products]) | ('note', text)
     blocks = []
     order = [sec['key'] for sec in cat.SECTIONS] if cat else []
@@ -537,7 +605,7 @@ def compute_layout(context, rect):
         blocks.append(('header', (key, section['label'],
                                   _section_toggle(context, section),
                                   actions)))
-        if key in _collapsed:
+        if is_collapsed(key, context):
             continue
         if not group:
             blocks.append(('note', getattr(cat, 'USER_EMPTY_NOTE',
@@ -887,10 +955,7 @@ def hit(context, mx, my, entries):
         return True
     key = _hit_section(mx, my, layout)
     if key is not None:
-        if key in _collapsed:
-            _collapsed.discard(key)
-        else:
-            _collapsed.add(key)
+        toggle_collapsed(key, context)
         tag_redraw()
         return True
     cat = active_catalog(context)
@@ -939,6 +1004,63 @@ def _glyph_path(shader, rect, s, color):
     dot = 2.4 * s
     for px, py in (pts[0], pts[1], pts[2], pts[3]):
         draw_rect(shader, px - dot / 2.0, py - dot / 2.0, dot, dot, color)
+
+
+def _preset_mark_rect(product, img_rect, s):
+    """Where the pre-configured mark sits: the tile's top-right corner,
+    or the top-left when the draw mark already has that one."""
+    ix, iy, iw, ih = img_rect
+    size = PRESET_MARK * s
+    x = ix if product.get('path_draw') else ix + iw - size
+    return (x, iy + ih - size, size, size)
+
+
+def _paint_preset_mark(shader, rect, s):
+    """A letter P and a bolt on a round badge."""
+    x, y, w, h = rect
+    draw_round_rect(shader, x, y, w, h, w / 2.0, PRESET_BG)
+    # The bolt: two triangles leaning into each other.
+    bolt = ((0.74, 0.80), (0.54, 0.45), (0.70, 0.45),
+            (0.64, 0.20), (0.86, 0.56), (0.70, 0.56))
+    pts = [(x + u * w, y + v * h) for u, v in bolt]
+    shader.uniform_float("color", PRESET_FG)
+    batch_for_shader(shader, 'TRIS', {"pos": (
+        pts[0], pts[1], pts[2], pts[0], pts[2], pts[5],
+        pts[5], pts[2], pts[3], pts[5], pts[3], pts[4])}).draw(shader)
+    draw_centered_text(semibold_font(), (x + 0.10 * w, y, 0.46 * w, h),
+                       10 * s, PRESET_FG, "P")
+    shader.bind()
+
+
+def _paint_preset_tip(shader, tile_rect, panel_rect, clip_rect, text, s):
+    """What a pre-configured product sets, over its tile. Wrapped to stay
+    inside the panel: the tool palette beside it is drawn on top."""
+    size = FONT_LABEL * s
+    pad = 6 * s
+    px, _py, pw, _ph = panel_rect
+    lines = ['']
+    for word in text.split():
+        longer = (lines[-1] + ' ' + word).strip()
+        if lines[-1] and text_width(0, size, longer) > pw - 2 * pad:
+            lines.append(word)
+        else:
+            lines[-1] = longer
+    line_h = size * 1.4
+    w = max(text_width(0, size, line) for line in lines) + 2 * pad
+    h = line_h * len(lines) + pad
+    x = min(max(tile_rect[0], px), px + pw - w)
+    y = tile_rect[1] + tile_rect[3] + 2 * s
+    if y + h > clip_rect[1] + clip_rect[3]:
+        y = tile_rect[1] - h - 2 * s
+    shader.bind()
+    draw_round_rect(shader, x, y, w, h, BUTTON_RADIUS * s,
+                    Theme.PANEL_BG[:3] + (0.98,))
+    draw_round_rect_outline(shader, x, y, w, h, BUTTON_RADIUS * s,
+                            Theme.BTN_BORDER)
+    for i, line in enumerate(lines):
+        draw_text(0, x + pad, y + h - pad / 2.0 - line_h * (i + 1)
+                  + size * 0.35, size, Theme.TEXT_PRIMARY, line)
+    shader.bind()
 
 
 def _paint_sizes_button(shader, sizes_rect, hovered, s):
@@ -1058,7 +1180,7 @@ def _paint_grid(layout, mx, my):
             if key == hover_section:
                 draw_round_rect(shader, hx, hy + 1 * s, hw, hh - 1 * s,
                                 BUTTON_RADIUS * s, Theme.ROW_HOVER_BG)
-            collapsed = key in _collapsed
+            collapsed = is_collapsed(key, context)
             glyph_chevron(shader, hx + 6 * s, hy + hh / 2.0, 7 * s,
                           collapsed, Theme.GLYPH)
             draw_text(font_id, hx + 16 * s,
@@ -1125,6 +1247,11 @@ def _paint_grid(layout, mx, my):
                 Theme.GLYPH if product['key'] == hover else Theme.TEXT_DIM))
             if not draw_icon('path', rect, color):
                 _glyph_path(shader, rect, s, color)
+        for product, _tile_rect, img_rect in tiles:
+            if not product.get('preconfigured'):
+                continue
+            _paint_preset_mark(shader, _preset_mark_rect(product, img_rect, s),
+                               s)
         for product, tile_rect, _img in tiles:
             lx, ly, lw, _lh = tile_rect
             label = _label_for(product, font_id, FONT_LABEL * s, lw - 2 * s)
@@ -1146,15 +1273,23 @@ def _paint_grid(layout, mx, my):
     elif hover_action is not None:
         footer = (hover_action[2] if _can_run(hover_action[1])
                   else hover_action[3])
+    elif any(p.get('preconfigured') for p, _r, _i in tiles):
+        # Says what the mark means while there is one to be seen.
+        footer = PRESET_KEY
     if footer is not None:
         px, py, pw, _ph = panel_rect
-        frect = (px + PAD_X * s, py + PAD_Y * s, pw - PAD_X * s * 2,
-                 FOOTER_H * s)
+        # Under the grid, not over its last row: the list stops FOOTER_H
+        # above the panel's bottom.
+        frect = (px + PAD_X * s, py, pw - PAD_X * s * 2, FOOTER_H * s)
         shader.bind()
         draw_centered_text(font_id, frect, FONT_LABEL * s, Theme.TEXT_DIM,
                            fit_text(font_id, FONT_LABEL * s, footer,
                                     frect[2] - 4 * s))
 
+    if _p is not None and _p.get('preconfigured'):
+        rect = next(r for p, r, _i in tiles if p['key'] == hover)
+        _paint_preset_tip(shader, rect, panel_rect, clip_rect,
+                          "Pre-configured: %s" % _p['preconfigured'], s)
     gpu.state.blend_set('NONE')
     _ensure_timer()
 

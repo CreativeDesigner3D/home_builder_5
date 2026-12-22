@@ -203,6 +203,28 @@ SECTIONS = (
 )
 
 
+# Products that come in with settings already made, and what those are --
+# keyed by cabinet_name. The viewport library marks them, so a sink base
+# is not mistaken for a plain base. Placement does not read this: it only
+# describes what bay_presets and the cabinet classes already do.
+PRECONFIGURED = {
+    'Sink': "sink width, false front over doors",
+    'Cooktop Base': "range width, cooktop, false front over doors",
+    'Refrigerator Cabinet': "refrigerator opening, doors above, "
+                            "stiles to the floor, no toe kick",
+    'Laundry Cabinet': "washer / dryer opening, doors above, "
+                       "stiles to the floor, no toe kick",
+    'Built in Tall': "range width, appliance opening, "
+                     "doors above and below",
+    'Galley IWS 2': "workstation width, sink, 1 opening",
+    'Galley IWS 3': "workstation width, sink, 2 openings",
+    'Galley IWS 4': "workstation width, sink, 3 openings",
+    'Galley IWS 5': "workstation width, sink, 3 openings",
+    'Galley IWS 6': "workstation width, sink, 4 openings",
+    'Galley IWS 7': "workstation width, sink, 4 openings",
+}
+
+
 def section_by_key(key):
     for section in SECTIONS:
         if section['key'] == key:
@@ -217,11 +239,14 @@ def products(section_key=None):
     nested row shape::
 
         {'display', 'cabinet_name', 'section', 'section_label',
-         'row_label', 'search', 'path_draw'}
+         'row_label', 'search', 'path_draw', 'preconfigured'}
 
     ``path_draw`` is True for a product that can also be drawn through
     points -- a run of it built along a clicked path -- so a browser
     can offer that as a second way in on the same tile.
+
+    ``preconfigured`` is what a product sets for you, from
+    PRECONFIGURED, or None for a plain one.
 
     ``search`` is the pre-lowered haystack a search box matches
     against: the display name, the real product name, the section and
@@ -234,6 +259,7 @@ def products(section_key=None):
             continue
         for row_label, items in section['rows']:
             for display, cabinet_name in items:
+                sets = PRECONFIGURED.get(cabinet_name)
                 out.append({
                     # 'key' and 'label' are what a product browser reads;
                     # 'display' / 'cabinet_name' are this library's own
@@ -247,8 +273,11 @@ def products(section_key=None):
                     'section_label': section['label'],
                     'row_label': row_label,
                     'search': ' '.join((display, cabinet_name,
-                                        section['label'], row_label)).lower(),
+                                        section['label'], row_label,
+                                        'pre-configured preconfigured'
+                                        if sets else '')).lower(),
                     'path_draw': can_draw_path(cabinet_name),
+                    'preconfigured': sets,
                 })
     return out
 
