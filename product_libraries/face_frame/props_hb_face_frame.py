@@ -708,15 +708,31 @@ def shape_names_grain(shape):
 _SOLID_WOOD_SLAB_PANELS = ('Solid Wood Slab', 'Grooved Solid Wood Slab')
 
 
+def grain_match_offered(ds):
+    """True when this front style's series and panel offer a grain match."""
+    return style_options.grain_match_offered(ds.front_series, ds.front_panel)
+
+
+def front_grain_match(ds):
+    """The grain match a front style is ordered with: NONE, VERTICAL or
+    HORIZONTAL. NONE for a pick that does not offer one."""
+    match = getattr(ds, 'grain_match', 'NONE')
+    return match if match != 'NONE' and grain_match_offered(ds) else 'NONE'
+
+
 def default_grain_for_style(ds):
     """The grain direction a front style takes from its catalog picks, or
     None where the plain default (VERTICAL) applies:
 
+    - A grain match: the way it runs.
     - MDF panels, solid wood slabs, and series whose shape names the
       grain: NONE.
     - Raised slab faces (horizontal-only stock): HORIZONTAL.
     - Veneer or solid wood drawer fronts: HORIZONTAL.
     """
+    match = front_grain_match(ds)
+    if match != 'NONE':
+        return match
     panel = (ds.front_panel or '').strip()
     if (panel_is_mdf(panel) or panel in _SOLID_WOOD_SLAB_PANELS
             or shape_names_grain(getattr(ds, 'front_shape', ''))):
@@ -837,10 +853,34 @@ def _reapply_materials_for_door_style(door_style, context):
             cs._apply_materials_to_cabinet(cab)
 
 
+def update_grain_match(self, context):
+    """Grain match picked -> the grain runs the way it is matched; taken
+    off, the direction goes back to what it was before the match."""
+    match = front_grain_match(self)
+    if match != 'NONE':
+        if '_grain_before_match' not in self:
+            self['_grain_before_match'] = self.grain_direction
+        if self.grain_direction != match:
+            self.grain_direction = match
+    elif '_grain_before_match' in self:
+        was = self['_grain_before_match']
+        del self['_grain_before_match']
+        if (grain_match_offered(self) and self.grain_direction != was
+                and was in ('NONE', 'VERTICAL', 'HORIZONTAL')):
+            self.grain_direction = was
+
+
 def update_grain_direction(self, context):
     """Grain direction changed -> re-apply materials to every cabinet with a
     front using this door style so the grain rotation takes effect
-    immediately, no manual recalc."""
+    immediately, no manual recalc. A matched style's match turns with it,
+    or comes off with no direction."""
+    if (front_grain_match(self) != 'NONE'
+            and self.grain_match != self.grain_direction):
+        if self.grain_direction == 'NONE' and '_grain_before_match' in self:
+            # Picked by hand: the match coming off must not undo it.
+            del self['_grain_before_match']
+        self.grain_match = self.grain_direction
     _reapply_materials_for_door_style(self, context)
 
 
@@ -6176,6 +6216,23 @@ class Face_Frame_Door_Style(PropertyGroup):
         update=update_grain_direction,
     )  # type: ignore
 
+    # After grain_direction on purpose: a style copy writes the fields in
+    # this order, so the match lands on the direction it goes with.
+    grain_match: EnumProperty(
+        name="Grain Match",
+        description="Match the veneer grain from front to front. Only for "
+                    "series that offer it on their veneer panels",
+        items=[
+            ('NONE', "None", "Grain is not matched between fronts"),
+            ('VERTICAL', "Vertical Grain Match",
+             "Grain runs up the fronts and is matched between them"),
+            ('HORIZONTAL', "Horizontal Grain Match",
+             "Grain runs across the fronts and is matched between them"),
+        ],
+        default='NONE',
+        update=update_grain_match,
+    )  # type: ignore
+
     # ---- Hardware / machining callouts ----
     # Documentation flags with no 3D geometry: downstream drawing
     # consumers letter-mark fronts using this style (RC / TL / FR) and
@@ -7486,6 +7543,8 @@ class Face_Frame_Door_Style(PropertyGroup):
         # a direction set on one.
         grain_row.enabled = not grain_is_implied(self)
         grain_row.prop(self, "grain_direction", text="Grain Direction")
+        if grain_match_offered(self):
+            box.prop(self, "grain_match", text="Grain Match")
         box.prop(self, "front_code", text="Code")
 
         # Hardware callouts: the checkbox DECLARES the option for the

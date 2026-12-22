@@ -5243,6 +5243,17 @@ def mitered_member_width(series, shape=None, panel=None):
 SERIES_NO_AUTO_MID_RAIL = {'Konza'}
 
 
+# Series that offer a grain match on their veneer panels without a shape
+# of its own for it (others name it in the shape, e.g. "Match Grain ...").
+SERIES_GRAIN_MATCH = {'Konza'}
+
+
+def grain_match_offered(series, panel):
+    """True when a front of this series and panel can be ordered with the
+    grain matched across the fronts."""
+    return series in SERIES_GRAIN_MATCH and 'Veneer' in (panel or '')
+
+
 def auto_mid_rail_allowed(series):
     """False for series that never auto-add a mid rail on a tall door."""
     return series not in SERIES_NO_AUTO_MID_RAIL

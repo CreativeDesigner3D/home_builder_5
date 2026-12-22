@@ -419,6 +419,10 @@ def _front_style_fields(kind):
         from .props_hb_face_frame import grain_is_implied
         return not grain_is_implied(p)
 
+    def matchable(p):
+        from .props_hb_face_frame import grain_match_offered
+        return grain_match_offered(p)
+
     def profiled(p):
         # A series built from one mitered member or with an applied
         # molding loses it once its profiles are picked by hand.
@@ -439,6 +443,7 @@ def _front_style_fields(kind):
         ('enum', 'front_shape', "Shape"),
         ('enum', 'front_panel', "Panel"),
         ('enum', 'grain_direction', "Grain Direction", {'when': grained}),
+        ('enum', 'grain_match', "Grain Match", {'when': matchable}),
         ('text', 'front_code', "Code"),
         ('gap', None, None, {'when': five_piece}),
         ('label', None, "Frame Widths", {'when': five_piece}),
