@@ -5126,6 +5126,32 @@ def _corner_section_front_store(front_obj):
 _PROFILE_ENUM_CACHE = {}
 
 
+_PROFILE_SERIES_KEYS = {'OUTER': ('outside',),
+                        'INNER': ('inside', 'inside_rail', 'inside_stile'),
+                        'PANEL': ('panel',)}
+
+
+def _profile_label(category, name):
+    """(label, tooltip) of a shipped profile: the door series it comes
+    from where one uses it, else its file name read out."""
+    series = sorted(s for s, picks in style_options.SERIES_PROFILES.items()
+                    if any(picks.get(k) == name
+                           for k in _PROFILE_SERIES_KEYS.get(category, ())))
+    plain = re.sub(r'^(DIP_|DOP_|DPP_|PanelProfile|Inside)', '', name)
+    named = plain != name and not name.startswith(('DIP_', 'DOP_', 'DPP_'))
+    plain = re.sub(r'(DoorProfile|Profile)$', '', plain)
+    plain = re.sub(r'(?<=[a-z])(?=\d)', ' ', plain) or name
+    if not series:
+        return plain, name
+    tip = "%s. Used by %s" % (name, ", ".join(series))
+    if named and len(series) == 1:
+        return series[0], tip
+    if plain in series:
+        return ", ".join(series), tip
+    more = ", ..." if len(series) > 2 else ""
+    return "%s (%s%s)" % (plain, ", ".join(series[:2]), more), tip
+
+
 def _profile_enum_items(category, none_label):
     """Items for a profile picker: 'NONE' plus the .blend stems in the
     shipped door_profiles category folder, refreshed per redraw so
@@ -5136,7 +5162,7 @@ def _profile_enum_items(category, none_label):
     except Exception:
         names = []
     items = [('NONE', none_label, "")]
-    items += [(n, n, "") for n in names]
+    items += [(n,) + _profile_label(category, n) for n in names]
     _PROFILE_ENUM_CACHE[category] = items
     return items
 

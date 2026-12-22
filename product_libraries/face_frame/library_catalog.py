@@ -409,8 +409,8 @@ OPTION_FORMS = (
 def _front_style_fields(kind):
     """The fields of one door or drawer front style. The catalog pick
     (series, shape, panel) decides the construction; the widths follow
-    it until their padlock is opened. Hardware callouts and the door profile overrides stay
-    in the sidebar."""
+    it until their padlock is opened, and so do the profiles. Hardware
+    callouts and the custom profile curves stay in the sidebar."""
     five_piece = lambda p: p.door_type == '5_PIECE'
 
     def grained(p):
@@ -418,6 +418,20 @@ def _front_style_fields(kind):
         # direction set on one.
         from .props_hb_face_frame import grain_is_implied
         return not grain_is_implied(p)
+
+    def profiled(p):
+        # A series built from one mitered member or with an applied
+        # molding loses it once its profiles are picked by hand.
+        from . import style_options
+        own = style_options.profiles_for_series(p.front_series)
+        return five_piece(p) and (
+            p.unlock_profiles or not ('member' in own or 'applied' in own))
+
+    def raised(p):
+        from . import style_options
+        return profiled(p) and (
+            style_options.panel_kind(p.front_panel)['kind'] == 'RAISED'
+            or p.panel_profile_name not in ('', 'NONE'))
 
     fields = [
         ('label', None, "Catalog"),
@@ -433,6 +447,16 @@ def _front_style_fields(kind):
          {'unlock': 'unlock_rail_width', 'when': five_piece}),
         ('bool', 'show_rail_annotation', "Show Rail Callout",
          {'when': five_piece}),
+        ('gap', None, None, {'when': profiled}),
+        ('label', None, "Profiles", {'when': profiled}),
+        ('locked', 'outside_profile_name', "Outside",
+         {'unlock': 'unlock_profiles', 'list': True, 'when': profiled}),
+        ('locked', 'inside_profile_name', "Inside",
+         {'unlock': 'unlock_profiles', 'list': True, 'chip': False,
+          'when': profiled}),
+        ('locked', 'panel_profile_name', "Panel",
+         {'unlock': 'unlock_profiles', 'list': True, 'chip': False,
+          'when': raised}),
     ]
     if kind == 'DRAWER':
         fields.append(('bool', 'match_door_rail_width',

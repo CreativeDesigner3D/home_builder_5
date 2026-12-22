@@ -49,7 +49,8 @@ given the owner), ``thumb`` (an enum picked from a grid of pictures -- see thumb
 ``text`` (a string you click into and type), ``choice`` (a dropdown
 with a chip that turns it into typed text, for a value outside the
 list), ``locked`` (a distance that follows its source until its padlock
-chip is opened), ``native`` (a colour or datablock, edited through Blender's
+chip is opened; with ``list`` set, a dropdown held shut the same way,
+``chip`` False on the rows sharing another row's padlock), ``native`` (a colour or datablock, edited through Blender's
 own field in a popover), ``file`` (a path, chosen in Blender's file
 browser and cleared by the chip on its row), ``items`` (a row per item of a
 collection, each with a remove chip), ``pick`` (a button opening a menu
@@ -1547,7 +1548,12 @@ def _field_entries(context, field, owner, x, top, row_w, row_h, s):
     elif fkind == 'locked':
         chip_prop, glyph = options.get('unlock'), 'lock'
         pick = options.get('pick')
-        if pick:
+        if options.get('list'):
+            # A dropdown that only opens once the padlock does. Rows that
+            # share one padlock name it and leave its chip to the first.
+            fkind = 'enum'
+            options['readonly'] = not getattr(owner, chip_prop, False)
+        elif pick:
             # The value as a pick off a list: choosing one takes the
             # value over, so the list is open behind a closed padlock.
             fkind, prop = 'enum', pick
@@ -1616,7 +1622,7 @@ def _field_entries(context, field, owner, x, top, row_w, row_h, s):
         out.append(('toggle_chip', owner, eye, chip_rect,
                     bool(getattr(owner, eye, True)), 'eye'))
         chip_rect = (chip_rect[0] - eye_room,) + chip_rect[1:]
-    if chip_prop:
+    if chip_prop and options.get('chip', True):
         out.append(('toggle_chip', owner, chip_prop, chip_rect,
                     bool(getattr(owner, chip_prop, False)), glyph))
     elif remove:
@@ -2034,7 +2040,8 @@ def paint(entries, mx, my):
                         shader.bind()
                 else:
                     paint_field(shader, font_id, rect, FONT * s, label,
-                                str(value), hot, label_frac=frac)
+                                str(value), hot, label_frac=frac,
+                                caret=not readonly, enabled=not readonly)
                 # More about the value than its name fits, on hover.
                 if options.get('tip') and point_in_rect(mx, my, rect):
                     try:
