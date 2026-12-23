@@ -4447,6 +4447,7 @@ class hb_face_frame_OT_add_rollout_box(bpy.types.Operator):
                 item, cavity_h,
                 [b.height for b in item.rollout_boxes] + [box_h])
         with types_face_frame.suspend_recalc():
+            checked = item.rollout_gap_checked
             was, item.distance_between = item.distance_between, gap
             fits = cavity_h <= 0.0 or types_face_frame.rollout_box_fits(
                 item, cavity_h, box_h)
@@ -4454,6 +4455,7 @@ class hb_face_frame_OT_add_rollout_box(bpy.types.Operator):
                 item.rollout_boxes.add()
             else:
                 item.distance_between = was
+                item.rollout_gap_checked = checked
         if not fits:
             self.report({'WARNING'},
                         "No room for another box in this opening. Remove "

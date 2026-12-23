@@ -1321,12 +1321,43 @@ def rollout_auto_gap(item, cavity_h, heights):
     return ROLLOUT_HOLE_STEP * min(max(holes, 1), 5)
 
 
+# The starting gap before gaps went in ladder steps.
+ROLLOUT_OLD_GAP = inch(6.0)
+
+
+def rollout_gap_is_old_start(item):
+    """Whether a ROLLOUT item still sits at the old starting gap with
+    nobody having typed it. A galley sink's bowls don't count: they are
+    spaced to clear the sink above them."""
+    return (item.kind == 'ROLLOUT' and not item.rollout_gap_checked
+            and abs(item.distance_between - ROLLOUT_OLD_GAP) < 1e-5
+            and not any(b.galley_top != 'NONE' for b in item.rollout_boxes))
+
+
 def rollout_gap_is_auto(item, cavity_h):
     """Whether the stack's gap is the one it takes by itself, not one
     somebody typed."""
+    if rollout_gap_is_old_start(item):
+        return True
     heights = [b.height for b in item.rollout_boxes]
     return abs(item.distance_between
                - rollout_auto_gap(item, cavity_h, heights)) < 1e-5
+
+
+def migrate_rollout_gap(item, cavity_h):
+    """Put a ROLLOUT item still at the old starting gap on the gap it
+    takes by itself, once. Any other gap was typed and stands, as does
+    one typed since (its update sets rollout_gap_checked). Box heights
+    are never touched. Returns True when the gap changed."""
+    if (item.kind != 'ROLLOUT' or item.rollout_gap_checked
+            or not len(item.rollout_boxes) or cavity_h <= 0.0):
+        return False
+    was = item.distance_between
+    if rollout_gap_is_old_start(item):
+        item.distance_between = rollout_auto_gap(
+            item, cavity_h, [b.height for b in item.rollout_boxes])
+    item.rollout_gap_checked = True
+    return abs(item.distance_between - was) > 1e-6
 
 
 def seed_rollout_boxes(item, cavity_h):
@@ -17944,6 +17975,7 @@ class FaceFrameCabinet(GeoNodeCage):
                             box.height = item.rollout_height
                 if item.kind == 'ROLLOUT':
                     migrate_rollout_order(item)
+                    migrate_rollout_gap(item, region_z)
 
         # The rollout that rides above a drawer is a normal ROLLOUT
         # interior item - it just belongs to the cabinet rather than to

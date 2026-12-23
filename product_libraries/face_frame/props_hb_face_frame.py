@@ -7773,6 +7773,12 @@ def _update_cabinet_dim(self, context):
     types_face_frame.recalculate_face_frame_cabinet(obj)
 
 
+def _update_distance_between(self, context):
+    """A gap somebody sets is theirs, the old starting gap included."""
+    self.rollout_gap_checked = True
+    _update_cabinet_dim(self, context)
+
+
 def _update_hinge_count(self, context):
     """A door hangs on two hinges or more; 0 counts them by its height."""
     if self.hinge_count == 1:
@@ -12856,8 +12862,13 @@ class Face_Frame_Interior_Item(bpy.types.PropertyGroup):
         name="Distance Between",
         description="Vertical gap between consecutive items in the stack",
         default=units.inch(6.0), unit='LENGTH', precision=4,
-        update=_update_cabinet_dim,
+        update=_update_distance_between,
     )  # type: ignore
+    # Whether the gap has been settled: typed, or moved off the old
+    # starting gap (types_face_frame migrate_rollout_gap). False on items
+    # saved before gaps went in ladder steps.
+    rollout_gap_checked: BoolProperty(
+        default=False, options={'HIDDEN'})  # type: ignore
     # Split per kind because the natural defaults are far apart: a
     # pullout shelf is 0.75" stock; a rollout drawer box is ~3.625" tall.
     # Sharing the field would force one or the other to be wrong on
