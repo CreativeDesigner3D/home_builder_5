@@ -51,14 +51,17 @@ Every property update calls rebuild.
 import json
 import math
 
+import bmesh
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        FloatProperty, IntProperty, PointerProperty,
                        StringProperty)
 from bpy.types import PropertyGroup
+from mathutils import Vector
 
-from ... import hb_types
+from ... import hb_types, hb_utils
 from ...units import inch
+from ..common import door_profiles
 from . import types_face_frame
 
 _I = inch
@@ -90,6 +93,9 @@ RAIL_PROFILE_GROOVE = {
     'CHAMFER': (_I(0.09375), _I(0.1875)),
     'METRO': (_I(0.28125), _I(0.1875)),
 }
+# Profiles that shape the rail itself beside the groove. Metro is square, a
+# wider groove and nothing more.
+RAIL_SHAPED_PROFILES = ('BEADED', 'CHAMFER')
 # Gap between panels when a manufacturer guide sizes them (the guides'
 # faces span the appliance with this between them).
 SPEC_PANEL_GAP = _I(0.25)
@@ -97,6 +103,7 @@ SPEC_PANEL_GAP = _I(0.25)
 TAG_FRONT = 'IS_APPLIANCE_PANEL_FRONT'
 TAG_BACKER = 'IS_APPLIANCE_PANEL_BACKER'
 TAG_RAIL = 'IS_APPLIANCE_PANEL_RAIL'
+RAIL_EDGE_MOD = 'Rail Edge'
 
 _SUSPEND = [0]      # > 0 while seeding: property updates don't rebuild
 
@@ -264,8 +271,10 @@ RAIL_ENTERED_ITEMS = [
 ]
 RAIL_PROFILE_ITEMS = [
     ('SQUARE', "Square", "Groove 0.09375\" wide x 0.125\" deep"),
-    ('BEADED', "Beaded", "Groove 0.09375\" wide x 0.125\" deep"),
-    ('CHAMFER', "Chamfer", "Groove 0.09375\" wide x 0.1875\" deep"),
+    ('BEADED', "Beaded", "Groove 0.09375\" wide x 0.125\" deep, and a 1/4\" "
+     "bead on the rail"),
+    ('CHAMFER', "Chamfer", "Groove 0.09375\" wide x 0.1875\" deep, and a "
+     "3/16\" chamfer on the rail"),
     ('METRO', "Metro", "Groove 0.28125\" wide x 0.1875\" deep"),
 ]
 
@@ -1413,6 +1422,34 @@ def rail_groove(props):
             own_d if own_d >= 0.0 else depth)
 
 
+def rail_open_edges(props, place):
+    """(lower edge, upper edge): which edges of a joined rail stand at a
+    real gap to the next panel. They carry the frame profile's shape too,
+    with no groove. The edges at the ends of the run stay square."""
+    if place != 'between' or not rails_joined(props):
+        return False, False
+    below, above = rail_meets(props, place)
+    return not below, not above
+
+
+def rail_edge_outline(props, gw, gd):
+    """What a joined rail loses along one edge: [(u, v)], u into the rail
+    from that edge and v into the thickness from its front, starting at
+    the bottom of the groove and ending on the rail's face. ``gw`` 0 is an
+    edge with no groove. None for a profile that is only a groove."""
+    run = door_profiles.inset_frame_run(
+        getattr(props, 'rail_profile', 'SQUARE'))
+    if not run or props.rail_profile not in RAIL_SHAPED_PROFILES:
+        return None
+    out = [(u + gw, v) for u, v in reversed(run)]
+    if gw > 0.0 and gd > 0.0:
+        # The groove runs at least as deep as the shape beside it.
+        depth = max(gd, out[0][1])
+        shaped = [] if depth - out[0][1] < 1e-6 else [(gw, depth)]
+        out = [(0.0, depth)] + shaped + out
+    return out
+
+
 def rail_actual(props, width, place):
     """The built width of a rail entered as ``width``: a joined rail
     entered at its simulated size carries its grooves on top of it."""
@@ -1704,6 +1741,7 @@ def _finish_part(obj):
             finish, _ = cab.get_finish_material()
             edge, _front_edge = cab.get_edge_materials()
             _paint_frameless(obj, finish, edge)
+            _finish_cutters(obj, finish)
             obj['CABINET_STYLE_NAME'] = cab.name
         return
     cs = face_frame_style(obj.parent)
@@ -1713,7 +1751,17 @@ def _finish_part(obj):
     if finish_mat is None:
         return
     cs._set_part_surfaces(obj, finish_mat, finish_mat_rotated)
+    _finish_cutters(obj, finish_mat)
     obj['STYLE_NAME'] = cs.name
+
+
+def _finish_cutters(obj, finish_mat):
+    """The faces a cutter leaves take the cutter's material."""
+    for child in obj.children:
+        if (child.get('hb_part_role')
+                == types_face_frame.PART_ROLE_FRAME_PROFILE_CUTTER):
+            child.data.materials.clear()
+            child.data.materials.append(finish_mat)
 
 
 def _rout_flange(backer_obj, w, h, backer_t, inset=None, depth=None):
@@ -1743,6 +1791,87 @@ def _rout_flange(backer_obj, w, h, backer_t, inset=None, depth=None):
         cpm.set_input('Flip Z', True)
         cpm.mod.show_viewport = True
         cpm.mod.show_render = True
+
+
+def _clear_rail_edges(rail_obj):
+    """Take the shaped edges off a rail, with the cutter they came from."""
+    mod = rail_obj.modifiers.get(RAIL_EDGE_MOD)
+    if mod is not None:
+        rail_obj.modifiers.remove(mod)
+    for child in list(rail_obj.children):
+        if child.get('hb_part_role') != types_face_frame.PART_ROLE_FRAME_PROFILE_CUTTER:
+            continue
+        mesh = child.data
+        bpy.data.objects.remove(child, do_unlink=True)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+
+
+def _shape_rail_edges(rail_obj, w, h, outlines):
+    """Mill the front of a rail along its (lower, upper) edges to the given
+    rail_edge_outline, None leaving that edge square. One hidden cutter
+    does both. Returns False, cutting nothing, when they don't fit."""
+    if sum(max(u for u, _v in o) for o in outlines if o) >= h:
+        return False
+    pad = inch(0.05)
+    verts, polys = [], []
+    for outline, edge, into in ((outlines[0], 0.0, 1.0),
+                                (outlines[1], h, -1.0)):
+        if not outline:
+            continue
+        # Run past the edge, the face and both ends, so nothing the
+        # cutter meets is flush with it.
+        ring = ([(-pad, outline[0][1])] + outline
+                + [(outline[-1][0], -pad), (-pad, -pad)])
+        if into < 0.0:
+            ring.reverse()
+        n, at = len(ring), len(verts)
+        for x in (-pad, w + pad):
+            verts.extend((x, edge + into * u, v) for u, v in ring)
+        polys.append([at + i for i in reversed(range(n))])
+        polys.append([at + n + i for i in range(n)])
+        for i in range(n):
+            j = (i + 1) % n
+            polys.append([at + i, at + j, at + n + j, at + n + i])
+    mesh = bpy.data.meshes.new('Rail Edge Cutter')
+    cutter = hb_utils.new_object('Rail Edge Cutter', mesh)
+    cutter['hb_part_role'] = types_face_frame.PART_ROLE_FRAME_PROFILE_CUTTER
+    cutter.parent = rail_obj
+    # Written square to the appliance (across, up, in from the front) and
+    # turned into the rail's own axes. The board is placed by its back.
+    to_local = rail_obj.matrix_basis.to_3x3().inverted()
+    mesh.from_pydata([to_local @ Vector((x, v - RAIL_THICKNESS, z))
+                      for x, z, v in verts], [], polys)
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    for coll in rail_obj.users_collection:
+        coll.objects.link(cutter)
+        break
+    cutter.display_type = 'WIRE'
+    cutter.hide_render = True
+    cutter.hide_viewport = True
+    mod = rail_obj.modifiers.new(name=RAIL_EDGE_MOD, type='BOOLEAN')
+    mod.operation = 'DIFFERENCE'
+    mod.solver = 'EXACT'
+    mod.material_mode = 'TRANSFER'
+    mod.object = cutter
+    return True
+
+
+def _cut_rail_edges(rail_obj, props, w, h, grooved, opened):
+    """Cut a joined rail's (lower, upper) edges: the groove where it meets a
+    face, and the frame profile's shape beside it or at a real gap."""
+    gw, gd = rail_groove(props)
+    _clear_rail_edges(rail_obj)
+    outlines = [rail_edge_outline(props, gw if groove else 0.0, gd)
+                if groove or at_gap else None
+                for groove, at_gap in zip(grooved, opened)]
+    shaped = any(outlines) and _shape_rail_edges(rail_obj, w, h, outlines)
+    _cut_rail_grooves(rail_obj, w, h, grooved[0] and not shaped,
+                      grooved[1] and not shaped, (gw, gd))
 
 
 def _cut_rail_grooves(rail_obj, w, h, below, above, groove):
@@ -2317,10 +2446,10 @@ def rebuild(appliance_obj):
     # Rails: reuse by index, drop extras.
     rail_objs = _parts(appliance_obj, TAG_RAIL, 'AP_RAIL_INDEX')
     for extra in rail_objs[len(rails):]:
+        _clear_rail_edges(extra)
         bpy.data.objects.remove(extra, do_unlink=True)
     rail_objs = rail_objs[:len(rails)]
     joints = rail_joints(props, faces, rails)
-    groove = rail_groove(props)
     for k, (x0, x1, z0, z1) in enumerate(rails):
         if k < len(rail_objs):
             r = rail_objs[k]
@@ -2333,9 +2462,12 @@ def rebuild(appliance_obj):
         below, above = joints[k]
         face = below if below is not None else above
         _place(r, x0, x1, z0, z1, face_y.get(face, plane))
-        lower, upper = rail_grooves(props, rail_place(faces, rails[k]))
-        _cut_rail_grooves(r, x1 - x0, z1 - z0, lower and below is not None,
-                          upper and above is not None, groove)
+        place = rail_place(faces, rails[k])
+        lower, upper = rail_grooves(props, place)
+        _cut_rail_edges(r, props, x1 - x0, z1 - z0,
+                        (lower and below is not None,
+                         upper and above is not None),
+                        rail_open_edges(props, place))
         _finish_part(r)
 
     if not in_place:
