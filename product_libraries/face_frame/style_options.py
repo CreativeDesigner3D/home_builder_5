@@ -5278,6 +5278,17 @@ def grain_match_offered(series, panel):
     return series in SERIES_GRAIN_MATCH and 'Veneer' in (panel or '')
 
 
+# Series that take longer to make than the rest of an order.
+SERIES_LEAD_TIME = dict.fromkeys(
+    ('Bezel', 'Brink', 'Notable', 'Skyline', 'Melville', 'Harmony',
+     'Nantucket', 'Providence'), "Adds 2 weeks, 7 weeks minimum")
+
+
+def series_lead_time(series):
+    """What a series adds to the lead time, or '' for one that doesn't."""
+    return SERIES_LEAD_TIME.get((series or '').strip(), '')
+
+
 def auto_mid_rail_allowed(series):
     """False for series that never auto-add a mid rail on a tall door."""
     return series not in SERIES_NO_AUTO_MID_RAIL

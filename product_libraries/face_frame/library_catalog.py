@@ -430,6 +430,10 @@ def _front_style_fields(kind):
             p.front_series, p.front_shape, p.front_panel)
         return "%g\" (set by the series)" % width
 
+    def lead_time(p):
+        from . import style_options
+        return style_options.series_lead_time(p.front_series)
+
     def grained(p):
         # MDF panels have no grain; still shown if an older file left a
         # direction set on one.
@@ -459,6 +463,7 @@ def _front_style_fields(kind):
         ('enum', 'front_series', "Series"),
         ('enum', 'front_shape', "Shape"),
         ('enum', 'front_panel', "Panel"),
+        ('value', lead_time, "Lead Time", {'when': lead_time}),
         ('enum', 'grain_direction', "Grain Direction", {'when': grained}),
         ('enum', 'grain_match', "Grain Match", {'when': matchable}),
         ('text', 'front_code', "Code"),
