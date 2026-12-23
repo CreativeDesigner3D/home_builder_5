@@ -1897,12 +1897,20 @@ def _label_height(label):
     return (label.matrix_parent_inverse @ offset).z
 
 
+def _refresh_label(appliance_obj):
+    """The appliance's label says whether it wears panels."""
+    from ..common import appliance_geo
+    appliance_geo.refresh_label_text(appliance_obj)
+
+
 def show_label_clear_of_panels(appliance_obj):
     """The appliance's own label is hidden where it would print over the
     panels (on the face) and kept where it sits clear of them, below the
     unit, as a dishwasher's or range's does."""
     for child in appliance_obj.children:
-        if not (child.get('IS_APPLIANCE_TEXT') or child.type == 'FONT'):
+        # Only its own label: a drawing's notes for the appliance hang
+        # off it too, and those have to print.
+        if not child.get('IS_APPLIANCE_TEXT'):
             continue
         hide = _label_height(child) >= 0.0
         if child.hide_viewport != hide:
@@ -2038,6 +2046,7 @@ def rebuild(appliance_obj):
     show_label_clear_of_panels(appliance_obj)
 
     _stamp(appliance_obj, props, key, faces, backers, rails)
+    _refresh_label(appliance_obj)
     # Panels can be built from the panel tab, the command or the prompts
     # dialog; only the dialog used to rebuild the model afterwards, so
     # the appliance kept its own doors and handles behind the panels.
@@ -2080,6 +2089,7 @@ def remove(appliance_obj):
             del appliance_obj[key]
     if 'Panel Ready' in appliance_obj:
         appliance_obj['Panel Ready'] = False
+    _refresh_label(appliance_obj)
     # The appliance wears its own front again, so the model has to build
     # the doors and handles it left out while it was panelled.
     if _model_out_of_step(appliance_obj):

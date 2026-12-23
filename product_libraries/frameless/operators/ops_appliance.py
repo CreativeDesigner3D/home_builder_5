@@ -66,7 +66,8 @@ class hb_frameless_OT_set_appliance_label(bpy.types.Operator):
     APPLIANCE_LABEL."""
     bl_idname = "hb_frameless.set_appliance_label"
     bl_label = "Set Appliance Label"
-    bl_description = "Rename the label drawn on this appliance"
+    bl_description = ("Rename the label drawn on this appliance. "
+                      "Leave it blank to go back to the automatic label")
     bl_options = {'UNDO'}
 
     label_text: bpy.props.StringProperty(name="Label", default="") # type: ignore
@@ -90,8 +91,6 @@ class hb_frameless_OT_set_appliance_label(bpy.types.Operator):
     def execute(self, context):
         bp = hb_utils.get_appliance_bp(context.object)
         text = self.label_text.strip()
-        if not text:
-            return {'CANCELLED'}
         from ...common import appliance_geo
         appliance_geo.set_label(bp, text)
         return {'FINISHED'}

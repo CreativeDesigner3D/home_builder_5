@@ -6513,6 +6513,8 @@ REFRIGERATOR_LABEL = 'REFRIGERATOR'
 FREE_STANDING_REFRIGERATOR_LABEL = 'F/S REFRIGERATOR'
 BUILT_IN_REFRIGERATOR_LABEL = 'BUILT-IN REFRIGERATOR'
 BUILT_IN_REFRIGERATOR_MIN_OPENING = inch(78.0)
+# Opening width a character of that label needs to stay on one line.
+LABEL_CHARACTER_WIDTH = inch(1.25)
 # An appliance opening still on the preset's plain label names the unit
 # housed in it, by the unit's APPLIANCE_TYPE.
 APPLIANCE_LABEL = 'APPLIANCE'
@@ -6727,24 +6729,123 @@ def _is_refrigerator_opening(opening_props):
             == 'REFRIGERATOR')
 
 
-def accessory_label_text(item, opening_props=None, opening_height=0.0):
+def _housed_appliance(opening_props):
+    """The appliance model housed in the opening, or None."""
+    obj = getattr(opening_props, 'id_data', None)
+    if obj is None or not hasattr(obj, 'children'):
+        return None
+    return next((c for c in obj.children
+                 if c.get('IS_APPLIANCE') and c.get('APPLIANCE_TYPE')), None)
+
+
+def _refrigerator_name(opening_height):
+    if opening_height >= BUILT_IN_REFRIGERATOR_MIN_OPENING:
+        return BUILT_IN_REFRIGERATOR_LABEL
+    return FREE_STANDING_REFRIGERATOR_LABEL
+
+
+def _refrigerator_label(opening_props, opening_height, opening_width):
+    """A refrigerator opening's automatic label: the kind of unit by the
+    opening height, and that it wears panels when it does."""
+    from ..common import appliance_geo
+    name = _refrigerator_name(opening_height)
+    if not appliance_geo.has_appliance_panels(
+            _housed_appliance(opening_props)):
+        return name
+    wide = (opening_width <= 0.0
+            or opening_width >= len(name) * LABEL_CHARACTER_WIDTH)
+    return appliance_geo.panel_label(name, refrigerator=True, wide=wide)
+
+
+def _same_words(a, b):
+    return a.upper().split() == b.upper().split()
+
+
+def accessory_label_text(item, opening_props=None, opening_height=0.0,
+                         opening_width=0.0):
     """The text an ACCESSORY item shows. Its own label, except that a
     refrigerator opening still on the preset's plain label names the
-    kind of unit from the opening height. A label the user typed is
-    always shown as is.
+    kind of unit from the opening height, and a label naming the housed
+    appliance says when it wears panels. A label the user typed is
+    always shown as is (one typed with the automatic label's own words
+    keeps following it).
     """
     label = item.accessory_label
-    if label == APPLIANCE_LABEL and not item.get(LABEL_TYPED_KEY):
+    typed = bool(item.get(LABEL_TYPED_KEY))
+    if label == APPLIANCE_LABEL and not typed:
         housed = _housed_appliance_label(opening_props)
         if housed:
             return housed
-    if (label == REFRIGERATOR_LABEL and opening_height > 0.0
-            and not item.get(LABEL_TYPED_KEY)
-            and _is_refrigerator_opening(opening_props)):
-        if opening_height >= BUILT_IN_REFRIGERATOR_MIN_OPENING:
-            return BUILT_IN_REFRIGERATOR_LABEL
-        return FREE_STANDING_REFRIGERATOR_LABEL
+    if opening_height > 0.0 and _is_refrigerator_opening(opening_props):
+        if typed or label == REFRIGERATOR_LABEL:
+            auto = _refrigerator_label(opening_props, opening_height,
+                                       opening_width)
+            if not typed or _same_words(label, auto):
+                return auto
     return label
+
+
+def names_appliance(item, opening_props):
+    """Whether an ACCESSORY item's label is the one naming the appliance
+    its opening houses."""
+    if getattr(opening_props, 'front_type', None) != 'APPLIANCE':
+        return False
+    if item.get(LABEL_TYPED_KEY) or item.accessory_label in (
+            APPLIANCE_LABEL, REFRIGERATOR_LABEL):
+        return True
+    housed = _housed_appliance(opening_props)
+    return (housed is not None and item.accessory_label.upper()
+            == str(housed.get('APPLIANCE_TYPE')).replace('_', ' '))
+
+
+def refrigerator_plan_label(cage_obj):
+    """The plan's label for a refrigerator housed in a face frame
+    opening: the text typed for it, or its kind and the type of panels
+    it wears. None when the opening names nothing."""
+    from ..common import appliance_geo
+    opening = cage_obj.parent
+    if opening is None or not opening.get('IS_FACE_FRAME_OPENING_CAGE'):
+        return None
+    props = opening.face_frame_opening
+    height, width = _clear_opening(opening)
+    for item in _opening_accessory_items(opening):
+        if not names_appliance(item, props):
+            continue
+        text = accessory_label_text(item, props, height, width)
+        if height > 0.0 and _same_words(
+                text, _refrigerator_label(props, height, width)):
+            return appliance_geo.plan_label(cage_obj,
+                                            _refrigerator_name(height))
+        return text
+    return None
+
+
+def _clear_opening(opening_obj):
+    """(height, width) of the opening inside its frame, as last built."""
+    size = opening_obj.get('HB_FRAME_OPENING')
+    width, height = tuple(size) if size is not None else (0.0, 0.0)
+    return float(opening_obj.get('HB_OPENING_CLEAR_H', height)), width
+
+
+def refresh_housed_appliance_label(opening_obj):
+    """Rewrite the built label of an opening's appliance in place, after
+    its panels were built or taken off. One the user retyped on the text
+    object itself is left for keep_edited_accessory_labels."""
+    props = opening_obj.face_frame_opening
+    height, width = _clear_opening(opening_obj)
+    items = [i for i in _opening_accessory_items(opening_obj)
+             if names_appliance(i, props)]
+    for child in opening_obj.children:
+        if (child.get('hb_part_role') != 'ACCESSORY_LABEL'
+                or child.type != 'FONT'
+                or child.data.body != child.get(LABEL_TEXT_KEY)):
+            continue
+        for item in items:
+            if item.accessory_label == child.get(LABEL_SOURCE_KEY):
+                text = accessory_label_text(item, props, height, width)
+                child.data.body = text
+                child[LABEL_TEXT_KEY] = text
+                break
 
 
 def _housed_appliance_label(opening_props):
@@ -6761,7 +6862,11 @@ def _housed_appliance_label(opening_props):
             own = str(child.get('APPLIANCE_LABEL') or '').strip()
             if own and own.upper().replace('_', ' ') != kind.replace('_', ' '):
                 return own
-            return HOUSED_APPLIANCE_LABELS.get(kind, kind.replace('_', ' '))
+            name = HOUSED_APPLIANCE_LABELS.get(kind, kind.replace('_', ' '))
+            from ..common import appliance_geo
+            if appliance_geo.has_appliance_panels(child):
+                return appliance_geo.panel_label(name)
+            return name
     return None
 
 
@@ -6780,8 +6885,16 @@ def type_housed_appliance_label(opening_obj, text):
                  or [i for i in items if i.get(LABEL_TYPED_KEY)])
     if not items:
         return False
-    items[0].accessory_label = text
-    items[0][LABEL_TYPED_KEY] = True
+    if text:
+        items[0].accessory_label = text
+        items[0][LABEL_TYPED_KEY] = True
+    else:
+        # Blank: back to the label the opening works out for itself.
+        items[0].accessory_label = (
+            REFRIGERATOR_LABEL
+            if _is_refrigerator_opening(opening_obj.face_frame_opening)
+            else APPLIANCE_LABEL)
+        items[0][LABEL_TYPED_KEY] = False
     return True
 
 
@@ -6833,23 +6946,33 @@ def keep_edited_accessory_labels(opening_obj):
                 break
 
 
-def _accessory_label_descriptor(rect, cage_dim_y, label, text=None):
+def _accessory_label_descriptor(rect, cage_dim_y, label, text=None,
+                                appliance=None):
     """Build a single text-label descriptor centered in the opening,
     facing -Y (readable from the front of the cabinet). Position is the
     text origin; the recalc applies rotation and font size from the
     descriptor. `label` is the item's label, `text` what is shown when
-    it differs (see accessory_label_text).
+    it differs (see accessory_label_text). `appliance`: the word the
+    label object is named by when it names the opening's appliance. It
+    stays the same whatever the label is changed to, and the label is
+    centered on the clear opening rather than on the cage behind the
+    stiles.
     """
     cage_dim_x = rect['cage_dim_x']
     cage_dim_z = rect['cage_dim_z']
     if text is None:
         text = label
+    x = cage_dim_x / 2.0
+    if appliance:
+        x = (rect.get('reveal_left', 0.0) + cage_dim_x
+             - rect.get('reveal_right', 0.0)) / 2.0
+    name = appliance or label
     return {
         'kind':     'ACCESSORY',
         'role':     'ACCESSORY_LABEL',
         'label':    label,
-        'name':     f'{ACCESSORY_LABEL_NAME_PREFIX}{label}' if label else 'Accessory Label',
-        'position': (cage_dim_x / 2.0,
+        'name':     f'{ACCESSORY_LABEL_NAME_PREFIX}{name}' if name else 'Accessory Label',
+        'position': (x,
                      min(ACCESSORY_Y_OFFSET, max(0.0, cage_dim_y - inch(0.25))),
                      cage_dim_z / 2.0),
         # Rotation around X by +90 degrees turns a default text
@@ -7608,7 +7731,15 @@ def interior_item_descriptors(layout, rect, cab_props, opening_props,
                         item, opening_ff,
                         item_rect['cage_dim_z']
                         - item_rect.get('reveal_top', 0.0)
-                        - item_rect.get('reveal_bottom', 0.0)),
+                        - item_rect.get('reveal_bottom', 0.0),
+                        item_rect['cage_dim_x']
+                        - item_rect.get('reveal_left', 0.0)
+                        - item_rect.get('reveal_right', 0.0)),
+                    appliance=(
+                        (REFRIGERATOR_LABEL
+                         if _is_refrigerator_opening(opening_ff)
+                         else APPLIANCE_LABEL)
+                        if names_appliance(item, opening_ff) else None),
                 )]))
         elif item.kind == 'CLOSET_ROD':
             out.extend(_between_pockets([_closet_rod_descriptor(

@@ -134,12 +134,10 @@ def _register_model_dialog():
 
 
 def _set_appliance_label(obj, value):
-    """The label drawn on the appliance; blank keeps the one it has."""
-    text = str(value).strip()
-    if not text:
-        return
+    """The label drawn on the appliance; blank goes back to the
+    automatic one."""
     from ..product_libraries.common import appliance_geo
-    appliance_geo.set_label(obj, text)
+    appliance_geo.set_label(obj, str(value).strip())
 
 
 def _appliance_label(obj):

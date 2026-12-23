@@ -1566,14 +1566,105 @@ def _label_objects(cage_obj):
                 yield child
 
 
+# What an appliance type is called until someone names it, where that is
+# not the type itself (types_appliances passes these as labels).
+_DEFAULT_LABELS = {
+    'UNDER_COUNTER': 'BEV CENTER', 'UNDER_CABINET_HOOD': 'HOOD',
+    'TOILET': 'WC', 'PEDESTAL_SINK': 'LAV', 'ALCOVE_TUB': 'TUB',
+    'FREESTANDING_TUB': 'TUB', 'TUB_SHOWER': 'TUB / SHOWER',
+    'WASHING_MACHINE': 'WASHER', 'STACKED_LAUNDRY': 'WASHER / DRYER',
+}
+# The text the label pass last wrote, so words typed straight into the
+# text object are told apart and left alone.
+LABEL_WRITTEN_KEY = 'hb_label_text'
+# Three lines have to sit between the floor line and the next dimension.
+PANEL_LABEL_LINE_SPACING = 0.65
+
+
+def default_label(cage_obj):
+    kind = str(cage_obj.get('APPLIANCE_TYPE') or 'APPLIANCE')
+    return _DEFAULT_LABELS.get(kind, kind)
+
+
+def label_is_typed(cage_obj):
+    """Whether someone named this appliance, rather than its type."""
+    own = str(cage_obj.get('APPLIANCE_LABEL') or '').strip()
+    return bool(own) and own.upper() != default_label(cage_obj).upper()
+
+
+def has_appliance_panels(cage_obj):
+    """Whether a run of appliance panels is built on the appliance."""
+    return (cage_obj is not None
+            and bool(cage_obj.get('APPLIANCE_PANEL_STRUCTURE')))
+
+
+def panel_label(name, refrigerator=False, wide=True):
+    """An automatic label for an appliance that wears panels. ``wide``:
+    the refrigerator's name fits its opening on one line."""
+    if not refrigerator:
+        return '%s W/\nAPPLIANCE PANEL,\n"SEE DETAIL"' % name
+    if wide:
+        return '%s\nW/ PANELS, SEE DETAIL' % name
+    return '%s\nW/ PANELS,\nSEE DETAIL' % '\n'.join(name.split())
+
+
+def plan_label(cage_obj, name):
+    """The plan's label for a refrigerator called ``name``: with panels,
+    their type instead of the elevation's reference to the detail."""
+    if not has_appliance_panels(cage_obj):
+        return name
+    return '%s\nW/ TYPE "%s" PANELS' % (
+        name, cage_obj.get('APPLIANCE_PANEL_TYPE') or 'A')
+
+
+def own_label_text(cage_obj):
+    """The text a standalone appliance's own label shows."""
+    label = str(cage_obj.get('APPLIANCE_LABEL') or default_label(cage_obj))
+    if label_is_typed(cage_obj) or not has_appliance_panels(cage_obj):
+        return label
+    return panel_label(label.replace('_', ' '),
+                       cage_obj.get('APPLIANCE_TYPE') == 'REFRIGERATOR')
+
+
+def refresh_label_text(cage_obj):
+    """Bring an appliance's label in line with its name and its panels:
+    its own text, or the label of the face frame opening housing it."""
+    text = own_label_text(cage_obj)
+    plain = str(cage_obj.get('APPLIANCE_LABEL') or default_label(cage_obj))
+    for child in cage_obj.children:
+        if not child.get('IS_APPLIANCE_TEXT') or child.type != 'FONT':
+            continue
+        body = child.data.body
+        if (body.split() != text.split()
+                and body != child.get(LABEL_WRITTEN_KEY, plain)):
+            continue        # typed straight into the text
+        if body != text:
+            child.data.body = text
+            child.data.space_line = (PANEL_LABEL_LINE_SPACING
+                                     if '\n' in text else 1.0)
+        child[LABEL_WRITTEN_KEY] = text
+    parent = cage_obj.parent
+    if (cage_obj.get(CABINET_APPLIANCE_FLAG) and parent is not None
+            and parent.get('IS_FACE_FRAME_OPENING_CAGE')):
+        from ..face_frame import solver_face_frame
+        solver_face_frame.refresh_housed_appliance_label(parent)
+        refresh_labels(cage_obj)
+
+
 def set_label(cage_obj, text):
     """Name an appliance: the stored label, its own text in the room, and
     for one housed in a face frame opening the label that opening draws
-    in its place."""
-    cage_obj['APPLIANCE_LABEL'] = text
+    in its place. Blank goes back to the automatic label."""
+    text = text.strip()
+    cage_obj['APPLIANCE_LABEL'] = text or default_label(cage_obj)
+    shown = own_label_text(cage_obj)
     for child in cage_obj.children:
         if child.get('IS_APPLIANCE_TEXT') and child.type == 'FONT':
-            child.data.body = text
+            child.data.body = shown
+            child.data.space_line = (
+                PANEL_LABEL_LINE_SPACING
+                if '\n' in shown and not label_is_typed(cage_obj) else 1.0)
+            child[LABEL_WRITTEN_KEY] = shown
     parent = cage_obj.parent
     if (not cage_obj.get(CABINET_APPLIANCE_FLAG) or parent is None
             or not parent.get('IS_FACE_FRAME_OPENING_CAGE')):
@@ -1587,14 +1678,22 @@ def set_label(cage_obj, text):
 
 def refresh_labels(cage_obj):
     """An appliance's label shows only while its model does not: the
-    word stands in for a bare cage. Hidden in this view layer alone, so
-    the drawing scenes keep their labels."""
+    word stands in for a bare cage. A cabinet's label behind the panels
+    of the appliance it houses is hidden too: the drawings print it in
+    front of them, which would show through in the room. Hidden in the
+    room's view layers alone, so the drawing scenes keep their labels."""
     hide = models_shown() and bool(_geo_children(cage_obj))
+    covered = (bool(cage_obj.get(CABINET_APPLIANCE_FLAG))
+               and has_appliance_panels(cage_obj))
     for obj in _label_objects(cage_obj):
-        try:
-            obj.hide_set(hide)
-        except RuntimeError:
-            pass
+        for scene in obj.users_scene:
+            if scene.get('IS_LAYOUT_VIEW'):
+                continue
+            for view_layer in scene.view_layers:
+                try:
+                    obj.hide_set(hide or covered, view_layer=view_layer)
+                except RuntimeError:
+                    pass
 
 
 # ---------------------------------------------------------------------------
