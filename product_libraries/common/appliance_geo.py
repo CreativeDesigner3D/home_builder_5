@@ -1155,6 +1155,15 @@ def models_shown(scene=None):
     return bool(getattr(hb, 'show_appliance_models', True))
 
 
+def _models_shown_for(cage_obj):
+    """The Show Model switch of the room the appliance stands in. A
+    drawing page has a switch of its own that nobody sets, so an update
+    run from one must not read it."""
+    room = next((s for s in cage_obj.users_scene
+                 if not s.get('IS_LAYOUT_VIEW')), None)
+    return models_shown(room)
+
+
 def _set_hidden(obj, hide):
     # Render visibility goes with it: the generated drawings and
     # renders are produced through the render path, and a model the
@@ -1531,7 +1540,7 @@ def seed_on_place(cage_obj):
     and picks up a model when the switch turns on."""
     if cage_obj is None or not _follows_switch(cage_obj):
         return False
-    if not models_shown():
+    if not _models_shown_for(cage_obj):
         return False
     return _seed_modeled(cage_obj)
 
@@ -1682,7 +1691,7 @@ def refresh_labels(cage_obj):
     of the appliance it houses is hidden too: the drawings print it in
     front of them, which would show through in the room. Hidden in the
     room's view layers alone, so the drawing scenes keep their labels."""
-    hide = models_shown() and bool(_geo_children(cage_obj))
+    hide = _models_shown_for(cage_obj) and bool(_geo_children(cage_obj))
     covered = (bool(cage_obj.get(CABINET_APPLIANCE_FLAG))
                and has_appliance_panels(cage_obj))
     for obj in _label_objects(cage_obj):
@@ -3374,7 +3383,7 @@ def build_geometry(cage_obj):
     builder(cage_obj, opts)
     # A model built while the scene is showing cages lands hidden, so
     # the switch means the same thing for new and existing appliances.
-    if not models_shown():
+    if not _models_shown_for(cage_obj):
         for child in _geo_children(cage_obj):
             _set_hidden(child, True)
     refresh_labels(cage_obj)
