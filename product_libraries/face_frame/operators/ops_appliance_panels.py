@@ -403,7 +403,9 @@ class hb_face_frame_OT_add_appliance_panels(bpy.types.Operator):
             r.prop(props, 'rail_between')
         r = rbox.row()
         r.enabled = props.rail_top or props.rail_bottom or props.rail_between
-        r.prop(props, 'rail_width')
+        r.prop(props, 'rail_sizes_from', text="")
+        if props.rail_sizes_from != 'STYLE':
+            r.prop(props, 'rail_width')
         if props.has_rails():
             rbox.prop(props, 'rail_joint')
             if ap.rails_joined(props):

@@ -20,6 +20,7 @@ Data (``Object.appliance_panels`` on the appliance root):
         rail_top_width / rail_bottom_width   a run-end rail's own width
         rail_joint                   SEPARATE (a reveal off the panel) or
                                      JOINED (one piece with it, grooved)
+        rail_sizes_from              typed sizes, or the cabinet style's rails
         rail_entered, rail_profile, rail_groove_width / _depth   joined rails
         install_type, manufacturer, model, spec_url, weight_max_lb   record
         columns[]                    width, width_hold
@@ -250,6 +251,12 @@ RAIL_BETWEEN_GROOVE_ITEMS = [
     ('UPPER', "Upper Edge Only", "A groove on the rail's top edge only"),
     ('NONE', "Off", "The rail meets its faces with no groove"),
 ]
+RAIL_SIZES_FROM_ITEMS = [
+    ('STYLE', "Cabinet Style", "The top, mid and bottom rails of the cabinet "
+     "style. The top one is less the gap over the panels, so it lines up "
+     "with the cabinets' top rail"),
+    ('TYPED', "Rail Width", "Every rail is Rail Width"),
+]
 RAIL_ENTERED_ITEMS = [
     ('SIM', "Simulated", "Rail sizes are how wide the rail looks; its grooves "
      "are added to them"),
@@ -285,8 +292,9 @@ def _on_change(self, context):
 
 
 def _on_rail_switch(edge):
-    """The first rail switched on in a run starts out joined to the panel.
-    A run that already has rails keeps the joint it was built with."""
+    """The first rail switched on in a run starts out joined to the panel,
+    at the cabinet style's rail sizes. A run that already has rails keeps
+    what it was built with."""
     name = 'rail_' + edge
 
     def update(self, context):
@@ -297,6 +305,7 @@ def _on_rail_switch(edge):
                          self.rail_between)) == 1):
             with suspended():
                 self.rail_joint = 'JOINED'
+                self.rail_sizes_from = 'STYLE'
         _on_change(self, context)
     return update
 
@@ -467,6 +476,19 @@ class Appliance_Panel_Props(PropertyGroup):
                                update=_on_rail_switch('between'))  # type: ignore
     # Runs saved before joined rails existed read SEPARATE and solve as
     # they did; a new run's first rail sets JOINED (_on_rail_switch).
+    rail_sizes_from: EnumProperty(name="Sizes From",
+                                  items=RAIL_SIZES_FROM_ITEMS,
+                                  default='TYPED',
+                                  description="Where a rail without a size of "
+                                              "its own gets it",
+                                  update=_on_change)  # type: ignore
+    # The style's rails as last read (_settle_style_rails); -1 = none.
+    rail_style_top: FloatProperty(unit='LENGTH', default=-1.0,
+                                  options={'HIDDEN'})  # type: ignore
+    rail_style_mid: FloatProperty(unit='LENGTH', default=-1.0,
+                                  options={'HIDDEN'})  # type: ignore
+    rail_style_bottom: FloatProperty(unit='LENGTH', default=-1.0,
+                                     options={'HIDDEN'})  # type: ignore
     rail_joint: EnumProperty(name="Joint", items=RAIL_JOINT_ITEMS,
                              default='SEPARATE',
                              update=_on_change)  # type: ignore
@@ -754,6 +776,41 @@ def _settle_size_from(appliance_obj, props):
         props.size_from = 'DOORS' if lined_up else 'APPLIANCE'
     if lined_up and not appliance_obj.get('APPLIANCE_PANEL_STRUCTURE'):
         _door_gaps(props)
+
+
+def _style_rails(appliance_obj):
+    """(top, mid, bottom) rail widths of the style an appliance wears, from
+    its base sizes (a tall cabinet's for one housed in it). None when it
+    has no face frame style."""
+    if _is_frameless(appliance_obj):
+        return None
+    cs = face_frame_style(appliance_obj)
+    if cs is None:
+        return None
+    column = 'base'
+    root = types_face_frame.find_cabinet_root(appliance_obj)
+    cab = getattr(root, 'face_frame_cabinet', None) if root else None
+    if cab is not None and cab.cabinet_type == 'TALL':
+        column = 'tall'
+    return tuple(getattr(cs, 'ff_%s_rail_width_%s' % (row, column), -1.0)
+                 for row in ('top', 'mid', 'bottom'))
+
+
+def _settle_style_rails(appliance_obj, props):
+    """Read the style's rail sizes onto the run, for the solver. Returns
+    whether they changed."""
+    if props.rail_sizes_from != 'STYLE':
+        return False
+    sizes = _style_rails(appliance_obj)
+    if sizes is None:
+        return False
+    changed = False
+    for place, size in zip(('top', 'mid', 'bottom'), sizes):
+        name = 'rail_style_' + place
+        if abs(getattr(props, name) - size) > 1e-6:
+            setattr(props, name, size)
+            changed = True
+    return changed
 
 
 def run_size(appliance_obj):
@@ -1286,17 +1343,33 @@ def rail_offset(props, edge):
     return value if value >= 0.0 else 0.0
 
 
+def rail_default(props, place):
+    """The width of a rail ('top', 'mid' or 'bottom') that has none of its
+    own: the cabinet style's, or Rail Width."""
+    if getattr(props, 'rail_sizes_from', 'TYPED') != 'STYLE':
+        return props.rail_width
+    value = getattr(props, 'rail_style_' + place, -1.0)
+    if value <= 0.0:
+        return props.rail_width
+    if place == 'top':
+        # The cabinets' rail starts at the top of the run; this one sits
+        # below the gap there, and their bottom edges line up.
+        less = value - rail_offset(props, 'top')
+        value = less if less >= _I(0.5) else value
+    return value
+
+
 def rail_size(props, edge):
-    """The width of the rail at one end of the run: its own, or Rail
-    Width until it is given one."""
+    """The width of the rail at one end of the run: its own, or the
+    default until it is given one."""
     value = getattr(props, 'rail_%s_width' % edge, -1.0)
-    return value if value > 0.0 else props.rail_width
+    return value if value > 0.0 else rail_default(props, edge)
 
 
 def rail_above(props, section):
     """The width of the between rail over ``section``."""
     value = getattr(section, 'rail_above_width', -1.0)
-    return value if value > 0.0 else props.rail_width
+    return value if value > 0.0 else rail_default(props, 'mid')
 
 
 def rails_joined(props):
@@ -2021,11 +2094,14 @@ def _apply_front_style(front_obj, section):
 def repaint(appliance_obj):
     """Restyle an appliance's built panels from the cabinet style they
     wear now (after a style is assigned to the appliance or its
-    housing cabinet, or the style itself changes). Nothing moves."""
+    housing cabinet, or the style itself changes). Nothing moves, unless
+    the rails take their sizes from the style."""
     if _is_frameless(appliance_obj):
         repaint_frameless(appliance_obj)
         return
     props = appliance_obj.appliance_panels
+    if props.has_rails() and _settle_style_rails(appliance_obj, props):
+        rebuild(appliance_obj)
     for child in list(appliance_obj.children):
         if child.get(TAG_FRONT):
             i = child.get('AP_SECTION_INDEX', -1)
@@ -2147,6 +2223,7 @@ def rebuild(appliance_obj):
         cs = face_frame_style(appliance_obj)
         if cs is not None:
             appliance_obj['STYLE_NAME'] = cs.name
+    _settle_style_rails(appliance_obj, props)
     dim_x, dim_y, dim_z = _cage_dims(appliance_obj)
     run_x0, run_x1, run_z0, run_z1 = _flush_run(appliance_obj, dim_x, dim_z)
     faces, backers, rails = solve(props, run_x1 - run_x0, run_z1 - run_z0)
@@ -2343,6 +2420,7 @@ def _stamp(appliance_obj, props, key, faces, backers, rails):
         'rail_bottom': props.rail_bottom, 'rail_between': props.rail_between,
         'rail_top_width': props.rail_top_width,
         'rail_bottom_width': props.rail_bottom_width,
+        'rail_sizes_from': props.rail_sizes_from,
         'rail_joint': props.rail_joint, 'rail_entered': props.rail_entered,
         'rail_profile': props.rail_profile,
         'rail_between_joint': props.rail_between_joint,

@@ -336,8 +336,13 @@ def _blocks(context, bp):
     out.append(('head', "Inset Rails"))
     out.append(('rails', None))
     if props.has_rails():
-        out.append(('field', (('run', 0, 'rail_width'), "Rail Width", 'SIZE')))
-        # Each rail follows Rail Width until it is given its own size.
+        if not ap._is_frameless(bp):
+            out.append(('field', (('run', 0, 'rail_sizes_from'),
+                                  "Sizes From", 'MENU')))
+        if props.rail_sizes_from != 'STYLE':
+            out.append(('field', (('run', 0, 'rail_width'),
+                                  "Rail Width", 'SIZE')))
+        # Each rail follows that until it is given its own size.
         if props.rail_top:
             out.append(('field', (('run', 0, 'rail_top_width'),
                                   "Top Rail", 'SIZE')))
@@ -353,7 +358,7 @@ def _blocks(context, bp):
                 out.append(('field', (('run', 0, 'rail_between_joint'),
                                       "Between Joins", 'MENU')))
             out.append(('field', (('run', 0, 'rail_entered'),
-                                  "Rail Sizes", 'MENU')))
+                                  "Entered As", 'MENU')))
             out.append(('field', (('run', 0, 'rail_profile'),
                                   "Profile", 'MENU')))
             out.append(('field', (('run', 0, 'rail_groove_width'),
