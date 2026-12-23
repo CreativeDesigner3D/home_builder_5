@@ -349,6 +349,9 @@ def _blocks(context, bp):
                                   "Rail Above Face", 'SIZE')))
         out.append(('field', (('run', 0, 'rail_joint'), "Joint", 'MENU')))
         if ap.rails_joined(props):
+            if props.rail_between:
+                out.append(('field', (('run', 0, 'rail_between_joint'),
+                                      "Between Joins", 'MENU')))
             out.append(('field', (('run', 0, 'rail_entered'),
                                   "Rail Sizes", 'MENU')))
             out.append(('field', (('run', 0, 'rail_profile'),
@@ -357,6 +360,13 @@ def _blocks(context, bp):
                                   "Groove Width", 'SIZE')))
             out.append(('field', (('run', 0, 'rail_groove_depth'),
                                   "Groove Depth", 'SIZE')))
+            for on, prop, label in (
+                    (props.rail_top, 'rail_top_groove', "Top Groove"),
+                    (props.rail_bottom, 'rail_bottom_groove', "Bottom Groove"),
+                    (props.rail_between, 'rail_between_groove',
+                     "Between Groove")):
+                if on:
+                    out.append(('field', (('run', 0, prop), label, 'MENU')))
             out.append(('note', _actual_rails_note(bp, props)))
 
     # Starting over comes last: a preset or a manufacturer's guide

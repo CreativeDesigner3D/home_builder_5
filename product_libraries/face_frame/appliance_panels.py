@@ -230,6 +230,26 @@ RAIL_JOINT_ITEMS = [
     ('SEPARATE', "Separate Rail", "The rail is its own piece, a 1/8\" reveal "
      "away from the face"),
 ]
+# Which face a joined between rail is one piece with. The other face opens
+# on its own, so the rail keeps the inset reveal to it.
+RAIL_BETWEEN_JOINT_ITEMS = [
+    ('BELOW', "Face Below", "Each rail is the top of the panel under it, "
+     "with a real 1/8\" gap to the panel above"),
+    ('ABOVE', "Face Above", "Each rail is the bottom of the panel over it, "
+     "with a real 1/8\" gap to the panel below"),
+    ('BOTH', "Both Faces", "The faces and the rails between them are all one "
+     "panel"),
+]
+RAIL_END_GROOVE_ITEMS = [
+    ('ON', "On", "A groove where the rail meets the face"),
+    ('OFF', "Off", "The rail meets the face with no groove"),
+]
+RAIL_BETWEEN_GROOVE_ITEMS = [
+    ('BOTH', "Every Joint", "A groove wherever the rail meets its face"),
+    ('LOWER', "Lower Edge Only", "A groove on the rail's bottom edge only"),
+    ('UPPER', "Upper Edge Only", "A groove on the rail's top edge only"),
+    ('NONE', "Off", "The rail meets its faces with no groove"),
+]
 RAIL_ENTERED_ITEMS = [
     ('SIM', "Simulated", "Rail sizes are how wide the rail looks; its grooves "
      "are added to them"),
@@ -450,6 +470,20 @@ class Appliance_Panel_Props(PropertyGroup):
     rail_joint: EnumProperty(name="Joint", items=RAIL_JOINT_ITEMS,
                              default='SEPARATE',
                              update=_on_change)  # type: ignore
+    rail_between_joint: EnumProperty(name="Between Joined To",
+                                     items=RAIL_BETWEEN_JOINT_ITEMS,
+                                     default='BELOW',
+                                     update=_on_change)  # type: ignore
+    rail_top_groove: EnumProperty(name="Top Rail Groove",
+                                  items=RAIL_END_GROOVE_ITEMS, default='ON',
+                                  update=_on_change)  # type: ignore
+    rail_bottom_groove: EnumProperty(name="Bottom Rail Groove",
+                                     items=RAIL_END_GROOVE_ITEMS, default='ON',
+                                     update=_on_change)  # type: ignore
+    rail_between_groove: EnumProperty(name="Between Groove",
+                                      items=RAIL_BETWEEN_GROOVE_ITEMS,
+                                      default='BOTH',
+                                      update=_on_change)  # type: ignore
     rail_entered: EnumProperty(name="Rail Sizes", items=RAIL_ENTERED_ITEMS,
                                default='SIM',
                                update=_on_change)  # type: ignore
@@ -1270,6 +1304,31 @@ def rails_joined(props):
     return getattr(props, 'rail_joint', 'SEPARATE') == 'JOINED'
 
 
+def rail_meets(props, place):
+    """(face below, face above): which faces a joined rail is one piece
+    with, for the 'top', 'bottom' or a 'between' rail."""
+    if not rails_joined(props):
+        return False, False
+    if place == 'top':
+        return True, False
+    if place == 'bottom':
+        return False, True
+    to = getattr(props, 'rail_between_joint', 'BELOW')
+    return to in ('BELOW', 'BOTH'), to in ('ABOVE', 'BOTH')
+
+
+def rail_grooves(props, place):
+    """(lower edge, upper edge): which edges of a joined rail are grooved.
+    Only an edge that meets a face can be."""
+    below, above = rail_meets(props, place)
+    if place == 'between':
+        on = getattr(props, 'rail_between_groove', 'BOTH')
+        return (below and on in ('BOTH', 'LOWER'),
+                above and on in ('BOTH', 'UPPER'))
+    on = getattr(props, 'rail_%s_groove' % place, 'ON') == 'ON'
+    return below and on, above and on
+
+
 def rail_groove(props):
     """(width, depth) of a joined rail's groove: its own size, or the
     frame profile's."""
@@ -1281,13 +1340,26 @@ def rail_groove(props):
             own_d if own_d >= 0.0 else depth)
 
 
-def rail_actual(props, width, joints):
-    """The built width of a rail entered as ``width`` that meets ``joints``
-    faces: a joined rail entered at its simulated size carries a groove
-    for each."""
+def rail_actual(props, width, place):
+    """The built width of a rail entered as ``width``: a joined rail
+    entered at its simulated size carries its grooves on top of it."""
     if rails_joined(props) and getattr(props, 'rail_entered', 'SIM') == 'SIM':
-        return width + joints * rail_groove(props)[0]
+        return width + sum(rail_grooves(props, place)) * rail_groove(props)[0]
     return width
+
+
+def rail_place(faces, rail):
+    """'top', 'bottom' or 'between': where a solved rail sits among the
+    faces of its column."""
+    x0, x1, z0, z1 = rail
+    mid = (z0 + z1) / 2.0
+    over = [(fz0 + fz1) / 2.0 for fx0, fx1, fz0, fz1 in faces.values()
+            if fx1 > x0 + 1e-6 and fx0 < x1 - 1e-6]
+    if not any(z < mid for z in over):
+        return 'bottom'
+    if not any(z > mid for z in over):
+        return 'top'
+    return 'between'
 
 
 def rail_joints(props, faces, rails):
@@ -1337,9 +1409,12 @@ def _stack(z_lo, z_hi, secs, props, bottom_free=True, top_free=True):
     r_top = bool(rw and props.rail_top and top_free)
     r_bot = bool(rw and props.rail_bottom and bottom_free)
     r_mid = bool(rw and props.rail_between)
-    w_bot = rail_actual(props, rail_size(props, 'bottom'), 1) if r_bot else 0.0
-    w_top = rail_actual(props, rail_size(props, 'top'), 1) if r_top else 0.0
+    w_bot = rail_actual(props, rail_size(props, 'bottom'), 'bottom') if r_bot else 0.0
+    w_top = rail_actual(props, rail_size(props, 'top'), 'top') if r_top else 0.0
     rail_gap = 0.0 if rails_joined(props) else RAIL_REVEAL
+    # What a between rail keeps from the face under it and the one over it.
+    mid_lo, mid_hi = (0.0 if meets else RAIL_REVEAL
+                      for meets in rail_meets(props, 'between'))
     # A railed end puts the rail on the end, unless that edge was given its
     # own size: then the rail sits that far in from it.
     bot_off = rail_offset(props, 'bottom') if r_bot else 0.0
@@ -1351,7 +1426,8 @@ def _stack(z_lo, z_hi, secs, props, bottom_free=True, top_free=True):
 
     def gap_after(sec):
         if r_mid:
-            return rail_actual(props, sec.get('rail', rw), 2) + 2.0 * rail_gap
+            return (rail_actual(props, sec.get('rail', rw), 'between')
+                    + mid_lo + mid_hi)
         return props.section_gap
 
     run_lo, run_hi = z_lo + bottom_margin, z_hi - top_margin
@@ -1379,8 +1455,8 @@ def _stack(z_lo, z_hi, secs, props, bottom_free=True, top_free=True):
             z += heights[k]
             last = (si + 1 == len(segments)) and (k + 1 == len(group))
             if not last and r_mid:
-                w = rail_actual(props, g.get('rail', rw), 2)
-                rails.append((z + rail_gap, z + rail_gap + w))
+                w = rail_actual(props, g.get('rail', rw), 'between')
+                rails.append((z + mid_lo, z + mid_lo + w))
             if k + 1 < len(group):
                 z += gap_after(g)
     if r_top:
@@ -2180,8 +2256,9 @@ def rebuild(appliance_obj):
         below, above = joints[k]
         face = below if below is not None else above
         _place(r, x0, x1, z0, z1, face_y.get(face, plane))
-        _cut_rail_grooves(r, x1 - x0, z1 - z0, below is not None,
-                          above is not None, groove)
+        lower, upper = rail_grooves(props, rail_place(faces, rails[k]))
+        _cut_rail_grooves(r, x1 - x0, z1 - z0, lower and below is not None,
+                          upper and above is not None, groove)
         _finish_part(r)
 
     if not in_place:
@@ -2268,6 +2345,10 @@ def _stamp(appliance_obj, props, key, faces, backers, rails):
         'rail_bottom_width': props.rail_bottom_width,
         'rail_joint': props.rail_joint, 'rail_entered': props.rail_entered,
         'rail_profile': props.rail_profile,
+        'rail_between_joint': props.rail_between_joint,
+        'rail_top_groove': props.rail_top_groove,
+        'rail_bottom_groove': props.rail_bottom_groove,
+        'rail_between_groove': props.rail_between_groove,
         'rail_groove_width': props.rail_groove_width,
         'rail_groove_depth': props.rail_groove_depth,
         'width_mode': props.width_mode, 'panel_width': props.panel_width,
