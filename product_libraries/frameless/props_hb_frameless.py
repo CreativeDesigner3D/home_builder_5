@@ -2357,6 +2357,8 @@ class Frameless_Cabinet_Style(PropertyGroup):
         from . import sheet_faces
         from . import solver_frameless
         two_sided = self.exterior_two_sided()
+        ply_lined = (self.interior_is_prefinished_ply()
+                     and bool(cabinet_obj.get('IS_FRAMELESS_CABINET_CAGE')))
 
         parts = [child for child in cabinet_obj.children_recursive
                  if 'CABINET_PART' in child
@@ -2381,7 +2383,7 @@ class Frameless_Cabinet_Style(PropertyGroup):
                 edge = carcass_edge
             else:
                 fin_top, fin_bottom = sheet_faces.finished_faces(
-                    child, two_sided)
+                    child, two_sided, ply_lined)
                 top_mat = finish_mat if fin_top else interior_mat
                 bottom_mat = finish_mat if fin_bottom else interior_mat
                 edge = carcass_edge

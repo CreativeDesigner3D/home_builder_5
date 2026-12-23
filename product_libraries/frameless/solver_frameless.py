@@ -625,11 +625,12 @@ class _Prompts:
             return
         if kind not in STRAIGHT_KINDS and kind not in CORNER_KINDS:
             return
-        two_sided = _style_two_sided(root)
+        two_sided, ply_lined = _style_boards(root)
 
         def board(role):
             part = parts.get(role)
-            if part is not None and cut_from_exterior(root, part, two_sided):
+            if part is not None and cut_from_exterior(
+                    root, part, two_sided, ply_lined):
                 return self.ext
             return self.mt
         self.lt = board('LEFT_SIDE')
@@ -683,20 +684,22 @@ def side_board_thickness(insert_obj):
     return left, right
 
 
-def _style_two_sided(root):
+def _style_boards(root):
+    """(exterior made the same both faces, box lined with a prefinished
+    plywood) for the style a cabinet wears."""
     try:
         from ... import hb_project
         styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
         if not len(styles):
-            return False
+            return False, False
         index = root.get('CABINET_STYLE_INDEX', 0)
         style = styles[index if 0 <= index < len(styles) else 0]
-        return style.exterior_two_sided()
+        return style.exterior_two_sided(), style.interior_is_prefinished_ply()
     except Exception:
-        return False
+        return False, False
 
 
-def cut_from_exterior(root, part, two_sided=False):
+def cut_from_exterior(root, part, two_sided=False, ply_lined=False):
     """True when a carcass board is cut from the exterior material: a
     finished face (Finish Top / Finish Bottom), a part given the finish
     or front material on its page, or any board of a Finished Interior
@@ -710,7 +713,7 @@ def cut_from_exterior(root, part, two_sided=False):
         return True
     if root.get('Finished Interior', False):
         return True
-    top, bottom = sheet_faces.finished_faces(part, two_sided)
+    top, bottom = sheet_faces.finished_faces(part, two_sided, ply_lined)
     return top or bottom
 
 
