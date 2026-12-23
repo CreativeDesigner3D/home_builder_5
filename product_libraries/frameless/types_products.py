@@ -149,6 +149,12 @@ def _set_array(part_obj, count, offset_z):
     set_array(part_obj, ARRAY_MOD_NAME, count, offset_z)
 
 
+# Called with the product root after each solve, so other add-ons can keep
+# what they built on a product up to date. Listeners must be cheap; one
+# that fails never breaks the solve.
+POST_SOLVE_HOOKS = []
+
+
 def recalculate_product(obj):
     """Size and place every part of a product from its prompts.
 
@@ -174,6 +180,11 @@ def recalculate_product(obj):
     solver(root, parts,
            cage.get_input('Dim X'), cage.get_input('Dim Y'),
            cage.get_input('Dim Z'))
+    for hook in tuple(POST_SOLVE_HOOKS):
+        try:
+            hook(root)
+        except Exception:
+            pass
 
 
 def upgrade_products(scene=None):
