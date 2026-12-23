@@ -486,18 +486,28 @@ def member_section(profile, thickness):
     return pts
 
 
-def widen_member_section(section, width):
+def widen_member_section(section, width, band=None):
     """Resize a member_section to ``width`` (meters) by stretching its
     flat front face: every point inboard of the face's inner end (the
     crest) moves by the difference, so the outer edge and the profiled
-    inner edge keep their drawn size. Returns the section unchanged
-    when the face is too short to absorb a narrower width."""
+    inner edge keep their drawn size. ``band`` (start, end inches from
+    the outer edge) names the face instead, for a member whose face isn't
+    flat: that part scales across and everything inboard of it moves.
+    Returns the section unchanged when the face is too short to absorb a
+    narrower width."""
     if not section or width <= 0.0:
         return section
     m = max(u for u, v in section)
     delta = width - m
     if abs(delta) < 1e-7:
         return section
+    if band is not None:
+        a, b = (x * 0.0254 for x in band)
+        if b - a + delta <= 1e-4:
+            return section
+        k = (b - a + delta) / (b - a)
+        return [(u if u <= a else a + (u - a) * k if u < b
+                 else u + delta, v) for (u, v) in section]
     v_face = min(v for u, v in section)
     u_crest = max(u for u, v in section if v <= v_face + 1e-5)
     if u_crest + delta <= 1e-4:

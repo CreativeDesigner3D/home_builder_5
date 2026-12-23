@@ -5173,6 +5173,7 @@ SERIES_FRAME = {'Beckony': {'stile': 3.5, 'rail': 3.5, 'drw_rail': 3.0},
                 'drw_rail': 2.0,
                 'panel_inset': 0.0,
                 'panel_thickness': 0.7},
+ 'Harmony': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
  'Joviso': {'stile': 2.5,
             'rail': 3.0,
             'drw_rail': 2.0,
@@ -5183,6 +5184,8 @@ SERIES_FRAME = {'Beckony': {'stile': 3.5, 'rail': 3.5, 'drw_rail': 3.0},
  'Marketplace': {'stile': 3.0, 'rail': 3.0, 'drw_rail': 2.0},
  'Melville': {'stile': 3.0, 'rail': 3.0, 'drw_rail': 3.0},
  'Metro': {'stile': 3.0, 'rail': 3.0, 'drw_rail': 2.0},
+ 'Nantucket': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
+ 'Providence': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
  'Shaker': {'stile': 2.5, 'rail': 3.0, 'drw_rail': 2.0},
  'Traditional': {'stile': 2.5,
                  'rail': 3.0,
@@ -5220,11 +5223,27 @@ SERIES_SHAPE_FRAME = {
         '2 1/4': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
     },
 }
+SERIES_SHAPE_FRAME.update({
+    series: {
+        '3':     {'stile': 3.0,  'rail': 3.0,  'drw_rail': 3.0},
+        '2 1/4': {'stile': 2.25, 'rail': 2.25, 'drw_rail': 2.25},
+        '1 1/2': {'stile': 1.5,  'rail': 1.5,  'drw_rail': 1.5},
+    } for series in ('Harmony', 'Nantucket', 'Providence')})
 
 # Mitered series whose member is built at the catalog frame width: the
 # drawn member profile keeps its edge detail and its flat face widens
 # (or narrows) to reach the width frame_for_series gives.
-MITERED_SIZED_SERIES = {'Melville'}
+MITERED_SIZED_SERIES = {'Melville', 'Harmony', 'Nantucket', 'Providence'}
+
+# The part of a member's face that takes up the width, as (start, end)
+# inches from its outer edge on the drawn profile: the broad face between
+# the outer bead and the inner moulding. Series not listed stretch at the
+# end of their flat front face.
+MITERED_FACE_BAND = {
+    'Harmony': (0.394, 1.496),
+    'Nantucket': (0.374, 1.339),
+    'Providence': (0.236, 1.577),
+}
 
 
 def mitered_member_width(series, shape=None, panel=None):

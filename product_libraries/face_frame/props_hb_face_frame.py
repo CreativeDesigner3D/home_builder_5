@@ -6507,7 +6507,8 @@ class Face_Frame_Door_Style(PropertyGroup):
             getattr(self, 'front_panel', None))
         if sec is not None and width_in:
             sec = door_profiles.widen_member_section(
-                sec, units.inch(width_in))
+                sec, units.inch(width_in),
+                style_options.MITERED_FACE_BAND.get(self.front_series))
         return sec
 
     def effective_panel_fields(self, front_thickness):
