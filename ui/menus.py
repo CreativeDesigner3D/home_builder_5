@@ -528,6 +528,14 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         name="Set As Default",
         description="Save Text Size, Tick Length, Tick Thickness, Line Thickness, Extend Line and the Additional Text offset and size as this scene's defaults")  # type: ignore
 
+    # Opened for its text (a double-click): only the text settings, with a
+    # switch to bring up the rest in the same window.
+    text_only: bpy.props.BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    show_all: bpy.props.BoolProperty(
+        name="All Dimension Options",
+        description="Show the sizes, lengths and other options too",
+        options={'SKIP_SAVE'})  # type: ignore
+
     # Per-dimension inputs. HB5 dimensions are TICK-based (no arrow inputs)
     # and have no Replace Text input - both dropped vs the pyclone original.
     text_size: bpy.props.FloatProperty(name="Text Size", default=units.inch(2), subtype='DISTANCE')  # type: ignore
@@ -580,8 +588,17 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         obj = context.object
         return bool(obj and obj.get('IS_DIMENSION'))
 
+    def _brief(self):
+        return self.text_only and not self.show_all
+
     def execute(self, context):
         hb_props = context.scene.home_builder
+
+        if self._brief():
+            # check() has written the text; the batch actions weren't shown.
+            if context.area:
+                context.area.tag_redraw()
+            return {'FINISHED'}
 
         if self.update_all_dimensions:
             for obj in context.scene.objects:
@@ -769,8 +786,41 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
                 self.additional_text_size))
         return context.window_manager.invoke_props_dialog(self, width=400)
 
+    def _draw_additional_text(self, layout):
+        box = layout.box()
+        row = box.row()
+        row.label(text="Additional Text")
+        row.prop(self, 'additional_text', text="")
+        if self.additional_text != "":
+            row = box.row()
+            row.label(text="Offset")
+            row.prop(self, 'additional_text_offset_x_amount', text="X")
+            row.prop(self, 'additional_text_offset_y_amount', text="Y")
+            row = box.row()
+            row.label(text="Size")
+            row.prop(self, 'additional_text_size', text="")
+            row = box.row()
+            row.label(text="Line 2")
+            row.prop(self, 'additional_text_line_2', text="")
+            if self.additional_text_line_2 or self.additional_text_line_3:
+                row = box.row()
+                row.label(text="Line 3")
+                row.prop(self, 'additional_text_line_3', text="")
+                row = box.row()
+                row.label(text="Line Spacing")
+                row.prop(self, 'additional_text_line_spacing', text="")
+
     def draw(self, context):
         layout = self.layout
+
+        if self._brief():
+            box = layout.box()
+            row = box.row()
+            row.label(text="Replace Text")
+            row.prop(self, 'replace_text', text="")
+            self._draw_additional_text(layout)
+            layout.prop(self, 'show_all', toggle=True, icon='WINDOW')
+            return
 
         box = layout.box()
         row = box.row()
@@ -821,28 +871,7 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         row.label(text="Text X Offset Amount")
         row.prop(self, 'text_x_offset_amount', text="")
 
-        box = layout.box()
-        row = box.row()
-        row.label(text="Additional Text")
-        row.prop(self, 'additional_text', text="")
-        if self.additional_text != "":
-            row = box.row()
-            row.label(text="Offset")
-            row.prop(self, 'additional_text_offset_x_amount', text="X")
-            row.prop(self, 'additional_text_offset_y_amount', text="Y")
-            row = box.row()
-            row.label(text="Size")
-            row.prop(self, 'additional_text_size', text="")
-            row = box.row()
-            row.label(text="Line 2")
-            row.prop(self, 'additional_text_line_2', text="")
-            if self.additional_text_line_2 or self.additional_text_line_3:
-                row = box.row()
-                row.label(text="Line 3")
-                row.prop(self, 'additional_text_line_3', text="")
-                row = box.row()
-                row.label(text="Line Spacing")
-                row.prop(self, 'additional_text_line_spacing', text="")
+        self._draw_additional_text(layout)
 
         box = layout.box()
         row = box.row()
