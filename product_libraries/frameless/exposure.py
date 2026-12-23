@@ -31,6 +31,10 @@ each wing. Its two backs are read one at a time, like the back of a
 straight cabinet, and its top and bottom go by the straight cabinet of
 the same height: base, tall or wall.
 
+A cabinet lined with a prefinished plywood has its box made of that
+board right through, so an end or back of it that shows takes an applied
+panel where the room would have finished the side itself.
+
 An end set by hand is left alone until it is handed back to automatic.
 """
 import bpy
@@ -195,6 +199,9 @@ class Scan:
             if cabinet_kind(obj) == 'TALL':
                 rows.append((obj.name, ('closed',),
                              (bottom_opening_closed(obj),)))
+        for obj, _mw, _box in self.cabinets:
+            if lined_with_ply(obj):
+                rows.append((obj.name, ('ply lined',), ()))
         rows.sort(key=repr)
         return tuple(rows)
 
@@ -440,6 +447,26 @@ def target_condition(state, default):
     return default
 
 
+def lined_with_ply(cab_obj):
+    """True when the box is a prefinished plywood right through: it can't
+    be finished outside and lined inside. A Finished Interior cabinet is
+    the exterior material throughout, so it is not."""
+    from .operators import ops_finished_ends
+    if cab_obj.get('Finished Interior', False):
+        return False
+    style = ops_finished_ends._cabinet_style(cab_obj)
+    return style is not None and style.interior_is_prefinished_ply()
+
+
+def built_condition(cab_obj, side, target):
+    """``target`` as this cabinet can be built: a finished end or back on
+    a plywood lined box is a panel applied over it."""
+    if (target == 'FINISHED' and side in SIDES + ('BACK',)
+            and lined_with_ply(cab_obj)):
+        return 'SLAB'
+    return target
+
+
 def is_manual(cab_obj, side):
     return bool(cab_obj.get(MANUAL_KEY + side.lower(), False))
 
@@ -475,6 +502,13 @@ def _apply(context, cab_obj, side, target):
     # before ends looked after themselves: it stays as it is.
     first = key not in cab_obj
     last = cab_obj.get(key, _built_as(cab_obj, side))
+    if current not in ('SLAB', '5PIECE'):
+        part = solver_frameless.carcass_parts(cab_obj).get(
+            ops_finished_ends.FINISH_SIDE_ROLES[side])
+        if part is not None and 'Finish Bottom' not in part:
+            # Never marked either way: how it reads goes by the boards the
+            # style is cut from, so a new material is no hand edit.
+            last = current
     if current != last and not (side in _MENU_ONLY_SIDES and first):
         set_manual(cab_obj, side)
         return False
@@ -487,6 +521,10 @@ def _apply(context, cab_obj, side, target):
     panels = ('SLAB', '5PIECE')
     if current in panels or target in panels:
         ops_finished_ends.set_finish_condition(context, cab_obj, side, target)
+        if solver_frameless.EXTERIOR_THICKNESS_KEY in cab_obj:
+            # The panel was built before the side under it went over to
+            # the interior board, which can be another thickness.
+            solver_frameless.recalculate_cabinet(cab_obj)
     else:
         part = solver_frameless.carcass_parts(cab_obj).get(
             ops_finished_ends.FINISH_SIDE_ROLES[side])
@@ -530,8 +568,8 @@ def recalc_scene(scene=None, context=None):
             # against (an island's back row) is settled.
             if side in BACKS and not scan.walls and state == 'EXPOSED':
                 continue
-            wanted.append((cab_obj, side,
-                           target_condition(state, defaults[side])))
+            wanted.append((cab_obj, side, built_condition(
+                cab_obj, side, target_condition(state, defaults[side]))))
         if takes_auto_top(cab_obj):
             _clear_guessed_top(cab_obj)
             if not is_manual(cab_obj, 'TOP'):
