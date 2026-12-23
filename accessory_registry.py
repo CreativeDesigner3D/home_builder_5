@@ -2,7 +2,10 @@
 
 A provider is a zero-arg callable returning a list of plain dicts. Each
 dict is expected to carry at least ``code`` and ``name``; consumers may
-also read ``category`` and ``min_opening_w``. Plain data registry - no
+also read ``category`` and ``min_opening_w``. An item flagged
+``discontinued`` is left out of every list a user picks from, but still
+resolves by code so a job that already has it keeps its name and model.
+Plain data registry - no
 Blender classes, so there is nothing to register()/unregister() at the
 add-on level.
 """
@@ -26,7 +29,13 @@ def has_provider(host):
 
 
 def get_items(host):
-    """Items for ``host`` from its provider, or [] if none / on error."""
+    """Items to offer for ``host``, or [] if none / on error."""
+    return [it for it in _provided(host) if not it.get("discontinued")]
+
+
+def _provided(host):
+    """Everything the provider for ``host`` knows, discontinued items
+    included, or [] if none / on error."""
     fn = _providers.get(host)
     if fn is None:
         return []
@@ -45,20 +54,18 @@ def available(*hosts):
     return any(get_items(h) for h in keys)
 
 
-def all_items():
+def all_items(discontinued=False):
     """Every item from every registered provider, each dict carrying an
     injected ``host`` key (provider-registration order). Lets a caller list
     the whole catalog without knowing the host keys; per-host providers stay
-    the single source of data."""
+    the single source of data. ``discontinued`` adds the items no longer
+    offered."""
     out = []
-    for host, fn in _providers.items():
-        try:
-            for it in fn():
-                d = dict(it)
-                d.setdefault("host", host)
-                out.append(d)
-        except Exception as e:  # pragma: no cover - defensive
-            print("HB5 accessory_registry: provider for %s failed: %s" % (host, e))
+    for host in _providers:
+        for it in (_provided(host) if discontinued else get_items(host)):
+            d = dict(it)
+            d.setdefault("host", host)
+            out.append(d)
     return out
 
 
@@ -75,7 +82,7 @@ def all_categories():
 def find(code):
     """First item (with its ``host``) matching ``code`` across every
     provider, or None. Catalog codes are unique across hosts."""
-    for it in all_items():
+    for it in all_items(discontinued=True):
         if it.get("code") == code:
             return it
     return None
@@ -110,7 +117,7 @@ def group_items(section, group):
 
 
 def lookup(host, code):
-    for it in get_items(host):
+    for it in _provided(host):
         if it.get("code") == code:
             return it
     return None
