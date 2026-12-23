@@ -347,6 +347,17 @@ def _blocks(context, bp):
         if props.rail_between and _has_rail_above(props, index):
             out.append(('field', (('sec', index, 'rail_above_width'),
                                   "Rail Above Face", 'SIZE')))
+        out.append(('field', (('run', 0, 'rail_joint'), "Joint", 'MENU')))
+        if ap.rails_joined(props):
+            out.append(('field', (('run', 0, 'rail_entered'),
+                                  "Rail Sizes", 'MENU')))
+            out.append(('field', (('run', 0, 'rail_profile'),
+                                  "Profile", 'MENU')))
+            out.append(('field', (('run', 0, 'rail_groove_width'),
+                                  "Groove Width", 'SIZE')))
+            out.append(('field', (('run', 0, 'rail_groove_depth'),
+                                  "Groove Depth", 'SIZE')))
+            out.append(('note', _actual_rails_note(bp, props)))
 
     # Starting over comes last: a preset or a manufacturer's guide
     # REPLACES the layout above, so it is not what the tab opens on.
@@ -387,6 +398,18 @@ def _face_frame(bp, index):
     if store.get('HB_FRAME_FRAME_LOCKED'):
         text += "  (modified)"
     return text
+
+
+def _actual_rails_note(bp, props):
+    """The built rail widths, bottom to top."""
+    dim_x, dim_z = _cage(bp)
+    rails = ap.solve(props, dim_x, dim_z)[2] if dim_x > 0 and dim_z > 0 else []
+    sizes = []
+    for _x0, _x1, z0, z1 in sorted(rails, key=lambda r: r[2]):
+        text = '%g"' % round((z1 - z0) / units.inch(1.0), 5)
+        if text not in sizes:
+            sizes.append(text)
+    return "Actual size " + " / ".join(sizes) if sizes else "No rails"
 
 
 def _has_rail_above(props, index):
@@ -808,7 +831,8 @@ def _resolve(bp, key):
 # chip gives the size back.
 AUTO_GAP_PROPS = {'reveal_top', 'reveal_bottom', 'reveal_left',
                   'reveal_right', 'column_gap',
-                  'rail_top_width', 'rail_bottom_width', 'rail_above_width'}
+                  'rail_top_width', 'rail_bottom_width', 'rail_above_width',
+                  'rail_groove_width', 'rail_groove_depth'}
 
 
 def _gap_value(props, prop, owner=None):
@@ -819,6 +843,8 @@ def _gap_value(props, prop, owner=None):
         return ap.rail_above(props, owner)
     if prop in ('rail_top_width', 'rail_bottom_width'):
         return ap.rail_size(props, prop.split('_')[1])
+    if prop in ('rail_groove_width', 'rail_groove_depth'):
+        return ap.rail_groove(props)[prop == 'rail_groove_depth']
     return ap.reveal(props, prop.split('_', 1)[1])
 
 

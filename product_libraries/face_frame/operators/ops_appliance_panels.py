@@ -404,6 +404,14 @@ class hb_face_frame_OT_add_appliance_panels(bpy.types.Operator):
         r = rbox.row()
         r.enabled = props.rail_top or props.rail_bottom or props.rail_between
         r.prop(props, 'rail_width')
+        if props.has_rails():
+            rbox.prop(props, 'rail_joint')
+            if ap.rails_joined(props):
+                r = rbox.row(align=True)
+                r.prop(props, 'rail_entered', text="")
+                r.prop(props, 'rail_profile', text="")
+                gw, gd = ap.rail_groove(props)
+                rbox.label(text="Groove %s x %s deep" % (_fmt(gw), _fmt(gd)))
 
         box = layout.box()
         hdr = box.row(align=True)

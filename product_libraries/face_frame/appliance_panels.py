@@ -18,6 +18,9 @@ Data (``Object.appliance_panels`` on the appliance root):
         backer_reveal                auto backer = face + 2 x this, each way
         rail_width, rail_top / rail_bottom / rail_between   integral rails
         rail_top_width / rail_bottom_width   a run-end rail's own width
+        rail_joint                   SEPARATE (a reveal off the panel) or
+                                     JOINED (one piece with it, grooved)
+        rail_entered, rail_profile, rail_groove_width / _depth   joined rails
         install_type, manufacturer, model, spec_url, weight_max_lb   record
         columns[]                    width, width_hold
         sections[]                   bottom-to-top; see Appliance_Panel_Section
@@ -77,6 +80,15 @@ FLANGE_DEPTH = _I(0.10)
 # the inset panel faces; a panel meeting a rail keeps the inset reveal.
 RAIL_THICKNESS = _I(0.75)
 RAIL_REVEAL = _I(0.125)
+# A joined rail is one piece with the panel: a groove on the rail's side of
+# each rail-to-face joint looks like the inset gap. Width x depth of that
+# groove for each frame profile.
+RAIL_PROFILE_GROOVE = {
+    'SQUARE': (_I(0.09375), _I(0.125)),
+    'BEADED': (_I(0.09375), _I(0.125)),
+    'CHAMFER': (_I(0.09375), _I(0.1875)),
+    'METRO': (_I(0.28125), _I(0.1875)),
+}
 # Gap between panels when a manufacturer guide sizes them (the guides'
 # faces span the appliance with this between them).
 SPEC_PANEL_GAP = _I(0.25)
@@ -212,6 +224,24 @@ WIDTH_MODE_ITEMS = [
     ('WIDTH', "Set Width", "Type the panel width; the left and right gaps follow"),
 ]
 
+RAIL_JOINT_ITEMS = [
+    ('JOINED', "Joined to Panel", "Rail and face are one panel, with a groove "
+     "on the rail side of the joint that looks like the inset gap"),
+    ('SEPARATE', "Separate Rail", "The rail is its own piece, a 1/8\" reveal "
+     "away from the face"),
+]
+RAIL_ENTERED_ITEMS = [
+    ('SIM', "Simulated", "Rail sizes are how wide the rail looks; its grooves "
+     "are added to them"),
+    ('ACT', "Actual", "Rail sizes are the real width, grooves included"),
+]
+RAIL_PROFILE_ITEMS = [
+    ('SQUARE', "Square", "Groove 0.09375\" wide x 0.125\" deep"),
+    ('BEADED', "Beaded", "Groove 0.09375\" wide x 0.125\" deep"),
+    ('CHAMFER', "Chamfer", "Groove 0.09375\" wide x 0.1875\" deep"),
+    ('METRO', "Metro", "Groove 0.28125\" wide x 0.1875\" deep"),
+]
+
 # What the panels of a refrigerator in a face frame opening are sized
 # from. Any other appliance has only its own front to go by.
 SIZE_FROM_ITEMS = [
@@ -232,6 +262,23 @@ def _on_change(self, context):
     obj = self.id_data
     if isinstance(obj, bpy.types.Object) and obj.get('IS_APPLIANCE'):
         rebuild(obj)
+
+
+def _on_rail_switch(edge):
+    """The first rail switched on in a run starts out joined to the panel.
+    A run that already has rails keeps the joint it was built with."""
+    name = 'rail_' + edge
+
+    def update(self, context):
+        if _SUSPEND[0]:
+            return
+        if (getattr(self, name) and self.rail_joint != 'JOINED'
+                and sum((self.rail_top, self.rail_bottom,
+                         self.rail_between)) == 1):
+            with suspended():
+                self.rail_joint = 'JOINED'
+        _on_change(self, context)
+    return update
 
 
 def _on_shape_change(self, context):
@@ -392,9 +439,31 @@ class Appliance_Panel_Props(PropertyGroup):
                                 update=_on_change)  # type: ignore
     rail_width: FloatProperty(name="Rail Width", unit='LENGTH', default=_I(1.5), min=_I(0.5),
                               update=_on_change)  # type: ignore
-    rail_top: BoolProperty(name="Top", default=False, update=_on_change)  # type: ignore
-    rail_bottom: BoolProperty(name="Bottom", default=False, update=_on_change)  # type: ignore
-    rail_between: BoolProperty(name="Between", default=False, update=_on_change)  # type: ignore
+    rail_top: BoolProperty(name="Top", default=False,
+                           update=_on_rail_switch('top'))  # type: ignore
+    rail_bottom: BoolProperty(name="Bottom", default=False,
+                              update=_on_rail_switch('bottom'))  # type: ignore
+    rail_between: BoolProperty(name="Between", default=False,
+                               update=_on_rail_switch('between'))  # type: ignore
+    # Runs saved before joined rails existed read SEPARATE and solve as
+    # they did; a new run's first rail sets JOINED (_on_rail_switch).
+    rail_joint: EnumProperty(name="Joint", items=RAIL_JOINT_ITEMS,
+                             default='SEPARATE',
+                             update=_on_change)  # type: ignore
+    rail_entered: EnumProperty(name="Rail Sizes", items=RAIL_ENTERED_ITEMS,
+                               default='SIM',
+                               update=_on_change)  # type: ignore
+    rail_profile: EnumProperty(name="Profile", items=RAIL_PROFILE_ITEMS,
+                               default='SQUARE',
+                               description="Sets the size of the groove",
+                               update=_on_change)  # type: ignore
+    # -1 follows the profile's groove.
+    rail_groove_width: FloatProperty(name="Groove Width", unit='LENGTH',
+                                     default=-1.0, min=-1.0, precision=5,
+                                     update=_on_change)  # type: ignore
+    rail_groove_depth: FloatProperty(name="Groove Depth", unit='LENGTH',
+                                     default=-1.0, min=-1.0, precision=5,
+                                     update=_on_change)  # type: ignore
     # The top / bottom rail's own width; -1 follows Rail Width.
     rail_top_width: FloatProperty(name="Top Rail", unit='LENGTH', default=-1.0,
                                   min=-1.0, update=_on_change)  # type: ignore
@@ -1196,6 +1265,49 @@ def rail_above(props, section):
     return value if value > 0.0 else props.rail_width
 
 
+def rails_joined(props):
+    """Whether the run's rails are one piece with their panels."""
+    return getattr(props, 'rail_joint', 'SEPARATE') == 'JOINED'
+
+
+def rail_groove(props):
+    """(width, depth) of a joined rail's groove: its own size, or the
+    frame profile's."""
+    width, depth = RAIL_PROFILE_GROOVE.get(
+        getattr(props, 'rail_profile', 'SQUARE'), RAIL_PROFILE_GROOVE['SQUARE'])
+    own_w = getattr(props, 'rail_groove_width', -1.0)
+    own_d = getattr(props, 'rail_groove_depth', -1.0)
+    return (own_w if own_w >= 0.0 else width,
+            own_d if own_d >= 0.0 else depth)
+
+
+def rail_actual(props, width, joints):
+    """The built width of a rail entered as ``width`` that meets ``joints``
+    faces: a joined rail entered at its simulated size carries a groove
+    for each."""
+    if rails_joined(props) and getattr(props, 'rail_entered', 'SIM') == 'SIM':
+        return width + joints * rail_groove(props)[0]
+    return width
+
+
+def rail_joints(props, faces, rails):
+    """[(face index below or None, face index above or None)] for each
+    rail: the faces it is one piece with. All None for separate rails."""
+    out = []
+    for x0, x1, z0, z1 in rails:
+        below = above = None
+        if rails_joined(props):
+            for i, (fx0, fx1, fz0, fz1) in faces.items():
+                if fx1 <= x0 + 1e-6 or fx0 >= x1 - 1e-6:
+                    continue
+                if abs(fz1 - z0) < 1e-5:
+                    below = i
+                elif abs(fz0 - z1) < 1e-5:
+                    above = i
+        out.append((below, above))
+    return out
+
+
 def column_gap(props):
     """The gap between columns: its own size, or the section gap."""
     value = getattr(props, 'column_gap', -1.0)
@@ -1218,27 +1330,28 @@ def _stack(z_lo, z_hi, secs, props, bottom_free=True, top_free=True):
     [z_lo, z_hi]. Held heights keep; a held bottom pins the section and
     starts a new segment; autos share each segment. A FREE end is the
     appliance's own end: it takes the end reveal (or an integral rail plus
-    the inset reveal); a bounded end (a banner sits there, a gap away)
+    the inset reveal, none when it is joined to the face); a bounded end (a banner sits there, a gap away)
     takes no margin and no rail. A section's ``rail`` is the width of the
     between rail over it. Returns ({idx: (z0, z1)}, [rail (z0, z1)])."""
     rw = props.rail_width if props.has_rails() else 0.0
     r_top = bool(rw and props.rail_top and top_free)
     r_bot = bool(rw and props.rail_bottom and bottom_free)
     r_mid = bool(rw and props.rail_between)
-    w_bot = rail_size(props, 'bottom') if r_bot else 0.0
-    w_top = rail_size(props, 'top') if r_top else 0.0
+    w_bot = rail_actual(props, rail_size(props, 'bottom'), 1) if r_bot else 0.0
+    w_top = rail_actual(props, rail_size(props, 'top'), 1) if r_top else 0.0
+    rail_gap = 0.0 if rails_joined(props) else RAIL_REVEAL
     # A railed end puts the rail on the end, unless that edge was given its
     # own size: then the rail sits that far in from it.
     bot_off = rail_offset(props, 'bottom') if r_bot else 0.0
     top_off = rail_offset(props, 'top') if r_top else 0.0
-    bottom_margin = ((bot_off + w_bot + RAIL_REVEAL) if r_bot
+    bottom_margin = ((bot_off + w_bot + rail_gap) if r_bot
                      else reveal(props, 'bottom')) if bottom_free else 0.0
-    top_margin = ((top_off + w_top + RAIL_REVEAL) if r_top
+    top_margin = ((top_off + w_top + rail_gap) if r_top
                   else reveal(props, 'top')) if top_free else 0.0
 
     def gap_after(sec):
         if r_mid:
-            return sec.get('rail', rw) + 2.0 * RAIL_REVEAL
+            return rail_actual(props, sec.get('rail', rw), 2) + 2.0 * rail_gap
         return props.section_gap
 
     run_lo, run_hi = z_lo + bottom_margin, z_hi - top_margin
@@ -1266,8 +1379,8 @@ def _stack(z_lo, z_hi, secs, props, bottom_free=True, top_free=True):
             z += heights[k]
             last = (si + 1 == len(segments)) and (k + 1 == len(group))
             if not last and r_mid:
-                w = g.get('rail', rw)
-                rails.append((z + RAIL_REVEAL, z + RAIL_REVEAL + w))
+                w = rail_actual(props, g.get('rail', rw), 2)
+                rails.append((z + rail_gap, z + rail_gap + w))
             if k + 1 < len(group):
                 z += gap_after(g)
     if r_top:
@@ -1478,6 +1591,30 @@ def _rout_flange(backer_obj, w, h, backer_t, inset=None, depth=None):
         cpm.set_input('End X', x1)
         cpm.set_input('End Y', y1)
         cpm.set_input('Route Depth', depth)
+        cpm.set_input('Flip Z', True)
+        cpm.mod.show_viewport = True
+        cpm.mod.show_render = True
+
+
+def _cut_rail_grooves(rail_obj, w, h, below, above, groove):
+    """Groove the front of a joined rail along each edge that meets a face."""
+    part = hb_types.GeoNodeCutpart(rail_obj)
+    for mod in list(rail_obj.modifiers):
+        if mod.name.startswith('Groove '):
+            rail_obj.modifiers.remove(mod)
+    gw, gd = groove
+    cuts = [(name, x0) for name, on, x0 in (('Groove Bottom', below, 0.0),
+                                            ('Groove Top', above, h - gw))
+            if on]
+    if not cuts or gw <= 0.0 or gd <= 0.0 or gw * len(cuts) >= h:
+        return
+    for name, x0 in cuts:
+        cpm = part.add_part_modifier('CPM_CUTOUT', name)
+        cpm.set_input('X', x0)
+        cpm.set_input('Y', 0.0)
+        cpm.set_input('End X', x0 + gw)
+        cpm.set_input('End Y', w)
+        cpm.set_input('Route Depth', gd)
         cpm.set_input('Flip Z', True)
         cpm.mod.show_viewport = True
         cpm.mod.show_render = True
@@ -1987,6 +2124,7 @@ def rebuild(appliance_obj):
                 else props.sections[i].backer)
 
     # Position everything (in place or fresh).
+    face_y = {}
     backer_objs = {b.get('AP_SECTION_INDEX'): b for b in _parts(appliance_obj, TAG_BACKER, 'AP_SECTION_INDEX')}
     for k, i in enumerate(order):
         sec = props.sections[i]
@@ -1999,6 +2137,7 @@ def rebuild(appliance_obj):
         else:
             y = plane - (b[4] if b else 0.0)
             back_plane = plane
+        face_y[i] = y
         obj = fronts[k]
         obj['AP_SECTION_INDEX'] = i
         obj['AP_SECTION_LABEL'] = sec.label
@@ -2027,6 +2166,8 @@ def rebuild(appliance_obj):
     for extra in rail_objs[len(rails):]:
         bpy.data.objects.remove(extra, do_unlink=True)
     rail_objs = rail_objs[:len(rails)]
+    joints = rail_joints(props, faces, rails)
+    groove = rail_groove(props)
     for k, (x0, x1, z0, z1) in enumerate(rails):
         if k < len(rail_objs):
             r = rail_objs[k]
@@ -2034,7 +2175,13 @@ def rebuild(appliance_obj):
             r = _new_part(appliance_obj, 'Appliance Panel Rail', TAG_RAIL,
                           'AP_RAIL_INDEX', k, RAIL_THICKNESS)
             r['hb_part_role'] = types_face_frame.PART_ROLE_TOP_RAIL
-        _place(r, x0, x1, z0, z1, plane)
+        # A joined rail is flush with the face it is part of, which sits
+        # forward of the run's plane when it has a backer.
+        below, above = joints[k]
+        face = below if below is not None else above
+        _place(r, x0, x1, z0, z1, face_y.get(face, plane))
+        _cut_rail_grooves(r, x1 - x0, z1 - z0, below is not None,
+                          above is not None, groove)
         _finish_part(r)
 
     if not in_place:
@@ -2119,6 +2266,10 @@ def _stamp(appliance_obj, props, key, faces, backers, rails):
         'rail_bottom': props.rail_bottom, 'rail_between': props.rail_between,
         'rail_top_width': props.rail_top_width,
         'rail_bottom_width': props.rail_bottom_width,
+        'rail_joint': props.rail_joint, 'rail_entered': props.rail_entered,
+        'rail_profile': props.rail_profile,
+        'rail_groove_width': props.rail_groove_width,
+        'rail_groove_depth': props.rail_groove_depth,
         'width_mode': props.width_mode, 'panel_width': props.panel_width,
         'size_from': props.size_from,
         'faces': {str(i): list(r) for i, r in faces.items()},
