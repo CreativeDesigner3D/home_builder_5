@@ -589,6 +589,10 @@ def _construction_summary(owner):
     said.extend(label for key, label in (('Remove Bottom', "No bottom"),
                                          ('Finished Interior', "Finished interior"))
                 if obj.get(key))
+    from . import solver_frameless
+    if (_straight_shelves(owner)
+            and not obj.get(solver_frameless.SHELF_PIN_NOTCH_KEY, True)):
+        said.append("No shelf pin notches")
     return " · ".join(said) or "Standard"
 
 
@@ -830,6 +834,11 @@ def _corner_interior():
 
 def _susan_corner(owner):
     return owner.id_data.get('CORNER_TYPE') in ('PIECUT', 'DIAGONAL')
+
+
+def _straight_shelves(owner):
+    """A corner's shelves are cut to its shape and take no pin notches."""
+    return not owner.id_data.get('CORNER_TYPE')
 
 
 def _pie_cut_corner(owner):
@@ -1147,6 +1156,7 @@ def _register_schemas():
         'light_valance': P.flag(solver_frameless.LV_KEY),
         'lv_depth': P.length(solver_frameless.LV_DEPTH_KEY, solver_frameless.LV_DEPTH_DEFAULT),
         'lv_doors_cover': P.flag(solver_frameless.LV_DOORS_COVER_KEY, True),
+        'shelf_pin_notches': P.flag(solver_frameless.SHELF_PIN_NOTCH_KEY, True),
         'left_depth': P.length('Left Depth'),
         'right_depth': P.length('Right Depth'),
         'corner_interior': _corner_interior(),
@@ -1323,6 +1333,8 @@ def _cabinet_fields(root):
                 ('bool', 'remove_bottom', "Remove Bottom",
                  {'when': _has('Remove Bottom')}),
                 ('bool', 'finished_interior', "Finished Interior"),
+                ('bool', 'shelf_pin_notches', "Shelf Pin Notches",
+                 {'when': _straight_shelves}),
             )}),
         ('group', 'fl_cab_ends', "Finished Ends & Back", {
             'summary': _ends_summary, 'fields': _ends_fields()}),

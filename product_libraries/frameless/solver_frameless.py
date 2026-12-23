@@ -1032,6 +1032,11 @@ LV_DOORS_COVER_KEY = 'Light Valance Doors Cover'
 LV_THICKNESS = inch(0.75)
 LV_DEPTH_DEFAULT = inch(2.5)
 
+# Whether the cabinet's adjustable shelves are notched over their pins
+# where they could slide off them: no door in front, or a shelf held back
+# from the front. A cabinet without the prompt has them.
+SHELF_PIN_NOTCH_KEY = 'Shelf Pin Notches'
+
 
 def light_valance_thickness(root):
     """Thickness of the light valance under an upper cabinet, 0 with
