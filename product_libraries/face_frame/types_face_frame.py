@@ -18321,7 +18321,7 @@ class FaceFrameCabinet(GeoNodeCage):
         """
         obj = shelf_nosing.build_nosing_object(
             desc['name'], desc['length'], desc['style'],
-            desc['shelf_thickness'], desc['height'],
+            desc['shelf_thickness'], desc['height'], desc.get('width'),
         )
         bpy.context.scene.collection.objects.link(obj)
         obj.parent = opening_obj

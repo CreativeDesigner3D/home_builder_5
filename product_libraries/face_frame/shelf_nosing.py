@@ -51,6 +51,11 @@ EXTRA_HEIGHT_STYLES = frozenset({
 })
 
 
+# Styles milled from plain stock, whose front-to-back width can be set.
+# Clover, Kelli and Mini Mantle are fixed shapes and keep their own.
+WIDTH_STYLES = EXTRA_HEIGHT_STYLES - {'MINI_MANTLE'}
+
+
 # Optional outline provider. An asset pack (e.g. a commercial catalog
 # addon) can register a callable that supplies the exact profile
 # outline for a style; the code-generated outlines below stay as the
@@ -150,9 +155,35 @@ def nosing_outline(style, shelf_thickness, height):
     return [(0.0, 0.0), (D, 0.0), (D, -H), (0.0, -H)]
 
 
-def _resolved_outline(style, shelf_thickness, height):
+def custom_width(style, width):
+    """``width`` when it changes the profile, else None: the style takes
+    a width and it is not the standard stock."""
+    if (style not in WIDTH_STYLES or not width
+            or abs(width - NOSE_STOCK_DEPTH) < 1e-6):
+        return None
+    return width
+
+
+def fit_width(style, outline, width):
+    """``outline`` made ``width`` deep front to back. Stock comes off (or
+    goes on) the flat back, so the shaped front keeps its size; a width
+    too narrow for the shape squeezes the shape to fit."""
+    width = custom_width(style, width)
+    if width is None or not outline:
+        return outline
+    eps = inch(0.005)
+    depth = max(d for d, _z in outline)
+    flat = min((d for d, _z in outline if d > eps), default=depth)
+    # Leave a sliver of the flat so the shape never folds onto the back.
+    trim = min(depth - width, flat - min(flat, inch(0.0625)))
+    scale = width / (depth - trim)
+    return [((d - trim) * scale if d > eps else 0.0, z)
+            for d, z in outline]
+
+
+def _resolved_outline(style, shelf_thickness, height, width=None):
     """Outline for ``style``: the registered provider's when it supplies
-    one, else the code-generated fallback."""
+    one, else the code-generated fallback, at the given width."""
     outline = None
     if _outline_provider is not None:
         try:
@@ -161,10 +192,10 @@ def _resolved_outline(style, shelf_thickness, height):
             outline = None
     if not outline:
         outline = nosing_outline(style, shelf_thickness, height)
-    return outline
+    return fit_width(style, outline, width)
 
 
-def nosing_depth(style, shelf_thickness, height):
+def nosing_depth(style, shelf_thickness, height, width=None):
     """How far the nosing's front reaches forward of its back face, from
     the same outline the 3D sweep uses. Profiles differ (a shelf-
     thickness nose can be well under the stock depth, a mantle band can
@@ -172,18 +203,19 @@ def nosing_depth(style, shelf_thickness, height):
     use this rather than NOSE_STOCK_DEPTH."""
     if style in (None, '', 'NONE'):
         return 0.0
-    outline = _resolved_outline(style, shelf_thickness, height)
+    outline = _resolved_outline(style, shelf_thickness, height, width)
     if not outline:
         return NOSE_STOCK_DEPTH
     return max(0.0, max(d for d, _z in outline))
 
 
-def build_nosing_object(name, length, style, shelf_thickness, height):
+def build_nosing_object(name, length, style, shelf_thickness, height,
+                        width=None):
     """Sweep the style's outline along +X into a new (unlinked) mesh
     object. Object origin is the back-top-left corner of the nosing:
     the back face sits on the shelf front edge (section d maps to -Y)
     and the top is flush with the shelf top (section z maps to +Z)."""
-    outline = _resolved_outline(style, shelf_thickness, height)
+    outline = _resolved_outline(style, shelf_thickness, height, width)
     clean = [outline[0]]
     for p in outline[1:]:
         if (abs(p[0] - clean[-1][0]) > 1e-7

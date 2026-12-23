@@ -2123,6 +2123,8 @@ def _draw_interior_items_section(layout, target_props, target_name=""):
                 sub.prop(item, 'shelf_nosing_style', text="Nosing")
                 if item.shelf_nosing_style in shelf_nosing.EXTRA_HEIGHT_STYLES:
                     sub.prop(item, 'shelf_nosing_height', text="Nosing Height")
+                if item.shelf_nosing_style in shelf_nosing.WIDTH_STYLES:
+                    sub.prop(item, 'shelf_nosing_width', text="Nosing Width")
                 # Jobs usually run one nosing throughout, so offer a
                 # one-click push onto every shelf in the room.
                 apply_nose = sub.operator(
@@ -2285,6 +2287,8 @@ def _draw_split_face_frame_props(layout, sp):
         shelf_col.prop(sp, 'shelf_nosing_style', text="Nosing")
         if sp.shelf_nosing_style in shelf_nosing.EXTRA_HEIGHT_STYLES:
             shelf_col.prop(sp, 'shelf_nosing_height', text="Nosing Height")
+        if sp.shelf_nosing_style in shelf_nosing.WIDTH_STYLES:
+            shelf_col.prop(sp, 'shelf_nosing_width', text="Nosing Width")
     layout.prop(sp, 'add_face_frame')
     width_row = layout.row(align=True)
     width_row.enabled = sp.add_face_frame

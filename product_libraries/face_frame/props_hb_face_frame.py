@@ -12811,6 +12811,13 @@ class Face_Frame_Interior_Item(bpy.types.PropertyGroup):
         unit='LENGTH', precision=4,
         update=_update_cabinet_dim,
     )  # type: ignore
+    shelf_nosing_width: FloatProperty(
+        name="Nosing Width",
+        description="Front-to-back width of the nosing. The shelf board gets deeper or shallower so the overall shelf depth stays the same. Clover, Kelli and Mini Mantle keep their own width",
+        default=shelf_nosing.NOSE_STOCK_DEPTH, min=units.inch(0.125),
+        unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
 
     # GLASS_SHELF only. Glass is ordered by thickness (1/4", 3/8",
     # 1/2" ...), so it is its own field rather than the wood shelf
@@ -14457,6 +14464,13 @@ class Face_Frame_Interior_Split_Props(PropertyGroup):
         name="Nosing Height",
         description="Overall height of an extra-height nosing. Clover / Kelli ignore this and match the shelf thickness",
         default=units.inch(1.5), min=units.inch(0.125),
+        unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    shelf_nosing_width: FloatProperty(
+        name="Nosing Width",
+        description="Front-to-back width of the nosing. The shelf board gets deeper or shallower so the overall shelf depth stays the same. Clover, Kelli and Mini Mantle keep their own width",
+        default=shelf_nosing.NOSE_STOCK_DEPTH, min=units.inch(0.125),
         unit='LENGTH', precision=4,
         update=_update_cabinet_dim,
     )  # type: ignore

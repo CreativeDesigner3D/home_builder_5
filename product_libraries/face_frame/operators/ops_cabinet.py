@@ -4328,7 +4328,7 @@ class hb_face_frame_OT_apply_shelf_nosing_to_room(bpy.types.Operator):
     throughout."""
     bl_idname = "hb_face_frame.apply_shelf_nosing_to_room"
     bl_label = "Apply to Room"
-    bl_description = ("Apply this nosing profile and height to every "
+    bl_description = ("Apply this nosing profile, height and width to every "
                       "adjustable, half-depth and fixed shelf in the room")
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -4359,6 +4359,7 @@ class hb_face_frame_OT_apply_shelf_nosing_to_room(bpy.types.Operator):
         source = target_props.interior_items[idx]
         style = source.shelf_nosing_style
         height = source.shelf_nosing_height
+        width = source.shelf_nosing_width
 
         # Snapshot first: each write recalcs the cabinet, and recalcs
         # can add / remove scene objects under a live iteration.
@@ -4373,10 +4374,13 @@ class hb_face_frame_OT_apply_shelf_nosing_to_room(bpy.types.Operator):
                             or sp.add_face_frame
                             or (sp.shelf_nosing_style == style
                                 and abs(sp.shelf_nosing_height - height)
+                                < 1e-9
+                                and abs(sp.shelf_nosing_width - width)
                                 < 1e-9)):
                         continue
                     sp.shelf_nosing_style = style
                     sp.shelf_nosing_height = height
+                    sp.shelf_nosing_width = width
                     root = types_face_frame.find_cabinet_root(obj)
                     if root is not None and root not in roots:
                         roots.append(root)
@@ -4396,10 +4400,12 @@ class hb_face_frame_OT_apply_shelf_nosing_to_room(bpy.types.Operator):
                                          'QUARTER_DEPTH_SHELF'}:
                         continue
                     if (item.shelf_nosing_style == style
-                            and abs(item.shelf_nosing_height - height) < 1e-9):
+                            and abs(item.shelf_nosing_height - height) < 1e-9
+                            and abs(item.shelf_nosing_width - width) < 1e-9):
                         continue
                     item.shelf_nosing_style = style
                     item.shelf_nosing_height = height
+                    item.shelf_nosing_width = width
                     changed = True
                 if not changed:
                     continue

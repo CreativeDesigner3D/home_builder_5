@@ -6588,7 +6588,8 @@ def auto_shelf_qty(opening_height, depth):
 def _shelf_stack_descriptors(rect, cage_dim_y, qty, setback,
                               kind, role, name_prefix,
                               nosing_style='NONE', nosing_height=0.0,
-                              z0=0.0, thickness=SHELF_THICKNESS):
+                              z0=0.0, thickness=SHELF_THICKNESS,
+                              nosing_width=None):
     """Stacked horizontal shelves filling a region. Geometry is
     identical for adjustable and glass shelves; the kind/role tag
     drives downstream material handling and selection. setback is
@@ -6601,7 +6602,7 @@ def _shelf_stack_descriptors(rect, cage_dim_y, qty, setback,
     insert sharing the opening.
 
     A nosing style other than NONE (adjustable shelves only) recesses
-    the shelf board by the nosing stock depth and emits one
+    the shelf board by the nosing width and emits one
     SHELF_NOSING descriptor per shelf; the nosing front face lands
     where the plain shelf front would have been, so the overall depth
     is unchanged.
@@ -6624,7 +6625,8 @@ def _shelf_stack_descriptors(rect, cage_dim_y, qty, setback,
     spacing = interior_h / (qty if raised else qty + 1)
 
     nosing = nosing_style not in (None, '', 'NONE')
-    nose_d = shelf_nosing.NOSE_STOCK_DEPTH if nosing else 0.0
+    nose_d = ((shelf_nosing.custom_width(nosing_style, nosing_width)
+               or shelf_nosing.NOSE_STOCK_DEPTH) if nosing else 0.0)
 
     length = max(0.0, cage_dim_x - 2 * SHELF_X_CLEARANCE)
     width = max(0.0, cage_dim_y - setback - SHELF_BACK_SETBACK - nose_d)
@@ -6655,17 +6657,18 @@ def _shelf_stack_descriptors(rect, cage_dim_y, qty, setback,
                 'style':    nosing_style,
                 'shelf_thickness': thickness,
                 'height':   nosing_height,
+                'width':    nosing_width,
             })
     return items
 
 
 def _adjustable_shelf_descriptors(rect, cage_dim_y, qty, setback,
                                   nosing_style='NONE', nosing_height=0.0,
-                                  z0=0.0):
+                                  z0=0.0, nosing_width=None):
     return _shelf_stack_descriptors(
         rect, cage_dim_y, qty, setback,
         'ADJUSTABLE_SHELF', 'ADJUSTABLE_SHELF', 'Adjustable Shelf',
-        nosing_style, nosing_height, z0,
+        nosing_style, nosing_height, z0, nosing_width=nosing_width,
     )
 
 
@@ -7663,6 +7666,7 @@ def interior_item_descriptors(layout, rect, cab_props, opening_props,
                 getattr(item, 'shelf_nosing_style', 'NONE'),
                 getattr(item, 'shelf_nosing_height', 0.0),
                 getattr(item, 'bottom_offset', 0.0),
+                getattr(item, 'shelf_nosing_width', None),
             ))))
             out.extend(_pocket_shifted(_shelf_standards_for(
                 item, shelf_rect, cage_dim_y,
@@ -7683,6 +7687,7 @@ def interior_item_descriptors(layout, rect, cab_props, opening_props,
                 getattr(item, 'shelf_nosing_style', 'NONE'),
                 getattr(item, 'shelf_nosing_height', 0.0),
                 z0=getattr(item, 'bottom_offset', 0.0),
+                nosing_width=getattr(item, 'shelf_nosing_width', None),
             ))))
             out.extend(_pocket_shifted(_shelf_standards_for(
                 item, shelf_rect, cage_dim_y,
@@ -7880,7 +7885,8 @@ def _walk_interior_node(node, rect, origin_offset,
             nosing = nosing_style not in (None, '', 'NONE')
             nose_d = (shelf_nosing.nosing_depth(
                           nosing_style, div_t,
-                          getattr(sp, 'shelf_nosing_height', 0.0))
+                          getattr(sp, 'shelf_nosing_height', 0.0),
+                          getattr(sp, 'shelf_nosing_width', None))
                       if nosing else 0.0)
             shelf_n = len(out) + 1
             out.append({
@@ -7904,6 +7910,7 @@ def _walk_interior_node(node, rect, origin_offset,
                     'style':    nosing_style,
                     'shelf_thickness': div_t,
                     'height':   getattr(sp, 'shelf_nosing_height', 0.0),
+                    'width':    getattr(sp, 'shelf_nosing_width', None),
                 })
         if sp.add_face_frame and sp.face_frame_width > 0.0:
             ffw = sp.face_frame_width

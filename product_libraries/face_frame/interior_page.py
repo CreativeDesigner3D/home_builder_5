@@ -725,6 +725,11 @@ def _extra_nosing(o, prop='shelf_nosing_style'):
     return getattr(o, prop) in shelf_nosing.EXTRA_HEIGHT_STYLES
 
 
+def _wide_nosing(o):
+    from . import shelf_nosing
+    return o.shelf_nosing_style in shelf_nosing.WIDTH_STYLES
+
+
 def _render_kind(o):
     return tff.render_hint_kind(o.accessory_render) or ""
 
@@ -775,6 +780,8 @@ def _item_fields(it, index=0, owner_name=""):
                 ('enum', 'shelf_nosing_style', "Nosing"),
                 ('distance', 'shelf_nosing_height', "Nosing Height",
                  {'when': _extra_nosing}),
+                ('distance', 'shelf_nosing_width', "Nosing Width",
+                 {'when': _wide_nosing}),
                 ('actions', (("Apply Nosing to Room",
                               'hb_face_frame.apply_shelf_nosing_to_room',
                               {'index': index, 'target_name': owner_name},
@@ -1028,6 +1035,8 @@ def _split_blocks(context, node):
             ('enum', 'shelf_nosing_style', "Nosing", {'when': shelf}),
             ('distance', 'shelf_nosing_height', "Nosing Height",
              {'when': lambda o: shelf(o) and _extra_nosing(o)}),
+            ('distance', 'shelf_nosing_width', "Nosing Width",
+             {'when': lambda o: shelf(o) and _wide_nosing(o)}),
         ]
     fields += [
         ('bool', 'add_face_frame',
