@@ -21623,7 +21623,12 @@ class FloatingShelfFaceFrameCabinet(FaceFrameCabinet):
                 if mod is None:
                     mod = part_obj.modifiers.new(name=mod_name, type='BOOLEAN')
                     mod.operation = 'DIFFERENCE'
-                    mod.solver = 'EXACT'
+                # The cuts cross each other at the mitered corners. The
+                # exact solver can leave the board open there, and the
+                # next cut then throws the board away and keeps a sliver.
+                # Set every time, so shelves already built are put right.
+                if mod.solver != 'MANIFOLD':
+                    mod.solver = 'MANIFOLD'
                 mod.material_mode = 'TRANSFER'
                 if mod.object is not cutter:
                     mod.object = cutter
