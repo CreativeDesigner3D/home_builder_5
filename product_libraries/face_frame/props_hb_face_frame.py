@@ -7573,13 +7573,19 @@ class Face_Frame_Door_Style(PropertyGroup):
             sfield = srow.column(align=True)
             sfield.enabled = self.unlock_stile_width
             sfield.prop(self, "stile_width", text="Stile Width")
-            srow.prop(self, "unlock_stile_width", text="",
+            # Nothing to unlock on a series made at set widths.
+            fixed = style_options.frame_widths_fixed(self.front_series)
+            slock = srow.row(align=True)
+            slock.enabled = self.unlock_stile_width or not fixed
+            slock.prop(self, "unlock_stile_width", text="",
                       icon='UNLOCKED' if self.unlock_stile_width else 'LOCKED')
             rrow = box.row(align=True)
             rfield = rrow.column(align=True)
             rfield.enabled = self.unlock_rail_width
             rfield.prop(self, "rail_width", text="Rail Width")
-            rrow.prop(self, "unlock_rail_width", text="",
+            rlock = rrow.row(align=True)
+            rlock.enabled = self.unlock_rail_width or not fixed
+            rlock.prop(self, "unlock_rail_width", text="",
                       icon='UNLOCKED' if self.unlock_rail_width else 'LOCKED')
             box.prop(self, "show_rail_annotation", text="Show Rail Callout")
             if _front_is_drawer(self):

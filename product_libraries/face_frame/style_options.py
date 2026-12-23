@@ -5246,6 +5246,11 @@ MITERED_FACE_BAND = {
 }
 
 
+def frame_widths_fixed(series):
+    """True for a series whose stiles and rails come at set sizes."""
+    return series in MITERED_SIZED_SERIES
+
+
 def mitered_member_width(series, shape=None, panel=None):
     """Catalog member width (inches) for a sized mitered series, or
     None when the member is built at its drawn width."""

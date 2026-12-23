@@ -413,6 +413,23 @@ def _front_style_fields(kind):
     callouts and the custom profile curves stay in the sidebar."""
     five_piece = lambda p: p.door_type == '5_PIECE'
 
+    def widths_open(p):
+        # A series made at set sizes builds at them whatever is typed, so
+        # it gets no padlock -- unless one is open already, to close it.
+        from . import style_options
+        return five_piece(p) and (
+            not style_options.frame_widths_fixed(p.front_series)
+            or p.unlock_stile_width or p.unlock_rail_width)
+
+    def widths_set(p):
+        return five_piece(p) and not widths_open(p)
+
+    def set_width(p):
+        from . import style_options
+        width = style_options.mitered_member_width(
+            p.front_series, p.front_shape, p.front_panel)
+        return "%g\" (set by the series)" % width
+
     def grained(p):
         # MDF panels have no grain; still shown if an older file left a
         # direction set on one.
@@ -448,9 +465,10 @@ def _front_style_fields(kind):
         ('gap', None, None, {'when': five_piece}),
         ('label', None, "Frame Widths", {'when': five_piece}),
         ('locked', 'stile_width', "Stile Width",
-         {'unlock': 'unlock_stile_width', 'when': five_piece}),
+         {'unlock': 'unlock_stile_width', 'when': widths_open}),
         ('locked', 'rail_width', "Rail Width",
-         {'unlock': 'unlock_rail_width', 'when': five_piece}),
+         {'unlock': 'unlock_rail_width', 'when': widths_open}),
+        ('value', set_width, "Stiles and Rails", {'when': widths_set}),
         ('bool', 'show_rail_annotation', "Show Rail Callout",
          {'when': five_piece}),
         ('gap', None, None, {'when': profiled}),

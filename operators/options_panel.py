@@ -400,6 +400,34 @@ def peers(owner):
     return out
 
 
+# Dropdown entries that can't be picked with the owner's other settings.
+# fn(owner, prop, identifiers) -> {identifier: reason}; the menu grays
+# those and says why. The entry in use is never grayed.
+
+_unavailable_fns = []
+
+
+def register_unavailable(fn):
+    if fn not in _unavailable_fns:
+        _unavailable_fns.append(fn)
+
+
+def unregister_unavailable(fn):
+    if fn in _unavailable_fns:
+        _unavailable_fns.remove(fn)
+
+
+def unavailable(owner, prop, identifiers):
+    """{identifier: reason} from everything registered."""
+    out = {}
+    for fn in _unavailable_fns:
+        try:
+            out.update(fn(owner, prop, identifiers) or {})
+        except Exception as ex:
+            print('Home Builder: %s availability failed: %s' % (prop, ex))
+    return out
+
+
 def _same(a, b):
     if isinstance(a, float) or isinstance(b, float):
         try:
@@ -3293,7 +3321,13 @@ def _draw_enum_menu(menu, context):
     current = getattr(owner, prop, None)
     items = enum_items(owner, prop)
     columns, per_col = _menu_columns(layout, len(items))
+    blocked = unavailable(owner, prop, [ident for ident, _l in items])
     for i, (ident, label) in enumerate(items):
+        column = columns[i // per_col]
+        if ident in blocked and ident != current:
+            column = column.row()
+            column.enabled = False
+            label = "%s (%s)" % (label, blocked[ident])
         icon_value = 0
         if _menu_icon is not None:
             try:
@@ -3301,11 +3335,11 @@ def _draw_enum_menu(menu, context):
             except Exception:
                 icon_value = 0
         if icon_value:
-            op = columns[i // per_col].operator(
+            op = column.operator(
                 'home_builder.options_set_enum', text=label,
                 icon_value=icon_value, depress=ident == current)
         else:
-            op = columns[i // per_col].operator(
+            op = column.operator(
                 'home_builder.options_set_enum', text=label,
                 icon='CHECKMARK' if ident == current else 'BLANK1')
         op.value = ident
