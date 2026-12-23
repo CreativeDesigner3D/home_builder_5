@@ -185,6 +185,10 @@ class HOME_BUILDER_MT_face_frame_cabinet_commands(bpy.types.Menu):
                 layout.operator("hb_face_frame.swap_blind_corner",
                                 text="Swap Blind Cabinet",
                                 icon='ARROW_LEFTRIGHT')
+            elif bpy.ops.hb_face_frame.make_blind_corner.poll():
+                layout.operator("hb_face_frame.make_blind_corner",
+                                text="Make Blind Corner...",
+                                icon='SNAP_EDGE')
         # Duplicate: copy-and-place. Seeds the placement modal from
         # this cabinet; the drop deep-copies the whole hierarchy so
         # bay configs, fronts, and the style come along. F in the

@@ -361,6 +361,12 @@ def _blind(cab):
             or cab.right_stile_type == 'BLIND')
 
 
+def _can_make_blind(cab):
+    from .operators import ops_placement
+    return (_one_cabinet(cab) and not _blind(cab)
+            and ops_placement._can_blind_alone(cab.id_data))
+
+
 def _wedge(cab):
     from .operators import ops_wedge
     return ops_wedge.is_wedge_cabinet(cab.id_data)
@@ -738,6 +744,8 @@ def _cabinet_quick(root, cab):
                'cab_blind'), _blind),
          (_act("Swap Blind", 'hb_face_frame.swap_blind_corner', None,
                'cab_swap_blind'), _blind)),
+        ((_act("Make Blind Corner", 'hb_face_frame.make_blind_corner', None,
+               'cab_blind'), _can_make_blind),),
         ((_menu("Change Opening",
                 'HOME_BUILDER_MT_face_frame_corner_change_opening',
                 'cab_change_opening'), _corner_opening),

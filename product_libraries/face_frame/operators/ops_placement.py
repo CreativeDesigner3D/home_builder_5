@@ -7590,6 +7590,271 @@ class hb_face_frame_OT_set_blind_corner_void_amount(_BlindCornerDialogMixin,
         return context.window_manager.invoke_props_dialog(self, width=420)
 
 
+# ---- A blind corner on one cabinet ------------------------------------------
+# The corner may hold something that isn't a cabinet here (an appliance,
+# existing cabinetry, cabinets by others), or a cabinet that stops short.
+
+# Farther than this from the wall corner, the space beside the cabinet is
+# open wall rather than a corner void.
+SOLO_BLIND_MAX_VOID = units.inch(36.0)
+
+
+def _can_blind_alone(root):
+    """A face frame cabinet with square ends that can be made blind."""
+    return (root is not None
+            and bool(root.get('IS_FACE_FRAME_CABINET_CAGE'))
+            and not root.get('IS_END_SHELVES')
+            and not root.get('IS_LEG_PRODUCT')
+            and root.face_frame_cabinet.cabinet_type in (
+                'BASE', 'TALL', 'UPPER')
+            and root.face_frame_cabinet.corner_type == 'NONE')
+
+
+def _gap_to_corner(root, side):
+    """Distance from the cabinet's ``side`` end to the inside corner on
+    that side of its wall, or None when it isn't standing near one."""
+    if root.parent is None or abs(root.rotation_euler.z) > 0.01:
+        return None
+    station = _corner_station(root, side)
+    if station is None:
+        return None
+    if side == 'LEFT':
+        gap = root.location.x - station
+    else:
+        gap = station - (root.location.x + root.face_frame_cabinet.width)
+    if gap < -units.inch(0.0625) or gap > SOLO_BLIND_MAX_VOID:
+        return None
+    if gap > units.inch(0.0625) and _stands_between(root, side, gap):
+        return None
+    return max(gap, 0.0)
+
+
+def _stands_between(root, side, gap):
+    """Whether another cabinet or an appliance on the same wall fills some
+    of the ``gap`` beside the cabinet, at its height."""
+    x0 = root.location.x
+    lo, hi = ((x0 - gap, x0) if side == 'LEFT' else
+              (x0 + root.face_frame_cabinet.width,
+               x0 + root.face_frame_cabinet.width + gap))
+    heights = _cabinet_world_z_range(root)
+    slack = units.inch(0.125)
+    for obj in root.parent.children:
+        if obj is root or not (obj.get('IS_FACE_FRAME_CABINET_CAGE')
+                               or obj.get('IS_APPLIANCE')):
+            continue
+        try:
+            width = hb_types.GeoNodeCage(obj).get_input('Dim X')
+        except Exception:
+            continue
+        if (obj.location.x < hi - slack and obj.location.x + width > lo + slack
+                and _z_ranges_overlap(heights, _cabinet_world_z_range(obj),
+                                      slack)):
+            return True
+    return False
+
+
+def _solo_blind_void(root, side):
+    """The space beside the cabinet's ``side`` end now: the gap to the wall
+    corner, else what an earlier blind setup took off its width."""
+    gap = _gap_to_corner(root, side)
+    if gap is not None:
+        return gap
+    return float(root.get(f'HB_BLIND_VOID_{side}', 0.0))
+
+
+def _solo_blind_side(root):
+    """The end to offer: one already typed Blind, else the end nearer a
+    wall corner."""
+    props = root.face_frame_cabinet
+    for side in ('LEFT', 'RIGHT'):
+        if getattr(props, f'{side.lower()}_stile_type') == 'BLIND':
+            return side
+    gaps = [(gap, side) for side in ('LEFT', 'RIGHT')
+            for gap in (_gap_to_corner(root, side),) if gap is not None]
+    return min(gaps)[1] if gaps else 'LEFT'
+
+
+def _solo_blind_amount(root, void):
+    """Blind amount for a neighbour as deep as this cabinet, the way a
+    pair of cabinets works it out."""
+    props = root.face_frame_cabinet
+    return max(props.depth - void - props.face_frame_thickness, 0.0)
+
+
+def _apply_solo_blind(root, side, *, void_amount, blind_amount,
+                      blind_stile_width, cover_floor=None,
+                      cover_ceiling=None):
+    """Make ``side`` of one cabinet a blind corner. The far end stays
+    where it is; the blind end moves only by a change to the void."""
+    props = root.face_frame_cabinet
+    key = side.lower()
+    delta = void_amount - _solo_blind_void(root, side)
+    new_width = max(props.width - delta, units.inch(1.0))
+    moved = props.width - new_width
+    with types_face_frame.suspend_recalc():
+        if abs(moved) > 1e-6:
+            if side == 'LEFT':
+                root.location += (root.matrix_basis.to_3x3()
+                                  @ Vector((moved, 0.0, 0.0)))
+            props.width = new_width
+        # The void owner's mark, as on a pair: it is what the floor and
+        # ceiling run across, and what a later edit starts from.
+        root[f'HB_BLIND_VOID_{side}'] = void_amount - (delta - moved)
+        setattr(props, f'{key}_stile_type', 'BLIND')
+        setattr(props, f'blind_{key}', True)
+        setattr(props, f'blind_amount_{key}', min(
+            blind_amount, max(new_width - units.inch(1.0), 0.0)))
+        setattr(props, f'{key}_stile_width',
+                blind_stile_width + units.inch(0.75))
+        _set_void_cover(root, side, cover_floor, cover_ceiling)
+
+
+class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
+    """Make one end of a cabinet a blind corner, with or without another
+    cabinet in the corner."""
+    bl_idname = "hb_face_frame.make_blind_corner"
+    bl_label = "Make Blind Corner"
+    bl_description = ("Make one end of this cabinet a blind corner. No "
+                      "second cabinet is needed")
+    bl_options = {'UNDO'}
+
+    cabinet_name: bpy.props.StringProperty(
+        default="", options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    blind_side: bpy.props.EnumProperty(
+        name="Blind Side",
+        items=[('LEFT', "Left", "The left end runs into the corner"),
+               ('RIGHT', "Right", "The right end runs into the corner")],
+        default='LEFT',
+    )  # type: ignore
+    void_amount: bpy.props.FloatProperty(
+        name="Void Amount",
+        description=("Space left between this cabinet and the corner. "
+                     "Changing it moves the blind end; the other end "
+                     "stays where it is"),
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+    )  # type: ignore
+    blind_amount: bpy.props.FloatProperty(
+        name="Blind Amount",
+        description=("How much of this cabinet is covered by what stands "
+                     "in the corner. The blind panel closes it"),
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+    )  # type: ignore
+    blind_stile_width: bpy.props.FloatProperty(
+        name="Exposed Blind Stile Width",
+        description=("Visible portion of the blind end stile; 0.75 inch is "
+                     "added behind the adjacent face"),
+        default=units.inch(3.0), min=0.0, unit='LENGTH', precision=4,
+    )  # type: ignore
+    cover_floor: bpy.props.BoolProperty(
+        name="Floor to Cover Void",
+        description="Run the cabinet's floor across the corner void",
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+    cover_ceiling: bpy.props.BoolProperty(
+        name="Ceiling to Cover Void",
+        description="Run the cabinet's ceiling (top) across the corner void",
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return _can_blind_alone(
+            types_face_frame.find_cabinet_root(context.active_object))
+
+    def _root(self, context):
+        root = bpy.data.objects.get(self.cabinet_name)
+        if root is None:
+            root = types_face_frame.find_cabinet_root(context.active_object)
+        return root if _can_blind_alone(root) else None
+
+    def _seed(self, root):
+        """Fill the fields for the chosen side from the cabinet as it
+        stands, so OK on an untouched dialog moves nothing."""
+        props = root.face_frame_cabinet
+        side, key = self.blind_side, self.blind_side.lower()
+        live = (getattr(props, f'{key}_stile_type') == 'BLIND'
+                and getattr(props, f'blind_{key}'))
+        self.void_amount = _solo_blind_void(root, side)
+        auto = _solo_blind_amount(root, self.void_amount)
+        self.blind_amount = (getattr(props, f'blind_amount_{key}') if live
+                             else auto)
+        width = getattr(props, f'{key}_stile_width')
+        if live:
+            self.blind_stile_width = max(width - units.inch(0.75), 0.0)
+        else:
+            styled = props_hb_face_frame._style_stile_width_for(
+                props, 'BLIND')
+            ff_scene = getattr(bpy.context.scene, 'hb_face_frame', None)
+            if styled is None and ff_scene is not None:
+                styled = ff_scene.ff_blind_stile_width
+            self.blind_stile_width = width if styled is None else styled
+        owner = f'HB_BLIND_VOID_{side}' in root
+        self.cover_floor = owner and bool(root.get('HB_BLIND_COVER_FLOOR'))
+        self.cover_ceiling = (owner
+                              and bool(root.get('HB_BLIND_COVER_CEILING')))
+        self._remember()
+
+    def _remember(self):
+        self._was = (self.blind_side, self.void_amount)
+
+    def check(self, context):
+        root = self._root(context)
+        if root is None:
+            return False
+        side, void = getattr(self, '_was',
+                             (self.blind_side, self.void_amount))
+        if side != self.blind_side:
+            self._seed(root)
+            return True
+        if abs(void - self.void_amount) > 1e-6:
+            # The blind amount follows the void until one is typed.
+            if abs(self.blind_amount
+                   - _solo_blind_amount(root, void)) < 1e-5:
+                self.blind_amount = _solo_blind_amount(
+                    root, self.void_amount)
+            self._remember()
+        return True
+
+    def invoke(self, context, event):
+        root = self._root(context)
+        if root is None:
+            return {'CANCELLED'}
+        self.cabinet_name = root.name
+        self.blind_side = _solo_blind_side(root)
+        self._seed(root)
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def draw(self, context):
+        col = self.layout.column()
+        for label, name in (("Blind Side:", 'blind_side'),
+                            ("Void Amount:", 'void_amount'),
+                            ("Blind Amount:", 'blind_amount'),
+                            ("Exposed Blind Stile Width:",
+                             'blind_stile_width'),
+                            ("Floor to Cover Void:", 'cover_floor'),
+                            ("Ceiling to Cover Void:", 'cover_ceiling')):
+            row = col.row(align=True)
+            row.label(text=label)
+            if name == 'blind_side':
+                row.prop(self, name, expand=True)
+            else:
+                row.prop(self, name, text="")
+
+    def execute(self, context):
+        root = self._root(context)
+        if root is None:
+            self.report({'WARNING'}, "Select a cabinet with square ends")
+            return {'CANCELLED'}
+        _apply_solo_blind(
+            root, self.blind_side,
+            void_amount=self.void_amount,
+            blind_amount=self.blind_amount,
+            blind_stile_width=self.blind_stile_width,
+            cover_floor=self.cover_floor,
+            cover_ceiling=self.cover_ceiling)
+        return {'FINISHED'}
+
+
 class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
                                          bpy.types.Operator):
     """Re-open the blind corner settings for an already-configured
@@ -7620,6 +7885,11 @@ class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
         root = types_face_frame.find_cabinet_root(context.active_object)
         resolved = _blind_corner_pair_for(root)
         if resolved is None:
+            # No second cabinet in the corner: the same settings for this
+            # one alone.
+            if _can_blind_alone(root):
+                return bpy.ops.hb_face_frame.make_blind_corner(
+                    'INVOKE_DEFAULT', cabinet_name=root.name)
             self.report({'WARNING'},
                         "No configured blind corner found for this cabinet")
             return {'CANCELLED'}
@@ -7661,7 +7931,8 @@ class hb_face_frame_OT_swap_blind_corner(bpy.types.Operator):
         resolved = _blind_corner_pair_for(root)
         if resolved is None:
             self.report({'WARNING'},
-                        "No configured blind corner found for this cabinet")
+                        "There is no second cabinet in this corner to swap "
+                        "with")
             return {'CANCELLED'}
         blind_obj, placed_obj, side = resolved
         _swap_blind_corner_roles(
@@ -7975,6 +8246,7 @@ classes = (
     hb_face_frame_OT_place_appliance,
     hb_face_frame_OT_place_corner_cabinet,
     hb_face_frame_OT_set_blind_corner_void_amount,
+    hb_face_frame_OT_make_blind_corner,
     hb_face_frame_OT_edit_blind_corner,
     hb_face_frame_OT_swap_blind_corner,
     hb_face_frame_OT_set_angled_corner_void_amount,
