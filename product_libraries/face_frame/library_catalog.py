@@ -625,6 +625,17 @@ def _interior_differs(p):
     return p.interior_material_type != 'MATCHING' or p.ss_interior_is_custom
 
 
+# An interior unlike the outside can show through the glass of glass doors
+# on the 2D drawings. On the style, and on the glass door's own page.
+INTERIOR_BEHIND_GLASS_FIELDS = (
+    ('bool', 'show_interior_color_in_2d', "Interior Behind Glass",
+     {'when': _interior_differs}),
+    ('native', 'interior_color_in_2d_drawings', "Interior 2D Color",
+     {'when': lambda p: (_interior_differs(p)
+                         and p.show_interior_color_in_2d)}),
+)
+
+
 def _cabinet_style_fields():
     """The settings of one cabinet style as (label, summary, fields)
     sections -- the style editor's tabs, and a line each in the panel.
@@ -649,18 +660,6 @@ def _cabinet_style_fields():
 
     construction = (
         ('choice', 'finish_wood', "Wood", {'custom': 'ss_wood'}),
-        ('choice', 'interior_material_type', "Interior",
-         {'custom': 'ss_interior'}),
-        ('native', 'custom_interior_material', "Interior Material",
-         {'when': lambda p: (not p.ss_interior_is_custom
-                             and p.interior_material_type == 'CUSTOM')}),
-        # An interior unlike the outside can show through the glass of
-        # glass doors on the 2D drawings.
-        ('bool', 'show_interior_color_in_2d', "Interior Behind Glass",
-         {'when': _interior_differs}),
-        ('native', 'interior_color_in_2d_drawings', "Interior 2D Color",
-         {'when': lambda p: (_interior_differs(p)
-                             and p.show_interior_color_in_2d)}),
         ('choice', 'finish_overlay', "Overlay", {'custom': 'ss_overlay'}),
         # The eye leaves a row off the style section page.
         ('choice', 'ss_corner_treatment', "Corner Treatment",
@@ -673,7 +672,14 @@ def _cabinet_style_fields():
         # opened there.
         ('actions', (("Face Frame Sizes...",
                       'hb_face_frame.face_frame_sizes'),), None),
-    )
+        # The inside of the cabinet, and what of it glass doors show.
+        ('label', None, "Glass Doors and Interior"),
+        ('choice', 'interior_material_type', "Interior",
+         {'custom': 'ss_interior'}),
+        ('native', 'custom_interior_material', "Interior Material",
+         {'when': lambda p: (not p.ss_interior_is_custom
+                             and p.interior_material_type == 'CUSTOM')}),
+    ) + INTERIOR_BEHIND_GLASS_FIELDS
 
     finish = [
         ('choice', 'finish_color', "Color",

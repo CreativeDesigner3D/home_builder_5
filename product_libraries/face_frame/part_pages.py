@@ -598,8 +598,9 @@ def _front_page(context, part_obj, root):
     # The front's dialogs, as folds: each shows where its dialog applies.
     out.extend(part_dialogs.blocks(
         context, part_obj, part_dialogs.PULL, part_dialogs.HARDWARE_TYPE,
-        part_dialogs.HARDWARE, part_dialogs.FRAME, part_dialogs.GLASS,
-        part_dialogs.SHAPE))
+        part_dialogs.HARDWARE, part_dialogs.FRAME, part_dialogs.GLASS))
+    out.extend(part_dialogs.glass_interior_blocks(context, part_obj))
+    out.extend(part_dialogs.blocks(context, part_obj, part_dialogs.SHAPE))
     # Set Pull has the pictures, and sets every front in the room.
     actions = [_act("Set Pull", 'hb_face_frame.set_front_pull')]
     if (role == types_face_frame.PART_ROLE_DOOR

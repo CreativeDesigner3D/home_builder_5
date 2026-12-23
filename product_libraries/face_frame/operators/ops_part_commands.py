@@ -22,7 +22,8 @@ import os
 
 import bpy
 from bpy.props import (BoolProperty, BoolVectorProperty, EnumProperty,
-                       FloatProperty, IntProperty, StringProperty)
+                       FloatProperty, FloatVectorProperty, IntProperty,
+                       StringProperty)
 
 from .. import types_face_frame
 from .. import types_face_frame_corner
@@ -2543,6 +2544,18 @@ def _rebuild_glass_doors(stores):
             _reapply_front_style(f)
 
 
+def glass_interior_style(door):
+    """The cabinet style whose interior shows through this door's glass
+    when it is finished unlike the outside, else None."""
+    from .. import props_hb_face_frame as _props
+    from ..library_catalog import _interior_differs
+    root = types_face_frame.find_cabinet_root(door)
+    name = root.get('STYLE_NAME') if root is not None else None
+    style = next((cs for cs in _props.get_style_props().cabinet_styles
+                  if cs.name == name), None)
+    return style if style is not None and _interior_differs(style) else None
+
+
 class hb_face_frame_OT_make_glass_door(bpy.types.Operator):
     """Make the door glass: it keeps the cabinet's door style and builds
     its panels as glass. Works on every selected door"""
@@ -2574,6 +2587,21 @@ class hb_face_frame_OT_make_glass_door(bpy.types.Operator):
         name="Both Doors",
         description="Apply to every door in the opening, not just this one",
         default=True)  # type: ignore
+    # The cabinet style's interior color behind its glass doors. Read from
+    # the style as the dialog opens and put back with OK, so Cancel leaves
+    # the style alone; blank name = not asked, nothing is written.
+    style_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    interior_behind_glass: BoolProperty(
+        name="Interior Behind Glass",
+        description="Fill the glass with the interior color on the 2D "
+                    "drawings. This changes every glass door in the "
+                    "cabinet style",
+        default=False, options={'SKIP_SAVE'})  # type: ignore
+    interior_color: FloatVectorProperty(
+        name="Interior 2D Color",
+        description="Color the glass is filled with on the 2D drawings",
+        subtype='COLOR', size=3, min=0.0, max=1.0,
+        default=(0.6, 0.75, 0.95), options={'SKIP_SAVE'})  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -2595,6 +2623,11 @@ class hb_face_frame_OT_make_glass_door(bpy.types.Operator):
             others = [f for f in _opening_door_fronts(_frame_store(door))
                       if f is not door]
             self.both = all(_props.front_glass_door(f) for f in others)
+        style = glass_interior_style(door)
+        self.style_name = style.name if style is not None else ""
+        if style is not None:
+            self.interior_behind_glass = style.show_interior_color_in_2d
+            self.interior_color = style.interior_color_in_2d_drawings
         return context.window_manager.invoke_props_dialog(self, width=280)
 
     def draw(self, context):
@@ -2613,6 +2646,26 @@ class hb_face_frame_OT_make_glass_door(bpy.types.Operator):
             col.prop(self, 'both')
         if len(stores) > 1:
             col.label(text="%d openings selected" % len(stores))
+        # The inspector reads this dialog too, and has the style's own rows.
+        if self.style_name and isinstance(self, bpy.types.Operator):
+            col.separator()
+            col.prop(self, 'interior_behind_glass')
+            if self.interior_behind_glass:
+                col.prop(self, 'interior_color')
+            col.label(text="For every glass door in %s" % self.style_name,
+                      icon='INFO')
+
+    def _apply_interior(self, context):
+        from .. import props_hb_face_frame as _props
+        style = next((cs for cs in _props.get_style_props(context)
+                      .cabinet_styles if cs.name == self.style_name), None)
+        if not self.style_name or style is None:
+            return
+        if style.show_interior_color_in_2d != self.interior_behind_glass:
+            style.show_interior_color_in_2d = self.interior_behind_glass
+        if any(abs(a - b) > 1e-6 for a, b in zip(
+                style.interior_color_in_2d_drawings, self.interior_color)):
+            style.interior_color_in_2d_drawings = self.interior_color
 
     def execute(self, context):
         from .. import props_hb_face_frame as _props
@@ -2632,6 +2685,7 @@ class hb_face_frame_OT_make_glass_door(bpy.types.Operator):
                     n += 1
                 _finish_opening_for_glass(store, True)
         _rebuild_glass_doors([s for s, _f in targets])
+        self._apply_interior(context)
         self.report({'INFO'}, "%d glass door%s: %s%s" % (
             n, "" if n == 1 else "s",
             _props.glass_type_label(spec),

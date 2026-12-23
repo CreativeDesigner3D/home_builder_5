@@ -4969,7 +4969,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             col.prop(self, "custom_interior_material", text="")
         if self.interior_material_type != 'MATCHING' or self.ss_interior_is_custom:
             row = col.row(align=True)
-            row.prop(self, "show_interior_color_in_2d")
+            row.prop(self, "show_interior_color_in_2d",
+                     text="Interior Behind Glass")
             sub = row.row(align=True)
             sub.enabled = self.show_interior_color_in_2d
             sub.prop(self, "interior_color_in_2d_drawings", text="")

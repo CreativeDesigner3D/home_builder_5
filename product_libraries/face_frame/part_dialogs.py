@@ -127,6 +127,21 @@ def blocks(context, obj, *keys):
     return out
 
 
+def glass_interior_blocks(context, obj):
+    """The interior color behind a glass door, which its cabinet style
+    keeps for all of them."""
+    from ...operators import options_panel
+    from .library_catalog import INTERIOR_BEHIND_GLASS_FIELDS
+    if not _is_glass(obj):
+        return []
+    style = _parts().glass_interior_style(obj)
+    if style is None:
+        return []
+    return options_panel.field_blocks(
+        context, INTERIOR_BEHIND_GLASS_FIELDS, style) + [
+        ('hint', "For every glass door in %s" % style.name)]
+
+
 # ---- A shelf's finished underside ----------------------------------------------
 
 def _shelf_get(obj):
