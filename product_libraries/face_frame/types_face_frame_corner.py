@@ -69,6 +69,9 @@ PART_ROLE_CORNER_TRAY_DIVIDER = 'CORNER_TRAY_DIVIDER'
 PART_ROLE_CORNER_MID_RAIL = 'CORNER_MID_RAIL'
 PART_ROLE_CORNER_FALSE_FRONT = 'CORNER_FALSE_FRONT'
 PART_ROLE_CORNER_SHELF = 'CORNER_SHELF'
+# Clips the pie-cut shelves: they stop at the inside face of the angled
+# back, where the back cutter stops at its outside face.
+PART_ROLE_CORNER_SHELF_CUTTER = 'CORNER_SHELF_CUTTER'
 # Tambour garage door: a static slat-stack mesh filling a GARAGE
 # section's opening just behind the face frame. Rebuilt (mesh data)
 # every recalc; created / wiped with the other section parts.
@@ -942,6 +945,7 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         height = cab_props.height
         t = cab_props.material_thickness
         active = clip > 0.0
+        self._clip_pie_cut_shelves(clip, height, t)
 
         # Enable / disable the clip boolean on every part that carries
         # one: the four fixed crossing parts plus any open-section
@@ -974,29 +978,9 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                 angled.hide_render = True
             return
 
-        inv = 1.0 / math.sqrt(2.0)
         clip_len = clip * math.sqrt(2.0)
-        margin = inch(2.0)
-
-        # Cutter: box rotated 45 deg, near face on the clip line, growing
-        # in local -X along the line and local +Y toward the rear corner.
         if cutter is not None:
-            origin_x = clip + margin * inv
-            origin_y = margin * inv
-            cage_x = clip_len + 2.0 * margin
-            cage_y = clip * inv + margin
-            cage_z = height + 2.0 * margin
-            cutter.location = (origin_x, origin_y, -margin)
-            cutter.rotation_euler = (0.0, 0.0, math.radians(45.0))
-            _set_mod_inputs(cutter, cutter.home_builder.mod_name, (
-                ('Dim X', cage_x),
-                ('Dim Y', cage_y),
-                ('Dim Z', cage_z),
-                ('Mirror X', True),
-                ('Mirror Y', False),
-                ('Mirror Z', False),
-                ('Show Cage', True),
-            ))
+            self._place_back_cutter(cutter, clip, height)
 
         # Angled back: vertical panel on the clip line. Built like the
         # wall-side backs (Length along Z); the -45 deg Z rotation aligns
@@ -1014,6 +998,59 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                 ('Width', clip_len),
                 ('Thickness', t),
             ))
+
+    @staticmethod
+    def _place_back_cutter(cutter, clip, height):
+        """Cutter: box rotated 45 deg, near face on the line from
+        (clip, 0) to (0, -clip), growing in local -X along the line and
+        local +Y toward the rear corner."""
+        inv = 1.0 / math.sqrt(2.0)
+        margin = inch(2.0)
+        cutter.location = (clip + margin * inv, margin * inv, -margin)
+        cutter.rotation_euler = (0.0, 0.0, math.radians(45.0))
+        _set_mod_inputs(cutter, cutter.home_builder.mod_name, (
+            ('Dim X', clip * math.sqrt(2.0) + 2.0 * margin),
+            ('Dim Y', clip * inv + margin),
+            ('Dim Z', height + 2.0 * margin),
+            ('Mirror X', True),
+            ('Mirror Y', False),
+            ('Mirror Z', False),
+            ('Show Cage', True),
+        ))
+
+    def _clip_pie_cut_shelves(self, clip, height, t):
+        """Clip the pie-cut shelves at the inside face of the angled
+        back. Cutter and booleans are made as they are first needed, so a
+        cabinet saved without them gets them on its next recalc."""
+        active = clip > 0.0
+        shelves = [c for c in self.obj.children
+                   if c.get('hb_part_role') == PART_ROLE_CORNER_SHELF
+                   and c.get('hb_face_frame_side') == 'PIE']
+        cutter = next((c for c in self.obj.children
+                       if c.get('hb_part_role')
+                       == PART_ROLE_CORNER_SHELF_CUTTER), None)
+        if active and shelves:
+            if cutter is None:
+                cage = GeoNodeCage()
+                cage.create('Clip Shelf Cutter')
+                cutter = cage.obj
+                cutter.parent = self.obj
+                cutter['hb_part_role'] = PART_ROLE_CORNER_SHELF_CUTTER
+                cutter.hide_viewport = True
+            self._place_back_cutter(cutter, clip + t * math.sqrt(2.0),
+                                    height)
+        for shelf in shelves:
+            mod = shelf.modifiers.get('Clip Back Cut')
+            if mod is None:
+                if not active:
+                    continue
+                mod = shelf.modifiers.new(name='Clip Back Cut',
+                                          type='BOOLEAN')
+                mod.operation = 'DIFFERENCE'
+            if active:
+                mod.object = cutter
+            mod.show_viewport = active
+            mod.show_render = active
 
     def _build_clip_back_parts(self):
         """Create the clip-back cutter and angled back panel, and attach
@@ -1809,8 +1846,8 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
                                   depth, width, t, fft, ld, rd,
                                   fflo, ffro, l_scribe, r_scribe):
         """Stack the section's pie-cut CORNER_SHELF parts evenly and size /
-        notch them to match the Top / Bottom panels (same Length / Width
-        and Front Notch formulas). No-op if qty <= 0 or the section is too
+        notch them to match the front of the Top / Bottom panels. At the
+        rear they stop at the inside faces of the backs. No-op if qty <= 0 or the section is too
         short to fit the shelves.
         """
         if qty <= 0:
@@ -1832,10 +1869,10 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             # before the interior tag existed pick it up in old blends.
             shelf['IS_FACE_FRAME_INTERIOR_PART'] = True
             z_shelf = sec_z0 + (k + 1) * gap + k * solver.SHELF_THICKNESS
-            shelf.location = (0.0, 0.0, z_shelf)
+            shelf.location = (t, -t, z_shelf)
             _set_mod_inputs(shelf, shelf.home_builder.mod_name, (
-                ('Length', depth - t - fflo - l_scribe),
-                ('Width', width - t - ffro - r_scribe),
+                ('Length', depth - 2.0 * t - fflo - l_scribe),
+                ('Width', width - 2.0 * t - ffro - r_scribe),
                 ('Thickness', solver.SHELF_THICKNESS),
             ))
             _set_mod_inputs(shelf, 'Front Notch', (
