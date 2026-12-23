@@ -20,7 +20,8 @@ Refrigerator Changes lists it against what is there now.
 import json
 
 import bpy
-from bpy.props import BoolProperty, FloatProperty, StringProperty
+from bpy.props import (BoolProperty, CollectionProperty, FloatProperty,
+                       IntProperty, StringProperty)
 
 from .. import solver_face_frame, types_face_frame
 from ....units import inch, meter_to_inch
@@ -240,9 +241,11 @@ def _snapshot(bay, opening):
 _SHELVES = ('ADJUSTABLE_SHELF', 'HALF_DEPTH_SHELF', 'QUARTER_DEPTH_SHELF')
 
 
-def add(root, bay, opening, height, width=0.0, cleats=False):
+def add(root, bay, opening, height, width=0.0, cleats=False, fillers=None):
     """Make ``opening`` a refrigerator opening. ``width`` 0 fills the
-    opening. The caller suspends the recalc."""
+    opening. ``fillers`` None adds them when the refrigerator is narrower
+    than the opening; False fills the opening whatever the width. The
+    caller suspends the recalc."""
     from . import ops_cabinet
     if not is_refrigerator(opening):
         opening[STASH] = json.dumps(_snapshot(bay, opening))
@@ -275,8 +278,10 @@ def add(root, bay, opening, height, width=0.0, cleats=False):
     op.appliance_kind = 'REFRIGERATOR'
     op.appliance_fit = 'FILLERS'
     op.set_appliance_width = True
-    op.appliance_width = width if width > 0.0 else clear
-    op.include_fillers = clear - op.appliance_width > FILLER_MIN
+    if fillers is False or width <= 0.0:
+        width = clear
+    op.appliance_width = width
+    op.include_fillers = clear - width > FILLER_MIN
     op.add_cleats = cleats
     types_face_frame.recalculate_face_frame_cabinet(root)
 
@@ -346,6 +351,8 @@ _APPLIANCE_ROWS = (
     ('include_fillers', "Include Fillers", _yes),
     ('add_cleats', "Add Cleats", _yes),
 )
+# Listed for every bay, changed or not: bays can hold different ones.
+_ALWAYS_LISTED = ('appliance_width', 'include_fillers')
 _FRONT_ROWS = (
     ('hinge_side', "Hinge Side", None),
     ('is_tilt_out', "Tilt-Out", _yes),
@@ -367,8 +374,8 @@ def changes(opening):
     op = opening.face_frame_opening
     out = []
 
-    def row(tab, label, before, now):
-        if before != now:
+    def row(tab, label, before, now, always=False):
+        if always or before != now:
             out.append((tab, label, before, now))
 
     row("Bay", "Kick Height",
@@ -397,7 +404,7 @@ def changes(opening):
                 return text(v) if text else _label(op, field, v)
             row("Opening", label,
                 value(old_op[field]) if applied else "Not set",
-                value(getattr(op, field)))
+                value(getattr(op, field)), always=field in _ALWAYS_LISTED)
     if was['shelves']:
         left = sum(it.kind in _SHELVES for it in op.interior_items)
         row("Opening", "Interior Shelves", str(len(was['shelves'])),
@@ -482,6 +489,41 @@ def summary(root):
 
 # ---- Operators --------------------------------------------------------------
 
+def _row_width_changed(self, context):
+    self.fillers = self.clear - self.width > FILLER_MIN
+
+
+class HB_PG_refrigerator_bay(bpy.types.PropertyGroup):
+    """One bay's refrigerator in the Add Refrigerator window."""
+    number: IntProperty()  # type: ignore
+    opening_name: StringProperty()  # type: ignore
+    clear: FloatProperty(unit='LENGTH')  # type: ignore
+    width: FloatProperty(
+        name="Appliance Width",
+        description="Width of this bay's refrigerator. Typing one narrower "
+                    "than the opening turns its fillers on",
+        min=inch(6.0), unit='LENGTH', precision=4,
+        update=_row_width_changed,
+    )  # type: ignore
+    fillers: BoolProperty(
+        name="Fillers",
+        description="Add a filler on each side for the difference between "
+                    "the refrigerator and this opening. Off, the "
+                    "refrigerator fills the opening",
+        default=False,
+    )  # type: ignore
+
+
+def _every_bay_changed(self, context):
+    """The width typed for the picked bay goes along to its row, and
+    back."""
+    for row in self.bays:
+        if row.opening_name == self.opening_name:
+            if self.all_bays:
+                row.width = self.width
+            else:
+                self.width = row.width if row.fillers else row.clear
+
 
 class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
     bl_idname = "hb_face_frame.add_refrigerator"
@@ -517,14 +559,36 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
     )  # type: ignore
     all_bays: BoolProperty(
         name="Every Bay",
-        description="Do the lowest opening of every bay in the cabinet. "
-                    "The other bays' refrigerators fill their openings",
-        default=False, options={'SKIP_SAVE'},
+        description="Do the lowest opening of every bay in the cabinet, "
+                    "each with its own refrigerator width and fillers",
+        default=False, options={'SKIP_SAVE'}, update=_every_bay_changed,
     )  # type: ignore
+    # Filled in by invoke. Without rows the other bays' refrigerators
+    # fill their openings.
+    bays: CollectionProperty(type=HB_PG_refrigerator_bay,
+                             options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
 
     @classmethod
     def poll(cls, context):
         return target(context.active_object) is not None
+
+    def fill_bays(self, root):
+        """A row for every bay that can take a refrigerator, starting at
+        its opening's width with no fillers, or as it is when the bay
+        already has one."""
+        self.bays.clear()
+        for number, bay in enumerate(_bays(root), 1):
+            low = lowest_opening(bay)
+            if target(low) is None:
+                continue
+            row = self.bays.add()
+            row.number = number
+            row.opening_name = low.name
+            row.clear = bay.face_frame_bay.width
+            op = low.face_frame_opening
+            row.width = (op.appliance_width
+                         if is_refrigerator(low) and op.include_fillers
+                         else row.clear)
 
     def _target(self, context):
         return target(bpy.data.objects.get(self.opening_name)
@@ -541,6 +605,7 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
         most = tallest(bay, opening)
         if most is not None:
             self.height = min(self.height, most)
+        self.fill_bays(root)
         return context.window_manager.invoke_props_dialog(self, width=320)
 
     def draw(self, context):
@@ -553,11 +618,31 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
         col.use_property_decorate = False
         if _rows(opening):
             col.prop(self, 'height')
-        col.prop(self, 'width')
+        if not self.all_bays:
+            col.prop(self, 'width')
         col.prop(self, 'cleats')
         if len(_bays(root)) > 1:
             col.prop(self, 'all_bays')
+            if self.all_bays:
+                self._draw_bays(col, len(_bays(root)))
         col.prop(self, 'show_changes')
+
+    def _draw_bays(self, col, count):
+        box = col.box().column(align=True)
+        box.use_property_split = False
+        for row in self.bays:
+            line = box.split(factor=0.2)
+            line.label(text="Bay %d" % row.number)
+            line = line.split(factor=0.6)
+            line.prop(row, 'width', text="")
+            line.prop(row, 'fillers')
+        if any(not row.fillers and abs(row.clear - row.width) > FILLER_MIN
+               for row in self.bays):
+            box.label(text="With fillers off it fills the opening",
+                      icon='INFO')
+        if len(self.bays) < count:
+            box.label(text="A bay with no single opening at the bottom "
+                           "is left alone", icon='INFO')
 
     def execute(self, context):
         found = self._target(context)
@@ -565,7 +650,15 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
             self.report({'WARNING'}, "Select the lowest opening of a bay")
             return {'CANCELLED'}
         root, bay, opening = found
-        jobs = [(bay, opening, self.width)]
+        rows = ({row.opening_name: row for row in self.bays}
+                if self.all_bays else {})
+
+        def job(bay, opening, width):
+            row = rows.get(opening.name)
+            return (bay, opening, width if row is None else row.width,
+                    None if row is None else row.fillers)
+
+        jobs = [job(bay, opening, self.width)]
         skipped = 0
         if self.all_bays:
             for other in _bays(root):
@@ -575,9 +668,9 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
                 if target(low) is None:
                     skipped += 1
                     continue
-                jobs.append((other, low, 0.0))
+                jobs.append(job(other, low, 0.0))
         # Nothing is written until every bay is known to take it.
-        for b, o, _w in jobs:
+        for b, o, _w, _f in jobs:
             most = tallest(b, o)
             if most is not None and self.height > most + 1e-5:
                 self.report({'ERROR'},
@@ -586,8 +679,8 @@ class hb_face_frame_OT_add_refrigerator(bpy.types.Operator):
                             % (_fmt(self.height), _fmt(max(most, 0.0))))
                 return {'CANCELLED'}
         with types_face_frame.suspend_recalc():
-            for b, o, w in jobs:
-                add(root, b, o, self.height, w, self.cleats)
+            for b, o, w, f in jobs:
+                add(root, b, o, self.height, w, self.cleats, f)
         note = ("; %d bay(s) left alone, with no single opening at the "
                 "bottom" % skipped if skipped else "")
         self.report({'INFO'}, "Refrigerator added to %d opening(s)%s"
@@ -898,6 +991,7 @@ def draw_menu_items(layout, context):
 
 
 classes = (
+    HB_PG_refrigerator_bay,
     hb_face_frame_OT_add_refrigerator,
     hb_face_frame_OT_refrigerator_changes,
     hb_face_frame_OT_remove_refrigerator,
