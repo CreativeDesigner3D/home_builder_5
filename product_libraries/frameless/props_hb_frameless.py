@@ -1704,12 +1704,21 @@ def _cabinets_wearing_style(style):
     return found
 
 
+def _settle_ends(cabinet_obj):
+    """Ask for the cabinet's finished ends to be read again: which kind
+    one gets goes by the boards the style is cut from."""
+    from . import exposure
+    for scene in cabinet_obj.users_scene:
+        exposure.request(scene)
+
+
 def update_style_materials(self, context):
     """A material pick repaints every cabinet wearing this style, so
     the room follows the dropdown rather than waiting on Update
     Cabinets. Materials only -- nothing moves."""
     for obj in _cabinets_wearing_style(self):
         self.apply_materials_to_cabinet(obj)
+        _settle_ends(obj)
     _repaint_appliance_panels(self)
     # A slot now cut from another material takes that material's
     # library thickness; one now cut from the exterior material takes
@@ -2295,11 +2304,15 @@ class Frameless_Cabinet_Style(PropertyGroup):
         return (thickness_material(self, 'front')
                 == thickness_material(self, 'exterior'))
 
+    def interior_is_prefinished_ply(self):
+        """True when the interior is one of the prefinished plywoods."""
+        return self.interior_sheet_material in INTERIOR_SHEET_MATERIALS
+
     def exterior_two_sided(self):
         """True when a part is the exterior or the interior material
         right through: the exterior is a board made the same both faces,
         or the interior is a prefinished plywood, which is too."""
-        if self.interior_sheet_material in INTERIOR_SHEET_MATERIALS:
+        if self.interior_is_prefinished_ply():
             return True
         if self.sheet_material == CUSTOM_MATERIAL:
             return bool(self.custom_two_sided)
@@ -2425,6 +2438,7 @@ class Frameless_Cabinet_Style(PropertyGroup):
         #Update all cabinet parts with correct materials
         self.apply_materials_to_cabinet(cabinet_obj)
         push_cabinet_thickness(self, cabinet_obj)
+        _settle_ends(cabinet_obj)
 
         #Update cabinet door and drawer front overlays
         for child in cabinet_obj.children_recursive:
