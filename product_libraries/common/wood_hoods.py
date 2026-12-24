@@ -39,6 +39,10 @@ HOOD_CUSTOM_PROP = "WOOD_HOOD_CUSTOM_OPTS"
 # it can be reverted to parametric one part at a time. See snapshot_hood_part.
 HOOD_SNAPSHOT_PROP = "HOOD_PARAMETRIC_SNAPSHOT"
 HOOD_MATERIAL = inch(0.75)
+# The top is box top stock, held down from the top of the hood so its sides
+# and front can be scribed to the ceiling.
+HOOD_TOP_MATERIAL = inch(0.5)
+HOOD_TOP_SCRIBE = inch(0.5)
 # Loose (removable) hood bottom: it rests on a cleat along each side and
 # is cut this much under the opening, overall, so it lifts out.
 HOOD_CLEAT_HEIGHT = inch(0.75)
@@ -188,7 +192,7 @@ def _mantle_parts(hood_obj, band, depth, full_left=False, full_right=False,
 
 def _build_hood_box(hood_obj, bottom_band=0.0, top_crown=0.0, band_proj=0.0,
                     include_front=True, include_left_side=True,
-                    include_right_side=True, top_scribe=0.0, back=0.0,
+                    include_right_side=True, top_scribe=HOOD_TOP_SCRIBE, back=0.0,
                     mantle_front=True):
     """Core box carcass: full left/right sides, a top cap inset between
     them, and an applied front -- full width, in front of the sides and
@@ -239,7 +243,7 @@ def _build_hood_box(hood_obj, bottom_band=0.0, top_crown=0.0, band_proj=0.0,
     top.driver_location('z', 'dim_z - %f' % scribe, [dim_z])
     top.driver_input("Length", 'dim_x - %f' % two_mt, [dim_x])
     top.driver_input("Width", 'dim_y - %f' % (mt + bk), [dim_y])
-    top.set_input("Thickness", mt)
+    top.set_input("Thickness", HOOD_TOP_MATERIAL)
     top.set_input("Mirror Y", True)
     top.set_input("Mirror Z", True)
 
@@ -421,11 +425,11 @@ def _build_angled(hood_obj, top_depth_in, top_crown=0.0, bottom_band=0.0):
                [(mt, -D, fz), (W - mt, -D, fz),
                 (W - mt, -td, body_top), (mt, -td, body_top)],
                [(0, 1, 2, 3)])
-    # Top cap.
-    _mesh_part(hood_obj, "Hood Top",
-               [(mt, -td, body_top), (W - mt, -td, body_top),
-                (W - mt, 0.0, body_top), (mt, 0.0, body_top)],
-               [(0, 1, 2, 3)])
+    # Top, held down by the scribe and cut square to the front there.
+    z_cap = body_top - HOOD_TOP_SCRIBE
+    cap_d = td + (D - td) * HOOD_TOP_SCRIBE / body_top
+    _mesh_box(hood_obj, "Hood Top", mt, W - mt, -cap_d, 0.0,
+              z_cap - HOOD_TOP_MATERIAL, z_cap)
     if bottom_band > 0.0:
         _mesh_box(hood_obj, "Hood Bottom Band",
                   0.0, W, -D - inch(2), 0.0, 0.0, bottom_band)
@@ -458,7 +462,7 @@ _CUSTOM_DEFAULTS = {
     'top_width': inch(24.0),
     'top_height': 0.0,              # straight section at the top of an
     #                                 angled hood; 0 = angle runs to the top
-    'top_scribe': inch(0.5),        # drop the top cap below the sides/front,
+    'top_scribe': HOOD_TOP_SCRIBE,  # drop the top cap below the sides/front,
     #                                 leaving a trimmable scribe at the ceiling
     'include_back': True,           # 3/4" back panel between the sides
     'include_mantle': False,        # projecting band at the bottom
@@ -2126,10 +2130,9 @@ def _build_custom_angled(hood_obj, opts):
     else:
         cap_x = prof.x_in_at(z_cap) + mt
         cap_y = prof.y_at(z_cap) + setback
-    _mesh_part(hood_obj, "Hood Top",
-               [(cap_x, cap_y, z_cap), (W - cap_x, cap_y, z_cap),
-                (W - cap_x, -bk, z_cap), (cap_x, -bk, z_cap)],
-               [(0, 1, 2, 3)])
+    # Cut square, so on a slope it is sized to its upper face.
+    _mesh_box(hood_obj, "Hood Top", cap_x, W - cap_x, cap_y, -bk,
+              z_cap - HOOD_TOP_MATERIAL, z_cap)
     if bk > 0.0:
         # Back between the sides, against the wall, from the hood bottom
         # up to the top cap (following the side taper).
