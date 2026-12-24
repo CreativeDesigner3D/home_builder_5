@@ -4627,6 +4627,22 @@ class FaceFrameCabinet(GeoNodeCage):
         # over its width. Also last, on the rails' final size and place.
         self._apply_fit_rail_cuts(layout)
 
+        self._hide_cutters()
+
+    def _hide_cutters(self):
+        """Keep the boolean cutters out of sight. They are built hidden,
+        but unhiding a cabinet's parts can leave one showing as a loose
+        shape along the frame, so every rebuild hides them again."""
+        for child in self.obj.children:
+            if not str(child.get('hb_part_role') or '').endswith('_CUTTER'):
+                continue
+            if not child.hide_viewport:
+                child.hide_viewport = True
+            if not child.hide_render:
+                child.hide_render = True
+            if child.display_type != 'WIRE':
+                child.display_type = 'WIRE'
+
 
     # ------------------------------------------------------------------
     # Round-top doors: the face frame follows the arc
