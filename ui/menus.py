@@ -584,6 +584,18 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
     opened_lengths = (0.0, 0.0, 0.0)
     # Set As Default came up ticked because everything matched the default.
     opened_as_default = False
+    # Every input check() writes, as the dialog found it; Cancel and Esc
+    # put these back.
+    LIVE_INPUTS = (
+        'Tick Length', 'Tick Thickness', 'Line Thickness', 'Text Size',
+        'Leader Length', 'Leader Extra Start', 'Leader Extra End',
+        'Extend Line', 'Align Text To Curve', 'Offset Text From Line',
+        'Offset Text Amount', 'Flip Arrows', 'Flip Text', 'Decimals',
+        'Additional Text', 'Additional Text Line Spacing',
+        'Additional Text Y Offset', 'Additional Text X Offset',
+        'Additional Text Size', 'Replace Text', 'Offset Text X Amount',
+        'Bold Text', 'Italic Text')
+    opened_inputs = None
 
     @classmethod
     def poll(cls, context):
@@ -650,6 +662,15 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         if context.area:
             context.area.tag_redraw()
         return {'FINISHED'}
+
+    def cancel(self, context):
+        """Cancel / Esc: undo what check() previewed on the dimension."""
+        if self.dimension is None or not self.opened_inputs:
+            return
+        for name, value in self.opened_inputs.items():
+            self.dimension.set_input(name, value)
+        if context.area:
+            context.area.tag_redraw()
 
     def check(self, context):
         """Live-apply the dialog values to the active dimension so edits
@@ -742,6 +763,9 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
             hb_types.dimension_node_group(context.object))
         self.dimension = hb_types.GeoNodeDimension(context.object)
         d = self.dimension
+        self.opened_inputs = {name: d.get_input(name)
+                              for name in self.LIVE_INPUTS
+                              if d.has_input(name)}
         if d.has_input('Bold Text'):
             self.text_bold = bool(d.get_input('Bold Text'))
             self.text_italic = bool(d.get_input('Italic Text'))
