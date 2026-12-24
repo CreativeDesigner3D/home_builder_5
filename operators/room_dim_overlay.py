@@ -905,6 +905,8 @@ class home_builder_OT_edit_room_dim_label(bpy.types.Operator):
     bl_options = {'INTERNAL', 'UNDO'}
 
     target_name: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
+    # The label as shown, for a typed value that starts with + or -.
+    current: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
     kind: bpy.props.EnumProperty(
         items=[('CAGE_W', "Width", ""), ('CAGE_H', "Height", ""),
                ('CAGE_SILL', "Sill Height", ""),
@@ -929,7 +931,7 @@ class home_builder_OT_edit_room_dim_label(bpy.types.Operator):
         if bpy.data.objects.get(self.target_name) is None:
             return {'CANCELLED'}
         _edit = {'name': self.target_name, 'kind': self.kind, 'typed': "",
-                 'owner': id(self)}
+                 'current': self.current, 'owner': id(self)}
         context.window_manager.modal_handler_add(self)
         context.window.cursor_set('TEXT')
         context.area.tag_redraw()
@@ -960,7 +962,7 @@ class home_builder_OT_edit_room_dim_label(bpy.types.Operator):
         if event.type in {'RET', 'NUMPAD_ENTER'}:
             typed = _edit['typed']
             obj = bpy.data.objects.get(self.target_name)
-            if not typed:
+            if not typed or hb_placement.is_unfinished_sum(typed):
                 self._finish(context)
                 return {'FINISHED'}
             value = parse_distance(typed)
@@ -994,7 +996,8 @@ class home_builder_OT_edit_room_dim_label(bpy.types.Operator):
             # The unshifted +/= key, so a compound needs no Shift.
             ch = '+'
         if ch and ch in _INPUT_CHARS:
-            _edit['typed'] += ch
+            _edit['typed'] = hb_placement.start_from_current(
+                _edit['typed'], ch, _edit['current'])
             context.area.tag_redraw()
             return {'RUNNING_MODAL'}
 
@@ -1043,7 +1046,7 @@ class home_builder_OT_room_dim_label_click(bpy.types.Operator):
         labels = (snap['labels'] if snap is not None
                   else compute_labels(context, context.region,
                                       context.region_data))
-        for name, kind, rect, _text in labels:
+        for name, kind, rect, text in labels:
             x, y, w, h = rect
             if not (x <= mx <= x + w and y <= my <= y + h):
                 continue
@@ -1055,7 +1058,8 @@ class home_builder_OT_room_dim_label_click(bpy.types.Operator):
                 bpy.ops.home_builder.toggle_entry_door(target_name=name)
                 return {'FINISHED'}
             bpy.ops.home_builder.edit_room_dim_label(
-                'INVOKE_DEFAULT', target_name=name, kind=kind)
+                'INVOKE_DEFAULT', target_name=name, kind=kind,
+                current=text)
             return {'FINISHED'}
         return {'PASS_THROUGH'}
 

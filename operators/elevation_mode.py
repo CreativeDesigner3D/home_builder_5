@@ -69,6 +69,7 @@ from mathutils import Vector, Euler, Matrix
 from mathutils.geometry import intersect_line_plane
 from bpy_extras import view3d_utils
 
+from .. import hb_placement
 from .. import hb_types
 from .. import hb_utils
 from .. import units
@@ -9255,7 +9256,8 @@ def _edit_begin(d):
     global _edit
     if _edit is not None:
         _edit.update({'key': d['key'], 'target': d['target'],
-                      'value': d['value'], 'typed': ""})
+                      'value': d['value'], 'current': d['text'],
+                      'typed': ""})
 
 
 _INPUT_CHARS = set("0123456789./-+'\" ")
@@ -9271,6 +9273,7 @@ class home_builder_OT_elevation_edit_dim(bpy.types.Operator):
     def invoke(self, context, event):
         global _edit
         _edit = {'key': None, 'target': None, 'value': 0.0, 'typed': "",
+                 'current': "",
                  'owner': id(self)}
         context.window_manager.modal_handler_add(self)
         context.window.cursor_set('TEXT')
@@ -9299,7 +9302,8 @@ class home_builder_OT_elevation_edit_dim(bpy.types.Operator):
         if event.type in {'RET', 'NUMPAD_ENTER'}:
             typed = _edit['typed']
             target, current = _edit['target'], _edit['value']
-            if not typed or target is None:
+            if (not typed or target is None
+                    or hb_placement.is_unfinished_sum(typed)):
                 self._finish(context)
                 return {'CANCELLED'}
             from ..product_libraries.face_frame import dim_edit_overlay as ff
@@ -9321,7 +9325,8 @@ class home_builder_OT_elevation_edit_dim(bpy.types.Operator):
         if ch == '=':
             ch = '+'
         if ch and ch in _INPUT_CHARS:
-            _edit['typed'] += ch
+            _edit['typed'] = hb_placement.start_from_current(
+                _edit['typed'], ch, _edit['current'])
             context.area.tag_redraw()
         return {'RUNNING_MODAL'}
 

@@ -316,6 +316,39 @@ def evaluate_typed_expression(text, unit_metres=None):
     except (ValueError, ZeroDivisionError, RecursionError):
         return None
 
+
+# A typed value that starts with + or - works from the size already
+# there: the field picks that size up, so "+ 2" on a 24" label reads
+# '24" + 2'.
+
+def start_from_current(typed, ch, current):
+    """What a label's field holds once ``ch`` is typed. ``current`` is
+    the text the label shows; a leading + or - brings its size in."""
+    if typed or ch not in ('+', '-') or not current:
+        return typed + ch
+    found = []
+    pos = 0
+    while pos < len(current):
+        m = (_FEET_INCHES_RE.match(current, pos)
+             or _LITERAL_RE.match(current, pos))
+        if m:
+            found.append(m.group(0).strip())
+            pos = m.end()
+        else:
+            pos += 1
+    # Only when the label shows one size, and no more than that size.
+    if len(found) != 1:
+        return typed + ch
+    return "%s %s " % (found[0], ch)
+
+
+def is_unfinished_sum(typed):
+    """True when the field holds a size and a + or - with nothing after
+    it, so there is nothing to change yet."""
+    text = typed.rstrip()
+    return (text[-1:] in ('+', '-')
+            and evaluate_typed_expression(text[:-1], 1.0) is not None)
+
 # Keys that trigger number input
 NUMBER_KEYS = {
     'ZERO': '0', 'ONE': '1', 'TWO': '2', 'THREE': '3', 'FOUR': '4',

@@ -841,6 +841,8 @@ class hb_frameless_OT_edit_dim_label(bpy.types.Operator):
     bl_options = {'INTERNAL', 'UNDO'}
 
     target_name: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
+    # The label as shown, for a typed value that starts with + or -.
+    current: bpy.props.StringProperty(options={'HIDDEN'})  # type: ignore
     kind: bpy.props.EnumProperty(
         items=[('CAB_W', "Cabinet Width", ""),
                ('CAB_H', "Cabinet Height", ""),
@@ -856,7 +858,7 @@ class hb_frameless_OT_edit_dim_label(bpy.types.Operator):
         if bpy.data.objects.get(self.target_name) is None:
             return {'CANCELLED'}
         _edit = {'name': self.target_name, 'kind': self.kind, 'typed': "",
-                 'owner': id(self)}
+                 'current': self.current, 'owner': id(self)}
         context.window_manager.modal_handler_add(self)
         context.window.cursor_set('TEXT')
         context.area.tag_redraw()
@@ -894,7 +896,7 @@ class hb_frameless_OT_edit_dim_label(bpy.types.Operator):
             typed = _edit['typed']
             obj = bpy.data.objects.get(self.target_name)
             value = parse_distance(typed) if typed else None
-            if not typed:
+            if not typed or hb_placement.is_unfinished_sum(typed):
                 # Enter on an empty buffer keeps the current value.
                 self._finish(context)
                 return {'FINISHED'}
@@ -960,7 +962,8 @@ class hb_frameless_OT_edit_dim_label(bpy.types.Operator):
             # The unshifted +/= key, so a compound needs no Shift.
             ch = '+'
         if ch and ch in _INPUT_CHARS:
-            _edit['typed'] += ch
+            _edit['typed'] = hb_placement.start_from_current(
+                _edit['typed'], ch, _edit['current'])
             context.area.tag_redraw()
             return {'RUNNING_MODAL'}
 
@@ -1003,7 +1006,7 @@ class hb_frameless_OT_dim_label_click(bpy.types.Operator):
         except Exception:
             pass
         mx, my = event.mouse_region_x, event.mouse_region_y
-        for name, kind, editable, _locked, rect, _text in compute_labels(
+        for name, kind, editable, _locked, rect, text in compute_labels(
                 context, context.region, context.region_data):
             x, y, w, h = rect
             if not (x <= mx <= x + w and y <= my <= y + h):
@@ -1011,7 +1014,8 @@ class hb_frameless_OT_dim_label_click(bpy.types.Operator):
             if not editable:
                 return {'PASS_THROUGH'}
             bpy.ops.hb_frameless.edit_dim_label(
-                'INVOKE_DEFAULT', target_name=name, kind=kind)
+                'INVOKE_DEFAULT', target_name=name, kind=kind,
+                current=text)
             return {'FINISHED'}
         return {'PASS_THROUGH'}
 
