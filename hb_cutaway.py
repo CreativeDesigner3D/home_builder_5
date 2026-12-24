@@ -49,6 +49,14 @@ _bridges = {}           # scene name -> (gen, the walls: see _bridge_info)
 _last = {}              # scene name -> the view and gen last applied
 _rendering = False      # a render has its own cut: the view's waits
 
+# Set by an add-on built on this one, for parts that run along several
+# walls as one object (a crown round a corner): something with
+#   cut(scene, view_layer, walls, render) - show those parts without their
+#       stretches along the cut walls; returns the objects it replaced,
+#       to be hidden, and False when it wants to be asked again shortly
+#   whole(scene, render) - put away whatever it showed in their place
+runs = None
+
 
 def is_on(scene):
     return scene is not None and bool(getattr(scene, 'hb_cutaway', False))
@@ -410,6 +418,32 @@ def wanted(scene, view):
     return hide
 
 
+def _cut_runs(scene, view_layer, want, render=False):
+    """Add to want the parts that `runs` shows in pieces. False when it
+    is to be asked again."""
+    if runs is None:
+        return True
+    try:
+        replaced, settled = runs.cut(
+            scene, view_layer, {o for o in want if o.get('IS_WALL_BP')}, render)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        return True
+    want |= replaced
+    return settled
+
+
+def _whole_runs(scene, render=False):
+    if runs is None:
+        return
+    try:
+        runs.whole(scene, render)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+
+
 def cut_key(scene, view_layer):
     """The mark Cutaway leaves on what it hid in one scene's view layer.
     Room scenes show the same wall objects as the house scene, each in
@@ -426,8 +460,9 @@ def hid(obj, scene, view_layer):
 
 def apply(scene, view_layer, view):
     """Hide what the view hides, and show again what it no longer does
-    (only what this hid)."""
+    (only what this hid). False when it is to be applied again shortly."""
     want = wanted(scene, view) if view is not None else set()
+    settled = _cut_runs(scene, view_layer, want)
     objects = view_layer.objects
     key = cut_key(scene, view_layer)
     for obj in scene.objects:
@@ -443,6 +478,7 @@ def apply(scene, view_layer, view):
             obj.pop(key, None)
             obj.pop(CUT_KEY, None)
     _cut_instances(scene, view_layer, view, want)
+    return settled
 
 
 def restore(scene, view_layer=None):
@@ -461,6 +497,7 @@ def restore(scene, view_layer=None):
             del obj[CUT_KEY]
     for obj in list(scene.objects):
         show_source(obj)
+    _whole_runs(scene)
     _last.pop(scene.name, None)
 
 
@@ -703,6 +740,7 @@ def hide_for_render(scene, camera=None):
     _rendering = True
     view = _camera_view(camera)
     want = wanted(scene, view)
+    _cut_runs(scene, scene.view_layers[0], want, render=True)
     _cut_instances(scene, scene.view_layers[0], view, want)
     for obj in want:
         if not obj.hide_render and scene.objects.get(obj.name) is obj:
@@ -720,6 +758,7 @@ def show_after_render(scene):
         if obj.get(RENDER_KEY):
             obj.hide_render = False
             del obj[RENDER_KEY]
+    _whole_runs(scene, render=True)
 
 
 @contextlib.contextmanager
@@ -815,7 +854,8 @@ def _tick():
             if _last.get(scene.name) == key:
                 continue
             _last[scene.name] = key
-            apply(scene, window.view_layer, view)
+            if not apply(scene, window.view_layer, view):
+                _last.pop(scene.name, None)
     except Exception:
         import traceback
         traceback.print_exc()
