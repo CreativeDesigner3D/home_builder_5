@@ -23,17 +23,27 @@ def _path():
     return os.path.join(folder, _FILE_NAME) if folder else None
 
 
+# (path, modified time, contents) last read: panels ask on every redraw.
+_read = [None, None, {}]
+
+
 def load():
     """The saved defaults as a dict ({} when none or unreadable)."""
     path = _path()
-    if not path or not os.path.exists(path):
-        return {}
     try:
-        with open(path, encoding='utf-8') as f:
-            data = json.load(f)
-    except (OSError, ValueError):
+        stamp = os.stat(path).st_mtime_ns if path else None
+    except OSError:
+        stamp = None
+    if stamp is None:
         return {}
-    return data if isinstance(data, dict) else {}
+    if _read[:2] != [path, stamp]:
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        _read[:] = [path, stamp, data if isinstance(data, dict) else {}]
+    return dict(_read[2])
 
 
 def save(**values):
@@ -48,6 +58,7 @@ def save(**values):
             json.dump(data, f, indent=2)
     except OSError:
         return False
+    _read[:] = [None, None, {}]
     return True
 
 
@@ -104,3 +115,22 @@ def additional_text_placement():
                 float(data['additional_text_size']))
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def leader_extras():
+    """(start, end) extra length saved for a dimension's extension lines,
+    + toward what they measure and - short of it, or None when no default
+    has been saved."""
+    data = load()
+    try:
+        return (float(data['leader_extra_start']),
+                float(data['leader_extra_end']))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def is_leader_extras(start, end):
+    """True when (start, end) is the saved extension line default (none
+    saved counts as 0, 0)."""
+    saved = leader_extras() or (0.0, 0.0)
+    return _close(saved[0], start) and _close(saved[1], end)

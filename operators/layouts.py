@@ -1577,6 +1577,9 @@ class home_builder_layouts_OT_add_dimension(bpy.types.Operator, hb_placement.Dim
         """Finalize the dimension."""
         if self.preview_dim:
             self.preview_dim.set_decimal()
+            extras = hb_annotation_defaults.leader_extras()
+            if extras is not None:
+                hb_types.apply_default_leader_extras(self.preview_dim, *extras)
     
     def cancel_dimension(self, context):
         """Delete the preview dimension on cancel."""
@@ -1949,6 +1952,9 @@ class home_builder_layouts_OT_add_dimension_3d(bpy.types.Operator, hb_placement.
         """Finalize the dimension."""
         if self.preview_dim:
             self.preview_dim.set_decimal()
+            extras = hb_annotation_defaults.leader_extras()
+            if extras is not None:
+                hb_types.apply_default_leader_extras(self.preview_dim, *extras)
     
     def cancel_dimension(self, context):
         """Delete the preview dimension on cancel."""

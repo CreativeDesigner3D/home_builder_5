@@ -1528,6 +1528,40 @@ def set_leader_length_keep_extras(dim, leader_length):
     set_leader_extras_toward(dim, toward[0], toward[1], leader_length)
 
 
+# The (start, end) arm extras a default gave a dimension, + toward the
+# measured object. An arm that reads differently was set by hand.
+DIM_DEFAULT_EXTRAS_PROP = 'hb_default_leader_extras'
+
+
+def leader_extras_set_by_hand(dim):
+    """True when the arm extras are the user's own, not a default's."""
+    given = dim.obj.get(DIM_DEFAULT_EXTRAS_PROP)
+    given = tuple(given) if given is not None else (0.0, 0.0)
+    return any(abs(a - b) > 1e-5
+               for a, b in zip(get_leader_extras_toward(dim), given))
+
+
+def apply_default_leader_extras(dim, start, end):
+    """Give a dimension the default arm extras (+ toward the measured
+    object, in scene units), unless its arms were set by hand. A pull-back
+    never takes more than half the arm, so a dimension close to what it
+    measures keeps its extension lines. Returns True when applied."""
+    if leader_extras_set_by_hand(dim):
+        return False
+    obj = dim.obj
+    if not (start or end) and obj.get(DIM_DEFAULT_EXTRAS_PROP) is None:
+        return False
+    ensure_dimension_leader_extras(dimension_node_group(obj))
+    if not dim.has_input('Leader Extra Start'):
+        return False
+    scale = abs(obj.matrix_basis.to_scale()[0]) or 1.0
+    half = abs(dim.get_input('Leader Length') or 0.0) / 2.0
+    start, end = (max(v / scale, -half) for v in (start, end))
+    set_leader_extras_toward(dim, start, end)
+    obj[DIM_DEFAULT_EXTRAS_PROP] = (start, end)
+    return True
+
+
 DIMENSION_TEXT_GAP_NODE = 'Additional Text Gap'
 # The first version of the gap realized the arms into mesh, which page
 # text placement then measured as text. The current one keeps the arms

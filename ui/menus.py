@@ -526,7 +526,7 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         description="Apply the Leader Length and Extra Length values changed here to every selected dimension. Values left alone are not copied")  # type: ignore
     set_defaults: bpy.props.BoolProperty(
         name="Set As Default",
-        description="Save Text Size, Tick Length, Tick Thickness, Line Thickness, Extend Line and the Additional Text offset and size as this scene's defaults")  # type: ignore
+        description="Save Text Size, Tick Length, Tick Thickness, Line Thickness, Extend Line and the Additional Text offset and size as this scene's defaults, and the Extra Length Start and End as the default for every dimension")  # type: ignore
 
     # Opened for its text (a double-click): only the text settings, with a
     # switch to bring up the rest in the same window.
@@ -582,6 +582,8 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
     dimension = None
     # (leader length, start extra, end extra) the dialog opened with.
     opened_lengths = (0.0, 0.0, 0.0)
+    # Set As Default came up ticked because everything matched the default.
+    opened_as_default = False
 
     @classmethod
     def poll(cls, context):
@@ -633,6 +635,17 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
                 additional_text_y=self.additional_text_offset_y_amount,
                 additional_text_size=self.additional_text_size,
                 additional_text_from=hb_annotation_defaults.project_label())
+            # No extra length is not a default of its own unless it takes
+            # back one saved earlier.
+            if (self.leader_extra_start or self.leader_extra_end
+                    or hb_annotation_defaults.leader_extras() is not None):
+                hb_annotation_defaults.save(
+                    leader_extra_start=self.leader_extra_start,
+                    leader_extra_end=self.leader_extra_end)
+            # This one follows the default from here on.
+            if self.dimension is not None:
+                self.dimension.obj[hb_types.DIM_DEFAULT_EXTRAS_PROP] = (
+                    self.leader_extra_start, self.leader_extra_end)
 
         if context.area:
             context.area.tag_redraw()
@@ -644,6 +657,14 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         d = self.dimension
         if d is None:
             return True
+        if self.opened_as_default and any(
+                abs(a - b) > 1e-6 for a, b in zip(
+                    (self.leader_extra_start, self.leader_extra_end),
+                    self.opened_lengths[1:])):
+            # Adjusting this one dimension's arms is not a new default for
+            # every dimension; ticking the box again makes it one.
+            self.opened_as_default = False
+            self.set_defaults = False
         d.set_input('Tick Length', self.tick_length)
         d.set_input('Tick Thickness', self.tick_thickness)
         d.set_input('Line Thickness', self.line_thickness)
@@ -783,7 +804,10 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
             and hb_annotation_defaults.is_additional_text_placement(
                 self.additional_text_offset_x_amount,
                 self.additional_text_offset_y_amount,
-                self.additional_text_size))
+                self.additional_text_size)
+            and hb_annotation_defaults.is_leader_extras(
+                self.leader_extra_start, self.leader_extra_end))
+        self.opened_as_default = self.set_defaults
         return context.window_manager.invoke_props_dialog(self, width=400)
 
     def _draw_additional_text(self, layout):
@@ -876,11 +900,12 @@ class HOME_BUILDER_OT_show_dimension_properties(bpy.types.Operator):
         box = layout.box()
         row = box.row()
         row.prop(self, 'update_all_dimensions', text="Apply Sizes to All")
-        row.prop(self, 'set_defaults', text="Save Sizes & Text Offset as Default")
+        row.prop(self, 'set_defaults', text="Set As Default")
         if self.set_defaults:
             _draw_default_note(layout, 'additional_text', (
-                "OK with this checked makes these sizes this project's",
-                "default and the text offset the default in all projects"))
+                "OK with this checked makes these sizes this project's default,",
+                "and the Extra Length and text offset the default in all projects.",
+                "Dimensions whose Extra Length was set by hand keep it."))
 
 
 class HOME_BUILDER_MT_dimension_commands(bpy.types.Menu):
