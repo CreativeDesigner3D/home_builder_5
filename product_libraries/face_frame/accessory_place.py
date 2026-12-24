@@ -161,6 +161,9 @@ def check_fit(target, item):
     host = item.get('host')
     if host not in ops_cabinet._valid_accessory_hosts(target):
         opening = ops_cabinet._find_owning_opening(target)
+        if (opening is not None and ops_cabinet._valid_accessory_hosts(target)
+                == {'blind_corner_hardware'}):
+            return False, "Blind corner opening: takes blind corner hardware"
         front = (opening.face_frame_opening.front_type
                  if opening is not None else '')
         return False, "Doesn't go in a %s opening" % _front_word(front)

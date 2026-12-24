@@ -6280,13 +6280,35 @@ _ALL_ACCESSORY_HOSTS = {
 _accessory_section_items = []
 
 
+def _opening_at_blind_end(opening):
+    """Whether ``opening`` is in the bay next to a blind end of its
+    cabinet. The other bays of the run are ordinary openings."""
+    root = types_face_frame.find_cabinet_root(opening)
+    cab = getattr(root, 'face_frame_cabinet', None) if root is not None else None
+    if cab is None:
+        return False
+    left = getattr(cab, 'blind_left', False)
+    right = getattr(cab, 'blind_right', False)
+    if not (left or right):
+        return False
+    bay = opening
+    while bay is not None and not bay.get(types_face_frame.TAG_BAY_CAGE):
+        bay = bay.parent
+    if bay is None:
+        return True
+    index = bay.get('hb_bay_index', 0)
+    last = max((c.get('hb_bay_index', 0) for c in root.children
+                if c.get(types_face_frame.TAG_BAY_CAGE)), default=index)
+    return (left and index == 0) or (right and index == last)
+
+
 def _valid_accessory_hosts(opening_obj):
     """Host keys whose accessories make sense for ``opening_obj`` (strict
     context filter). ``opening_obj`` may be the opening cage itself or any
     descendant (interior region, split node, part) the user clicked - the
     owning opening cage is resolved first so the front type is read off the
     real opening, not whatever leaf happened to be active. Drawer-front
-    openings -> drawer inserts only; an opening in a blind-corner cabinet ->
+    openings -> drawer inserts only; an opening in the bay at a blind end ->
     blind-corner hardware only; otherwise every opening host, with door-
     mounted items gated to openings that have a door. Returns an EMPTY set
     when no owning opening / front type can be resolved, so a detection miss
@@ -6301,10 +6323,7 @@ def _valid_accessory_hosts(opening_obj):
         return set()
     if front == 'DRAWER_FRONT':
         return {'drawer_accessory'}
-    root = types_face_frame.find_cabinet_root(opening)
-    cab = getattr(root, 'face_frame_cabinet', None) if root is not None else None
-    if (cab is not None and (getattr(cab, 'blind_left', False)
-                             or getattr(cab, 'blind_right', False))
+    if (_opening_at_blind_end(opening)
             # The garage bottom opening is ordinary garage storage even
             # on a blind cabinet (the blind zone is handled by the
             # section treatment, not by corner hardware in THIS
