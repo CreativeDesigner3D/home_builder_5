@@ -11949,6 +11949,7 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         items=[
             ('LEFT', "Left", "The handle goes on the left door"),
             ('RIGHT', "Right", "The handle goes on the right door"),
+            ('NONE', "None", "No handle on either door"),
         ],
         default='RIGHT',
         update=_update_cabinet_dim,

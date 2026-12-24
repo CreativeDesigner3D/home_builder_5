@@ -2572,13 +2572,16 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             # pull on the corner-meeting edge of the named door; bifold
             # modes on the outer (stile-side) edge of the door away from
             # the hinge. Revolving doors turn as one, so either door can
-            # carry it (revolving_pull_side). width_sign is -1 for the Mirror-Y left door,
-            # +1 for the right door.
+            # carry it, or neither (revolving_pull_side). width_sign is
+            # -1 for the Mirror-Y left door, +1 for the right door.
             pull_spec = None
             if ext == 'LEFT_DOOR_OPENS_FIRST':
                 pull_spec = (left_door, left_door_width, -1.0, 'CORNER')
             elif ext == 'RIGHT_DOOR_OPENS_FIRST':
                 pull_spec = (right_door, right_door_width, 1.0, 'CORNER')
+            elif (ext == 'REVOLVING_DOORS'
+                  and cab_props.revolving_pull_side == 'NONE'):
+                pass
             elif (ext == 'BIFOLD_LEFT_SWING'
                   or (ext == 'REVOLVING_DOORS'
                       and cab_props.revolving_pull_side != 'LEFT')):
