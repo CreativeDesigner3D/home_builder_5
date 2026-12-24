@@ -1625,7 +1625,7 @@ def _detect_cabinet_level_mid_rail(cab_obj, source_bay_obj, panel_bay_obj):
     }
 
 
-_AUTO_MID_RAIL_DOOR_HEIGHT = 45.5 * 0.0254  # door length above which 5-piece auto-adds a mid rail
+_AUTO_MID_RAIL_DOOR_HEIGHT = (45.5 + 1.0 / 64.0) * 0.0254  # door length above which 5-piece auto-adds a mid rail
 
 
 def _detect_door_mid_rails(cab_obj, source_bay_obj, panel_bay_obj):

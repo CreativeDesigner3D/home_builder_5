@@ -6860,8 +6860,9 @@ class Face_Frame_Door_Style(PropertyGroup):
         # Auto-add a centered mid rail above 45.5" so tall doors are
         # split. Matches the frameless convention. Series with no
         # divisible center panel opt out (see auto_mid_rail_allowed) --
-        # they only get a rail the user asks for.
-        auto_mid_rail_threshold = units.inch(45.5)
+        # they only get a rail the user asks for. The 1/64" keeps a door
+        # of exactly 45.5" from reading as over it.
+        auto_mid_rail_threshold = units.inch(45.5 + 1.0 / 64.0)
         needs_auto_mid_rail = (
             front_length > auto_mid_rail_threshold
             and style_options.auto_mid_rail_allowed(self.front_series,
