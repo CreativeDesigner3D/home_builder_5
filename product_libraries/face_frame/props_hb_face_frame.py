@@ -4967,13 +4967,6 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                 "ss_interior")
         if not self.ss_interior_is_custom and self.interior_material_type == 'CUSTOM':
             col.prop(self, "custom_interior_material", text="")
-        if self.interior_material_type != 'MATCHING' or self.ss_interior_is_custom:
-            row = col.row(align=True)
-            row.prop(self, "show_interior_color_in_2d",
-                     text="Interior Behind Glass")
-            sub = row.row(align=True)
-            sub.enabled = self.show_interior_color_in_2d
-            sub.prop(self, "interior_color_in_2d_drawings", text="")
         self._draw_toggle_field(col, "finish_overlay", "Overlay", "ss_overlay")
         self._draw_toggle_field(col, "ss_corner_treatment", "Corner Treatment")
         self._draw_toggle_field(col, "ss_fin_opening_edge", "Fin Opening Edge")
