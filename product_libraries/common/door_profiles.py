@@ -745,7 +745,15 @@ def _inset_edge(front_pts):
 # edge cuts, the rabbet width for lipped edges, the back-face landing
 # for New Cut's full sweep). Names follow the catalog chart / the
 # cabinet style's ss_edge_profile items.
+def _bezel_edge(segs=10):
+    """Soft crown: level with the face 1-1/16" in, easing down to an edge
+    left 1/8" under it."""
+    return [(1.0625 * _INCH * (1.0 - i / segs),
+             0.125 * _INCH * (i / segs) ** 2) for i in range(segs + 1)]
+
+
 _EDGE_SECTION_BUILDERS = {
+    'bezel': _bezel_edge,
     '1/8" radius': lambda: _edge_arc(0.125 * _INCH, False),
     '1/4" radius': lambda: _edge_arc(0.25 * _INCH, False),
     '3/8" radius': lambda: _edge_arc(0.375 * _INCH, False),

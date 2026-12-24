@@ -5266,6 +5266,12 @@ def mitered_member_width(series, shape=None, panel=None):
 # override) is still honored.
 SERIES_NO_AUTO_MID_RAIL = {'Konza'}
 
+# Slab series: the 'Slab' panel is one flat face, whether it builds as a
+# plain slab or inside a thin edge band or border, so a rail has no place
+# on it either. Their glass and cloth panels are framed doors and split
+# like any other.
+SLAB_FACE_SERIES = {'Bezel', 'Brink', 'Notable', 'Skyline'}
+
 
 # Series that offer a grain match on their veneer panels without a shape
 # of its own for it (others name it in the shape, e.g. "Match Grain ...").
@@ -5289,9 +5295,23 @@ def series_lead_time(series):
     return SERIES_LEAD_TIME.get((series or '').strip(), '')
 
 
-def auto_mid_rail_allowed(series):
-    """False for series that never auto-add a mid rail on a tall door."""
-    return series not in SERIES_NO_AUTO_MID_RAIL
+def auto_mid_rail_allowed(series, panel=None):
+    """False for a front that never takes an automatic mid rail on a tall
+    door: a series that has none, or the slab face of a slab series."""
+    if series in SERIES_NO_AUTO_MID_RAIL:
+        return False
+    return not (series in SLAB_FACE_SERIES
+                and (panel or '').strip() == 'Slab')
+
+
+# Edge worked into a slab face by the series itself (a door_profiles
+# named edge), on a series that takes no edge pick.
+SERIES_SLAB_EDGE = {'Bezel': 'Bezel'}
+
+
+def series_slab_edge(series):
+    """The slab edge a series is always made with, or None."""
+    return SERIES_SLAB_EDGE.get((series or '').strip())
 
 
 # Glass / Speaker Cloth enhanced panels on shape-width series add an inner
@@ -5307,6 +5327,11 @@ _SERIES_GLASS_FRAME_TOTAL = {
 # The slab panel builds as a plain slab; the framed panels use the same
 # width on the stiles and the rails (doors and drawer faces alike).
 SERIES_PANEL_FRAME = {
+    'Bezel': {
+        'Slab': {'is_slab': True},
+        'Prep for Glass': {'stile': 2.5, 'rail': 2.5, 'drw_rail': 2.5},
+        'Speaker Cloth': {'stile': 2.5, 'rail': 2.5, 'drw_rail': 2.5},
+    },
     'Notable': {
         'Slab': {'is_slab': True},
         'Prep for Glass': {'stile': 2.5, 'rail': 2.5, 'drw_rail': 2.5},

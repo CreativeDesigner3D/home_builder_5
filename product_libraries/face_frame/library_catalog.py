@@ -943,6 +943,7 @@ def _front_picture(kind, style):
         from ..common import door_profiles
         from . import style_options
         raised = style_options.raised_slab_kind(style.front_panel)
+        edge = edge or style_options.series_slab_edge(style.front_series)
         try:
             if raised:
                 # Raised slab face: thicker than the stock, its border

@@ -1652,7 +1652,8 @@ def _detect_door_mid_rails(cab_obj, source_bay_obj, panel_bay_obj):
         return []
     # Series that never auto-add a rail on a tall door: the panel has to
     # match its neighbouring doors, so it doesn't derive one either.
-    auto_allowed = style_options.auto_mid_rail_allowed(door_style.front_series)
+    auto_allowed = style_options.auto_mid_rail_allowed(
+        door_style.front_series, door_style.front_panel)
 
     found = {}  # rounded z_cab key -> rail dict
     for door_obj in source_bay_obj.children_recursive:

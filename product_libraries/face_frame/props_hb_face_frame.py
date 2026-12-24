@@ -6704,7 +6704,9 @@ class Face_Frame_Door_Style(PropertyGroup):
         # edge.
         raised = style_options.raised_slab_kind(self.front_panel)
         if door_builder.USE_PYTHON_DOORS:
-            _edge_name = self._cabinet_edge_profile(front_obj)
+            _edge_name = (self._cabinet_edge_profile(front_obj)
+                          or style_options.series_slab_edge(
+                              self.front_series))
             if _edge_name is not None or raised:
                 if front_width is None:
                     slab_part = hb_types.GeoNodeCutpart(front_obj)
@@ -6862,7 +6864,8 @@ class Face_Frame_Door_Style(PropertyGroup):
         auto_mid_rail_threshold = units.inch(45.5)
         needs_auto_mid_rail = (
             front_length > auto_mid_rail_threshold
-            and style_options.auto_mid_rail_allowed(self.front_series))
+            and style_options.auto_mid_rail_allowed(self.front_series,
+                                                    self.front_panel))
 
         # Per-side frame-width overrides, visual-true (eff_left renders on
         # the viewer's left). Two sources:
