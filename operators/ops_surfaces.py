@@ -21,6 +21,7 @@ nothing left behind when it exits.
 """
 
 import math
+import types
 
 import blf
 import bpy
@@ -664,6 +665,8 @@ DEFAULT_RADIUS = 6.0 * backsplash.INCH
 # A press that travels less than this before release is a click, which
 # picks the handle up to be placed with a second click (and typed at).
 CLICK_PX = 4.0
+# The furthest a dragged seam jumps to line up with a cabinet's side.
+SEAM_SNAP_MAX = 3.0 * backsplash.INCH
 
 COL_CORNER = (1.0, 1.0, 1.0, 0.95)
 COL_FINISH = (0.35, 0.95, 0.55, 1.0)
@@ -883,7 +886,7 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
     WOOD_STATUS = STATUS.replace(
         "X: remove corner",
         "X: remove   E: finished edge   M: miter (inside corner)   "
-        "S: seam").replace(
+        "S: seam (catches on cabinet edges, Shift: free)").replace(
         "type a size)",
         "type the overall size, 38 x 26 at a corner)   |   "
         "Shift+Drag corner: move it alone")
@@ -1266,7 +1269,7 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         new_index = i
 
         if self.drag_kind == 'JOINT':
-            self._drag_joint(context, dx, dy)
+            self._drag_joint(context, event, dx, dy)
             return
 
         if self.sides:
@@ -1381,8 +1384,32 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.drag = self._find_handle(self.drag_kind, new_index)
         self.hover = self.drag
 
-    def _drag_joint(self, context, dx, dy):
-        """Slide a seam along the top, keeping its direction. A miter
+    def _seam_to_cabinet(self, context, event, outline, joint):
+        """(joint, caught): the seam moved onto the nearest cabinet side
+        within a few pixels of the mouse at this zoom, and whether there
+        was one. Shift leaves it where it is."""
+        from ..product_libraries.face_frame import (wood_top_shape,
+                                                    wood_top_snap)
+        a, b = joint[1], joint[2]
+        direction = self._unit((b[0] - a[0], b[1] - a[1]))
+        if direction is None or event.shift:
+            return joint, False
+        aside = types.SimpleNamespace(
+            mouse_region_x=event.mouse_region_x + PICK_PX,
+            mouse_region_y=event.mouse_region_y)
+        p, q = (self._local_point(context, e) for e in (event, aside))
+        reach = min(math.hypot(p[0] - q[0], p[1] - q[1]), SEAM_SNAP_MAX)
+        point, caught = wood_top_snap.snapped(
+            a, direction,
+            wood_top_snap.seam_stops(self.obj, outline, context.scene,
+                                     direction), reach)
+        moved = (wood_top_shape.seam_from(outline, point, direction)
+                 if caught else None)
+        return (joint, False) if moved is None else (moved, True)
+
+    def _drag_joint(self, context, event, dx, dy):
+        """Slide a seam along the top, keeping its direction. It catches
+        on the sides of the cabinets under and beside the top. A miter
         belongs to its corner and does not drag."""
         from ..product_libraries.face_frame import wood_top_shape
         joints = list(self.start_joints)
@@ -1397,10 +1424,12 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         if length < 1e-9:
             return
         direction = (direction[0] / length, direction[1] / length)
-        joint = wood_top_shape.seam_from(self._outline_now(),
-                                         (a[0] + dx, a[1] + dy), direction)
+        outline = self._outline_now()
+        joint = wood_top_shape.seam_from(outline, (a[0] + dx, a[1] + dy),
+                                         direction)
         if joint is None:
             return
+        joint, caught = self._seam_to_cabinet(context, event, outline, joint)
         joints[j] = joint
         self._set_joints(joints)
         self._wood_part().rebuild()
@@ -1408,6 +1437,8 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
         self.drag = self._find_handle('JOINT', j)
         self.hover = self.drag
         self.readout = self._joint_readout(context, j)
+        if caught:
+            self.readout += "   at cabinet edge"
 
     def _add_joint(self, context, event, handle):
         from ..product_libraries.face_frame import wood_top_shape
@@ -1426,6 +1457,8 @@ class HOME_BUILDER_OT_edit_countertop(bpy.types.Operator):
             if joint is None:
                 self.report({'WARNING'}, "No room for a seam there")
                 return
+            joint, _caught = self._seam_to_cabinet(context, event, outline,
+                                                   joint)
         joints = self._joints()
         for kind, a, b in joints:
             if (kind == joint[0]

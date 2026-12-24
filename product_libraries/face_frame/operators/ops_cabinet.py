@@ -1449,6 +1449,33 @@ def _wood_top_outline(obj):
     return pts
 
 
+# Cabinet sides the open Add Seam dialog can line up with, from the top's
+# left end, and its menu. Kept here because a menu callback is not handed
+# the operator, and Blender keeps no copy of a dynamic menu's strings.
+_seam_edges = []
+_seam_edge_items = []
+
+
+def _seam_line_up_items(_self, context):
+    _seam_edge_items.clear()
+    _seam_edge_items.append(('TYPED', "Typed Distance",
+                             "Put the seam at the distance below"))
+    for i, v in enumerate(_seam_edges):
+        size = units.unit_to_string(context.scene.unit_settings, v)
+        _seam_edge_items.append((
+            'EDGE_%d' % i, "Cabinet Edge at %s" % size,
+            "Line the seam up with the side of a cabinet, %s from the "
+            "left end" % size))
+    return _seam_edge_items
+
+
+def _seam_line_up_picked(self, _context):
+    if self.line_up.startswith('EDGE_'):
+        i = int(self.line_up[5:])
+        if i < len(_seam_edges):
+            self.distance = _seam_edges[i]
+
+
 class hb_face_frame_OT_wood_top_add_seam(bpy.types.Operator):
     """Split a wood top into two pieces with a straight seam across it,
     at a set distance from its left end"""
@@ -1461,6 +1488,12 @@ class hb_face_frame_OT_wood_top_add_seam(bpy.types.Operator):
     distance: bpy.props.FloatProperty(
         name="From Left End", unit='LENGTH', subtype='DISTANCE',
         min=inch(1.0), default=inch(48.0), precision=4)  # type: ignore
+    line_up: bpy.props.EnumProperty(
+        name="Line Up With",
+        description="Put the seam on the side of a cabinet under or "
+                    "beside the top, or at a distance you type",
+        items=_seam_line_up_items, update=_seam_line_up_picked,
+        options={'SKIP_SAVE'})  # type: ignore
 
     @classmethod
     def poll(cls, context):
@@ -1474,11 +1507,29 @@ class hb_face_frame_OT_wood_top_add_seam(bpy.types.Operator):
             return x1 - x0
         return types_face_frame.WoodTopPart.outer_size(obj)[0]
 
+    @staticmethod
+    def _find_edges(context, obj):
+        from .. import wood_top_snap
+        shape = types_face_frame.wood_top_shape
+        outline = (_wood_top_outline(obj) if shape.is_shaped(obj)
+                   else shape.rectangle(
+                       *types_face_frame.WoodTopPart.outer_size(obj)))
+        x0 = shape.bounds(outline)[0]
+        _seam_edges[:] = [v - x0 for v in wood_top_snap.seam_stops(
+            obj, outline, context.scene, (0.0, 1.0))]
+
     def invoke(self, context, event):
         obj = context.active_object
         length = self._length(obj)
-        # Starts at the middle.
+        self._find_edges(context, obj)
+        # Starts at the middle, or on the cabinet edge nearest it when
+        # that leaves neither piece short.
         self.distance = length / 2.0
+        near = min(range(len(_seam_edges)), default=None,
+                   key=lambda i: abs(_seam_edges[i] - length / 2.0))
+        if near is not None and (length / 4.0 <= _seam_edges[near]
+                                 <= length * 3.0 / 4.0):
+            self.line_up = 'EDGE_%d' % near
         return context.window_manager.invoke_props_dialog(self, width=300)
 
     def draw(self, context):
@@ -1486,7 +1537,11 @@ class hb_face_frame_OT_wood_top_add_seam(bpy.types.Operator):
         obj = context.active_object
         layout.label(text="Overall length: %s" % units.unit_to_string(
             context.scene.unit_settings, self._length(obj)))
-        layout.prop(self, 'distance')
+        if _seam_edges:
+            layout.prop(self, 'line_up')
+        row = layout.row()
+        row.enabled = self.line_up == 'TYPED'
+        row.prop(self, 'distance')
 
     def execute(self, context):
         obj = context.active_object
