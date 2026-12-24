@@ -373,6 +373,12 @@ def _blocks(context, bp):
                 if on:
                     out.append(('field', (('run', 0, prop), label, 'MENU')))
             out.append(('note', _actual_rails_note(bp, props)))
+    # A separate piece over the panels, with or without inset rails.
+    if ap.takes_loose_rail(bp):
+        out.append(('loose_rail', None))
+    if ap.loose_rail_height(props):
+        out.append(('field', (('run', 0, 'loose_rail_size'),
+                              "Loose Rail Height", 'SIZE')))
 
     # Starting over comes last: a preset or a manufacturer's guide
     # REPLACES the layout above, so it is not what the tab opens on.
@@ -583,6 +589,9 @@ def _elevation(bp, props, dim_x, dim_z, rect, s):
         size = "%s x %s" % (_fmt(faces[i][1] - faces[i][0]),
                             _fmt(faces[i][3] - faces[i][2]))
         entries.append(('face', r, i, sec.label, size))
+    loose = ap.loose_rail_height(props)
+    if loose > 0.0:
+        rails = list(rails) + [(0.0, dim_x, dim_z - loose, dim_z)]
     for rail in rails:
         entries.append(('rail', _rect_of(rail)))
     return entries
@@ -615,6 +624,9 @@ def _block_entries(context, bp, block, x0, top, w, s):
                  "Door Frame...", True, payload)]
     if kind == 'rails':
         return _rail_entries(props, x0, top, w, s)
+    if kind == 'loose_rail':
+        return [('check', (x0, top - ROW_H * s, w, ROW_H * s), 'LOOSE_RAIL',
+                 "Loose Rail Above Panels", props.loose_rail)]
     return []
 
 
@@ -1327,7 +1339,8 @@ class home_builder_OT_appliance_panel_edit(bpy.types.Operator):
         elif act == 'KIND':
             if 0 <= index < len(props.sections):
                 props.sections[index].kind = self.value
-        elif act in ('RAIL_TOP', 'RAIL_BOTTOM', 'RAIL_BETWEEN'):
+        elif act in ('RAIL_TOP', 'RAIL_BOTTOM', 'RAIL_BETWEEN',
+                     'LOOSE_RAIL'):
             prop = act.lower()
             setattr(props, prop, not getattr(props, prop))
         elif act == 'CONFIG':

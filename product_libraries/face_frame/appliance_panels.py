@@ -22,6 +22,7 @@ Data (``Object.appliance_panels`` on the appliance root):
                                      JOINED (one piece with it, grooved)
         rail_sizes_from              typed sizes, or the cabinet style's rails
         rail_entered, rail_profile, rail_groove_width / _depth   joined rails
+        loose_rail, loose_rail_size  a separate rail hung over the panels
         install_type, manufacturer, model, spec_url, weight_max_lb   record
         columns[]                    width, width_hold
         sections[]                   bottom-to-top; see Appliance_Panel_Section
@@ -103,6 +104,7 @@ SPEC_PANEL_GAP = _I(0.25)
 TAG_FRONT = 'IS_APPLIANCE_PANEL_FRONT'
 TAG_BACKER = 'IS_APPLIANCE_PANEL_BACKER'
 TAG_RAIL = 'IS_APPLIANCE_PANEL_RAIL'
+TAG_LOOSE_RAIL = 'IS_APPLIANCE_PANEL_LOOSE_RAIL'
 RAIL_EDGE_MOD = 'Rail Edge'
 
 _SUSPEND = [0]      # > 0 while seeding: property updates don't rebuild
@@ -317,6 +319,26 @@ def _on_rail_switch(edge):
                 self.rail_sizes_from = 'STYLE'
         _on_change(self, context)
     return update
+
+
+def _on_loose_rail(self, context):
+    """The loose rail stands in the gap over the panels. Where that gap was
+    typed big enough to hold it, the rail takes its height out of the gap
+    and the panels stay as they are; otherwise the panels make room.
+    Switching it off gives back what it took."""
+    if _SUSPEND[0]:
+        return
+    with suspended():
+        if self.loose_rail:
+            if self.reveal_top >= self.loose_rail_size - 1e-6:
+                self.loose_rail_took = self.loose_rail_size
+                self.reveal_top = max(
+                    0.0, self.reveal_top - self.loose_rail_size)
+        elif self.loose_rail_took > 0.0:
+            if self.reveal_top >= 0.0:
+                self.reveal_top += self.loose_rail_took
+            self.loose_rail_took = 0.0
+    _on_change(self, context)
 
 
 def _on_shape_change(self, context):
@@ -534,6 +556,17 @@ class Appliance_Panel_Props(PropertyGroup):
                                   min=-1.0, update=_on_change)  # type: ignore
     rail_bottom_width: FloatProperty(name="Bottom Rail", unit='LENGTH', default=-1.0,
                                      min=-1.0, update=_on_change)  # type: ignore
+    loose_rail: BoolProperty(name="Loose Rail", default=False,
+                             description="A separate rail across the opening, "
+                                         "hung from what is above, with the "
+                                         "top gap between it and the panels",
+                             update=_on_loose_rail)  # type: ignore
+    loose_rail_size: FloatProperty(name="Loose Rail Height", unit='LENGTH',
+                                   default=_I(2.0), min=_I(0.25), precision=5,
+                                   update=_on_change)  # type: ignore
+    # What the rail took out of the top gap when it was switched on.
+    loose_rail_took: FloatProperty(unit='LENGTH', default=0.0,
+                                   options={'HIDDEN'})  # type: ignore
     weight_max_lb: FloatProperty(name="Max Panel Weight (lb)", default=0.0, min=0.0)  # type: ignore
     manufacturer: StringProperty(name="Manufacturer", default="")  # type: ignore
     model: StringProperty(name="Model", default="")  # type: ignore
@@ -1250,7 +1283,9 @@ class _PreviewProps:
                               ('panel_type', 'A'), ('rail_width', _I(1.5)),
                               ('reveal_top', -1.0), ('reveal_bottom', -1.0),
                               ('reveal_left', -1.0), ('reveal_right', -1.0),
-                              ('column_gap', -1.0)):
+                              ('column_gap', -1.0),
+                              ('loose_rail', False),
+                              ('loose_rail_size', 0.0)):
             setattr(self, name, getattr(like, name, default) if like is not None
                     else default)
         self.rail_top = self.rail_bottom = self.rail_between = False
@@ -1352,6 +1387,36 @@ def rail_offset(props, edge):
     return value if value >= 0.0 else 0.0
 
 
+def _clear_opening_top(appliance_obj):
+    """Where the frame over an appliance housed in a face frame opening
+    starts, in the appliance's own space; None for any other."""
+    opening = appliance_obj.parent
+    if opening is None or not opening.get('IS_FACE_FRAME_OPENING_CAGE'):
+        return None
+    height = hb_types.GeoNodeCage(opening).get_input('Dim Z') or 0.0
+    return height - appliance_obj.location.z
+
+
+def takes_loose_rail(appliance_obj):
+    """Whether there is room for a loose rail over the panels: not where
+    they lap over the frame, the way overlay doors do."""
+    top = _clear_opening_top(appliance_obj)
+    if top is None:
+        return True
+    dim_x, _dim_y, dim_z = _cage_dims(appliance_obj)
+    return _flush_run(appliance_obj, dim_x, dim_z)[3] <= top + 1e-5
+
+
+def loose_rail_height(props):
+    """The height of the loose rail over the panels, 0 without one."""
+    if not getattr(props, 'loose_rail', False):
+        return 0.0
+    owner = getattr(props, 'id_data', None)
+    if isinstance(owner, bpy.types.Object) and not takes_loose_rail(owner):
+        return 0.0
+    return max(0.0, getattr(props, 'loose_rail_size', 0.0))
+
+
 def rail_default(props, place):
     """The width of a rail ('top', 'mid' or 'bottom') that has none of its
     own: the cabinet style's, or Rail Width."""
@@ -1360,7 +1425,7 @@ def rail_default(props, place):
     value = getattr(props, 'rail_style_' + place, -1.0)
     if value <= 0.0:
         return props.rail_width
-    if place == 'top':
+    if place == 'top' and not loose_rail_height(props):
         # The cabinets' rail starts at the top of the run; this one sits
         # below the gap there, and their bottom edges line up.
         less = value - rail_offset(props, 'top')
@@ -1580,6 +1645,8 @@ def solve(props, dim_x, dim_z):
         backers {section_index: (x0, x1, z0, z1, thickness)}
         rails   [(x0, x1, z0, z1)]
     all in appliance-local X (across) / Z (up), metres."""
+    # A loose rail has the top of the run; the panels stop under it.
+    dim_z -= loose_rail_height(props)
     ncol = max(1, len(props.columns))
     left, right = side_gaps(props, dim_x)
     col_gap = column_gap(props)
@@ -1730,6 +1797,45 @@ def _is_housed(appliance_obj):
             return True
         obj = obj.parent
     return False
+
+
+def loose_rail_box(appliance_obj, props, dim_x, run_top):
+    """(x0, x1, z0, z1) of the loose rail in the appliance's own space, or
+    None without one. It spans the opening and hangs from its top: the
+    counter over an under-counter appliance, the frame over one housed in
+    a face frame opening."""
+    height = loose_rail_height(props)
+    if height <= 0.0:
+        return None
+    x0, x1, top = 0.0, dim_x, run_top
+    clear = _clear_opening_top(appliance_obj)
+    if clear is not None:
+        top = clear
+        door = _opening_run(appliance_obj)
+        if door is not None:
+            # An inset door stands in from the frame alike all round.
+            inset = clear - door[3]
+            x0, x1 = door[0] - inset, door[1] + inset
+    return x0, x1, top - height, top
+
+
+def _build_loose_rail(appliance_obj, box, y):
+    parts = _parts(appliance_obj, TAG_LOOSE_RAIL, 'AP_RAIL_INDEX')
+    for extra in parts[0 if box is None else 1:]:
+        mesh = extra.data
+        bpy.data.objects.remove(extra, do_unlink=True)
+        if isinstance(mesh, bpy.types.Mesh) and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    if box is None:
+        return
+    if parts:
+        rail = parts[0]
+    else:
+        rail = _new_part(appliance_obj, 'Appliance Loose Rail',
+                         TAG_LOOSE_RAIL, 'AP_RAIL_INDEX', 0, RAIL_THICKNESS)
+        rail['hb_part_role'] = types_face_frame.PART_ROLE_TOP_RAIL
+    _place(rail, *box, y)
+    _finish_part(rail)
 
 
 def _finish_part(obj):
@@ -2470,6 +2576,12 @@ def rebuild(appliance_obj):
                         rail_open_edges(props, place))
         _finish_part(r)
 
+    # The loose rail lines up with the topmost face.
+    highest = max(faces, key=lambda i: faces[i][3], default=None)
+    _build_loose_rail(appliance_obj,
+                      loose_rail_box(appliance_obj, props, dim_x, run_z1),
+                      face_y.get(highest, plane))
+
     if not in_place:
         # Door style needs the real dims live before it is applied (mid-rail
         # on tall doors keys off height).
@@ -2502,7 +2614,7 @@ def remove(appliance_obj):
     meshes = []
     for child in list(appliance_obj.children):
         if not (child.get(TAG_FRONT) or child.get(TAG_BACKER)
-                or child.get(TAG_RAIL)):
+                or child.get(TAG_RAIL) or child.get(TAG_LOOSE_RAIL)):
             continue
         for sub in list(child.children):
             meshes.append(sub.data)
@@ -2561,6 +2673,7 @@ def _stamp(appliance_obj, props, key, faces, backers, rails):
         'rail_between_groove': props.rail_between_groove,
         'rail_groove_width': props.rail_groove_width,
         'rail_groove_depth': props.rail_groove_depth,
+        'loose_rail': loose_rail_height(props),
         'width_mode': props.width_mode, 'panel_width': props.panel_width,
         'size_from': props.size_from,
         'faces': {str(i): list(r) for i, r in faces.items()},

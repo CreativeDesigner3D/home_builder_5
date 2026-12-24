@@ -1985,7 +1985,8 @@ def apply_style_colors(context):
         for child in app.children:
             if (child.get(appliance_panels.TAG_FRONT)
                     or child.get(appliance_panels.TAG_BACKER)
-                    or child.get(appliance_panels.TAG_RAIL)):
+                    or child.get(appliance_panels.TAG_RAIL)
+                    or child.get(appliance_panels.TAG_LOOSE_RAIL)):
                 child.color = part_colour
                 for sub in child.children_recursive:
                     sub.color = part_colour

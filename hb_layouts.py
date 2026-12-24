@@ -1056,7 +1056,8 @@ def appliance_panel_outline(front):
     if front is None or front.parent is None:
         return None
     app = front.parent
-    if front.get('IS_APPLIANCE_PANEL_RAIL'):
+    if (front.get('IS_APPLIANCE_PANEL_RAIL')
+            or front.get('IS_APPLIANCE_PANEL_LOOSE_RAIL')):
         if not any(_is_framed_panel_face(c) for c in app.children):
             return None
     elif not _is_framed_panel_face(front):

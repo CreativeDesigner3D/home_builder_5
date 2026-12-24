@@ -421,6 +421,11 @@ class hb_face_frame_OT_add_appliance_panels(bpy.types.Operator):
                     rbox.prop(props, 'rail_top_groove')
                 if props.rail_bottom:
                     rbox.prop(props, 'rail_bottom_groove')
+        if ap.takes_loose_rail(bp):
+            r = rbox.row(align=True)
+            r.prop(props, 'loose_rail')
+            if props.loose_rail:
+                r.prop(props, 'loose_rail_size', text="")
 
         box = layout.box()
         hdr = box.row(align=True)

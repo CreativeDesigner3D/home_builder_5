@@ -828,7 +828,8 @@ def _ap_gap_targets(appliance, props, dims, faces, parts):
     def along_z(x, lo, hi):
         return [(x, lo + (hi - lo) * f) for f in _GAP_SPOTS]
 
-    out = [target('AP_GAP_T', along_x(xs0, xs1, (zs1 + dim_z) / 2.0)),
+    top = dim_z - appliance_panels.loose_rail_height(props)
+    out = [target('AP_GAP_T', along_x(xs0, xs1, (zs1 + top) / 2.0)),
            target('AP_GAP_B', along_x(xs0, xs1, (kick + zs0) / 2.0))]
     # With the panel width set, the side gaps are what is left over, not
     # sizes of their own, so there is nothing to type into there.
