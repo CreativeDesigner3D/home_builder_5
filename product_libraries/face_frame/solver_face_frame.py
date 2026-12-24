@@ -6742,7 +6742,10 @@ def _housed_appliance(opening_props):
 
 
 def _refrigerator_name(opening_height):
-    if opening_height >= BUILT_IN_REFRIGERATOR_MIN_OPENING:
+    # The height comes off the built frame, so an opening of exactly the
+    # limit can read a hair under it.
+    if opening_height >= (BUILT_IN_REFRIGERATOR_MIN_OPENING
+                          - inch(1.0 / 64.0)):
         return BUILT_IN_REFRIGERATOR_LABEL
     return FREE_STANDING_REFRIGERATOR_LABEL
 
