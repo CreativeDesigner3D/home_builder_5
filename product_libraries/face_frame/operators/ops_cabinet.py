@@ -4448,7 +4448,8 @@ class hb_face_frame_OT_add_rollout_box(bpy.types.Operator):
         # A gap nobody typed closes up, a ladder hole at a time, to let
         # the new box in; a typed one stands.
         gap = item.distance_between
-        if types_face_frame.rollout_gap_is_auto(item, cavity_h):
+        if types_face_frame.rollout_gap_is_auto(
+                item, cavity_h, _rail_clear_height(target, cavity_h)):
             gap = types_face_frame.rollout_auto_gap(
                 item, cavity_h,
                 [b.height for b in item.rollout_boxes] + [box_h])
@@ -4497,7 +4498,8 @@ class hb_face_frame_OT_remove_rollout_box(bpy.types.Operator):
         item = target_props.interior_items[self.item_index]
         if 0 <= self.box_index < len(item.rollout_boxes):
             cavity_h = _read_cage_dims(target)['cage_dim_z']
-            auto = types_face_frame.rollout_gap_is_auto(item, cavity_h)
+            auto = types_face_frame.rollout_gap_is_auto(
+                item, cavity_h, _rail_clear_height(target, cavity_h))
             with types_face_frame.suspend_recalc():
                 item.rollout_boxes.remove(self.box_index)
                 if auto:
@@ -4537,6 +4539,18 @@ def _read_cage_dims(obj):
         elif sk.name == 'Dim Z':
             rect['cage_dim_z'] = hb_utils.try_get_gn_input(nm, sk.identifier, 0.0) or 0.0
     return rect
+
+
+def _rail_clear_height(target, cavity_h):
+    """Height between the rails of the opening ``target`` (the opening or
+    a region the full height of it) belongs to, 0.0 when unknown."""
+    opening = _find_owning_opening(target)
+    if opening is None:
+        return 0.0
+    cage_h = _read_cage_dims(opening)['cage_dim_z']
+    if abs(cage_h - cavity_h) > 1e-5:
+        return 0.0
+    return float(opening.get('HB_OPENING_CLEAR_H', 0.0))
 
 
 def _copy_interior_items(src, dst):

@@ -1334,14 +1334,25 @@ def rollout_gap_is_old_start(item):
             and not any(b.galley_top != 'NONE' for b in item.rollout_boxes))
 
 
-def rollout_gap_is_auto(item, cavity_h):
+def rollout_gap_is_auto(item, cavity_h, clear_h=0.0):
     """Whether the stack's gap is the one it takes by itself, not one
-    somebody typed."""
+    somebody typed. ``clear_h`` is the opening's height between the
+    rails: gaps were once worked out from that shorter height, and those
+    count as automatic too."""
     if rollout_gap_is_old_start(item):
         return True
     heights = [b.height for b in item.rollout_boxes]
-    return abs(item.distance_between
-               - rollout_auto_gap(item, cavity_h, heights)) < 1e-5
+    return any(abs(item.distance_between
+                   - rollout_auto_gap(item, h, heights)) < 1e-5
+               for h in (cavity_h, clear_h) if h > 0.0 or h == cavity_h)
+
+
+def interior_cage_height(obj, default=0.0):
+    """Height of the space an opening or interior region gives its
+    contents, read off its cage."""
+    if not any(m.type == 'NODES' for m in obj.modifiers):
+        return default
+    return GeoNodeCage(obj).get_input('Dim Z') or default
 
 
 def migrate_rollout_gap(item, cavity_h):
@@ -17975,7 +17986,10 @@ class FaceFrameCabinet(GeoNodeCage):
                             box.height = item.rollout_height
                 if item.kind == 'ROLLOUT':
                     migrate_rollout_order(item)
-                    migrate_rollout_gap(item, region_z)
+                    # Boxes stand in the whole cage, which is taller
+                    # than the frame opening region_z is measured on.
+                    migrate_rollout_gap(item, interior_cage_height(
+                        region_props.id_data, region_z))
 
         # The rollout that rides above a drawer is a normal ROLLOUT
         # interior item - it just belongs to the cabinet rather than to
