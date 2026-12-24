@@ -5354,20 +5354,26 @@ class hb_face_frame_OT_set_front_pull(bpy.types.Operator):
                 and obj.get('hb_part_role') in _ROLES_WITH_PULL)
 
     def _target_openings(self, context):
-        """Owning opening cages of every selected front part. Corner
-        cabinet doors have no opening cage and drop out (reported)."""
+        """Settings of every selected front part's opening. A corner
+        cabinet front has no opening cage; its choice is kept on the
+        corner section it belongs to."""
         from . import ops_cabinet
         openings = {}
+        sections = {}
         skipped = 0
         for obj in context.selected_objects:
             if obj.get('hb_part_role') not in _ROLES_WITH_PULL:
                 continue
             opening = ops_cabinet._find_owning_opening(obj)
             if opening is None:
-                skipped += 1
+                section = _find_owning_corner_section(obj)
+                if section is None:
+                    skipped += 1
+                else:
+                    sections[section[0].name, section[1]] = section
                 continue
             openings[opening.name] = opening
-        return list(openings.values()), skipped
+        return list(openings.values()), list(sections.values()), skipped
 
     def _apply_everywhere(self, context, override, override_cat):
         """Make this pull the one every door and drawer front uses.
@@ -5404,6 +5410,14 @@ class hb_face_frame_OT_set_front_pull(bpy.types.Operator):
                     op_props.pull_override_category = ''
                     op_props.pull_override = ''
                     cleared += 1
+            for obj in context.scene.objects:
+                if not obj.get(types_face_frame.TAG_CABINET_CAGE):
+                    continue
+                for section in obj.face_frame_cabinet.corner_sections:
+                    if section.pull_override:
+                        section.pull_override_category = ''
+                        section.pull_override = ''
+                        cleared += 1
             # Zone strings carry no update callback - rebuild here, the
             # same way the pull library's Assign buttons do.
             for obj in context.scene.objects:
@@ -5418,6 +5432,11 @@ class hb_face_frame_OT_set_front_pull(bpy.types.Operator):
         from .. import appliance_panels
         opening = ops_cabinet._find_owning_opening(context.active_object)
         source = opening.face_frame_opening if opening is not None else None
+        if source is None and context.active_object is not None:
+            corner = _find_owning_corner_section(context.active_object)
+            if corner is not None:
+                source = corner[0].face_frame_cabinet.corner_sections[
+                    corner[1]]
         if source is None:
             faces = appliance_panels.front_sections([context.active_object])
             for (_name, index), appliance_obj in faces.items():
@@ -5472,17 +5491,15 @@ class hb_face_frame_OT_set_front_pull(bpy.types.Operator):
         from .. import pulls
         from .. import appliance_panels
         room_wide = self.scope == 'ALL' and self.category != 'DEFAULT'
-        openings, skipped = self._target_openings(context)
+        openings, sections, skipped = self._target_openings(context)
         # Appliance panel faces have no opening; their choice is kept on
         # the panel run's face instead.
         panel_faces = appliance_panels.front_sections(
             context.selected_objects)
         skipped = max(0, skipped - len(panel_faces))
-        if not openings and not panel_faces and not room_wide:
-            self.report({'WARNING'},
-                        "No fronts with openings selected"
-                        + (" (corner cabinet doors use the scene pull)"
-                           if skipped else ""))
+        if (not openings and not sections and not panel_faces
+                and not room_wide):
+            self.report({'WARNING'}, "No fronts with openings selected")
             return {'CANCELLED'}
         if self.category == 'DEFAULT':
             override, override_cat = '', ''
@@ -5517,13 +5534,17 @@ class hb_face_frame_OT_set_front_pull(bpy.types.Operator):
                 op_props.pull_override_category = override_cat
                 op_props.pull_override = override
                 _sync_false_front_pull(op_props, override)
+            for root, index in sections:
+                section = root.face_frame_cabinet.corner_sections[index]
+                section.pull_override_category = override_cat
+                section.pull_override = override
         panels = appliance_panels.set_front_pull(
             context.selected_objects, override, override_cat)
-        msg = f"{len(openings)} opening(s) set to {stem}"
+        msg = f"{len(openings) + len(sections)} opening(s) set to {stem}"
         if panels:
             msg += f"; {panels} appliance panel(s)"
         if skipped:
-            msg += f"; {skipped} corner front(s) skipped"
+            msg += f"; {skipped} front(s) skipped"
         self.report({'INFO'}, msg)
         return {'FINISHED'}
 

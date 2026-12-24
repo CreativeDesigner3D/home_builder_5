@@ -9118,6 +9118,15 @@ class Face_Frame_Corner_Section(PropertyGroup):
         default=0.0762, min=0.0, subtype='DISTANCE', unit='LENGTH',
         update=_update_cabinet_dim,
     )  # type: ignore
+    # The section's own pull (Set Pull on a corner door), the same values
+    # as an opening's pull_override: '' = scene pull, 'NONE' = no pull.
+    pull_override: StringProperty(
+        name="Pull Override", default="",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    pull_override_category: StringProperty(
+        name="Pull Override Category", default="",
+    )  # type: ignore
 
 
 # exterior_config items vary by cabinet type. Module-level lists keep the

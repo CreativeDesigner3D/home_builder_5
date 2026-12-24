@@ -1122,6 +1122,8 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
         if not (0 <= index < len(sections)):
             return None
         return SimpleNamespace(
+            pull_override=sections[index].pull_override,
+            pull_override_category=sections[index].pull_override_category,
             pull_location_override=sections[index].pull_location_override,
             pull_location_distance=sections[index].pull_location_distance)
 
@@ -1177,6 +1179,7 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             SimpleNamespace(obj=door_obj),
             ff.PART_ROLE_DOOR,
             {'part_dims': (length, width, thickness), 'hinge': 'TOP'},
+            op_props=self._corner_pull_props(door_obj),
         )
 
     def _refresh_drawer_pull(self, front_obj, length, width, thickness, side):
@@ -1194,6 +1197,7 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             SimpleNamespace(obj=front_obj),
             ff.PART_ROLE_DRAWER_FRONT,
             {'part_dims': (length, width, thickness)},
+            op_props=self._corner_pull_props(front_obj),
         )
         if pull is None:
             return

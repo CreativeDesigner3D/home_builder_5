@@ -37,6 +37,12 @@ def _has_opening(obj):
     return ops_cabinet._find_owning_opening(obj) is not None
 
 
+def _takes_pull(obj):
+    """An opening's front, or a corner cabinet's (kept on its section)."""
+    return (_has_opening(obj)
+            or _parts()._find_owning_corner_section(obj) is not None)
+
+
 def _is_glass(obj):
     from . import props_hb_face_frame
     return bool(props_hb_face_frame.front_glass_door(obj))
@@ -89,7 +95,7 @@ def _register():
     reg = dialog_fields.register
     reg(PULL, 'hb_face_frame.set_front_pull', "Pull",
         # Every front in the room at once stays a command.
-        skip=('scope',), when=_has_opening, before=_pull_of_category)
+        skip=('scope',), when=_takes_pull, before=_pull_of_category)
     reg(HARDWARE_TYPE, 'hb_face_frame.set_front_hardware_type',
         "Hardware Type", when=_has_opening)
     reg(FRAME, 'hb_face_frame.set_door_frame', "Door Frame",
