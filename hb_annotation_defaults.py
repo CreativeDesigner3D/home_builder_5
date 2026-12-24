@@ -117,16 +117,30 @@ def additional_text_placement():
         return None
 
 
-def leader_extras():
-    """(start, end) extra length saved for a dimension's extension lines,
-    + toward what they measure and - short of it, or None when no default
-    has been saved."""
+# Set by an add-on built on this one: a function returning the (start, end)
+# extra length extension lines start with when the user has saved none, or
+# None for no default.
+stock_leader_extras = None
+
+
+def saved_leader_extras():
+    """(start, end) extra length the user saved for a dimension's extension
+    lines, + toward what they measure and - short of it, or None."""
     data = load()
     try:
         return (float(data['leader_extra_start']),
                 float(data['leader_extra_end']))
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def leader_extras():
+    """The extra length extension lines start with: the user's saved one,
+    else the stock one, or None when there is neither."""
+    saved = saved_leader_extras()
+    if saved is not None or stock_leader_extras is None:
+        return saved
+    return stock_leader_extras()
 
 
 def is_leader_extras(start, end):
