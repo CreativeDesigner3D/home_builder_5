@@ -311,9 +311,14 @@ def _break_card_update(self, context):
         pass
 
 
+# The scribe a break edge starts with (the neighbor scribe).
+BREAK_SCRIBE = units.inch(0.25)
+
+
 class _BreakOptions:
     """What the three break commands ask before they cut: whether the
-    picked bay keeps its width, and whether fronts cover the joint."""
+    picked bay keeps its width, the stiles and scribe on each side of the
+    break, and whether fronts cover the joint."""
 
     keep_width: bpy.props.BoolProperty(
         name="Keep This Bay's Width",
@@ -370,10 +375,66 @@ class _BreakOptions:
                     "on the break side. 0 works it out from the stiles "
                     "and the style's gap between fronts",
         default=0.0, min=0.0, unit='LENGTH', precision=4)  # type: ignore
+    stile_own: bpy.props.FloatProperty(
+        name="This Bay's Stile",
+        description="Width of the new stile on the picked bay's side of "
+                    "the break. 0 uses the style's butt stile",
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        options={'SKIP_SAVE'})  # type: ignore
+    stile_next: bpy.props.FloatProperty(
+        name="Next Bay's Stile",
+        description="Width of the new stile on the other side of the "
+                    "break. 0 uses the style's butt stile",
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        options={'SKIP_SAVE'})  # type: ignore
+    scribe_own: bpy.props.FloatProperty(
+        name="This Bay's Scribe",
+        description="How far the picked bay's cabinet box stands in from "
+                    "the break",
+        default=BREAK_SCRIBE, min=0.0, unit='LENGTH', precision=4,
+        options={'SKIP_SAVE'})  # type: ignore
+    scribe_next: bpy.props.FloatProperty(
+        name="Next Bay's Scribe",
+        description="How far the cabinet box on the other side stands in "
+                    "from the break",
+        default=BREAK_SCRIBE, min=0.0, unit='LENGTH', precision=4,
+        options={'SKIP_SAVE'})  # type: ignore
 
     def invoke(self, context, event):
         self._sync_card(context)
+        _bay, root = _find_active_bay_and_root(context)
+        if root is not None:
+            from .. import break_cover
+            self.stile_own = self.stile_next = break_cover.butt_width(root)
         return context.window_manager.invoke_props_dialog(self, width=480)
+
+    def _detail_sets_stiles(self, root):
+        """True when the card picked brings its own pair of stiles."""
+        from .. import break_cover
+        return (self.cover != 'OFF'
+                and self.cover_detail in break_cover.DETAILS
+                and not break_cover.cover_blocked(root))
+
+    def _joint_widths(self, root):
+        """(this bay's, next bay's) stile widths at the break, or None
+        for the style's butt stiles."""
+        if self._detail_sets_stiles(root) or (
+                self.stile_own <= 0.0 and self.stile_next <= 0.0):
+            return None
+        from .. import break_cover
+        butt = break_cover.butt_width(root)
+        return (self.stile_own or butt, self.stile_next or butt)
+
+    def _set_scribes(self, joints):
+        """Typed scribes at each break made. The standard one is left
+        to follow what stands beside the end."""
+        for picked, side, neighbor in joints:
+            for root, s, scribe in (
+                    (picked, side, self.scribe_own),
+                    (neighbor, 'left' if side == 'right' else 'right',
+                     self.scribe_next)):
+                if abs(scribe - BREAK_SCRIBE) > 1e-6:
+                    setattr(root.face_frame_cabinet, f'{s}_scribe', scribe)
 
     def _sync_card(self, context):
         """Start the cards on the cover and detail last used, when the
@@ -411,6 +472,12 @@ class _BreakOptions:
             card.prop_enum(self, 'break_card', key, text=title)
             for line in lines:
                 card.label(text=line)
+        col = layout.column(align=True)
+        if not self._detail_sets_stiles(root):
+            col.prop(self, 'stile_own')
+            col.prop(self, 'stile_next')
+        col.prop(self, 'scribe_own')
+        col.prop(self, 'scribe_next')
         blocked = break_cover.cover_blocked(root)
         if blocked:
             layout.label(text=blocked, icon='INFO')
@@ -439,7 +506,8 @@ class _BreakOptions:
                 butt = (types_face_frame._resolve_style_stile_width(
                     root, props, 'butt_stile')
                     or props.bay_mid_stile_width)
-                planned = break_cover.planned_amount(props, butt)
+                planned = break_cover.planned_amount(
+                    props, self.stile_own or butt, self.stile_next or butt)
             col.label(text="Automatic: %s" % unit_to_string(
                 context.scene.unit_settings, planned))
         else:
@@ -509,10 +577,14 @@ class hb_face_frame_OT_break_cabinet_left(_BreakOptions, bpy.types.Operator):
             return {'CANCELLED'}
         if self.keep_width:
             bay.face_frame_bay.unlock_width = True
-        new_root = types_face_frame.break_cabinet_at_gap(root, bay_index - 1)
+        widths = self._joint_widths(root)
+        new_root = types_face_frame.break_cabinet_at_gap(
+            root, bay_index - 1,
+            joint_stiles=widths and (widths[1], widths[0]))
         if new_root is None:
             self.report({'ERROR'}, "Break failed")
             return {'CANCELLED'}
+        self._set_scribes([(new_root, 'left', root)])
         self._cover_joints([(new_root, 'left', root)])
         return {'FINISHED'}
 
@@ -547,10 +619,12 @@ class hb_face_frame_OT_break_cabinet_right(_BreakOptions, bpy.types.Operator):
             return {'CANCELLED'}
         if self.keep_width:
             bay.face_frame_bay.unlock_width = True
-        new_root = types_face_frame.break_cabinet_at_gap(root, bay_index)
+        new_root = types_face_frame.break_cabinet_at_gap(
+            root, bay_index, joint_stiles=self._joint_widths(root))
         if new_root is None:
             self.report({'ERROR'}, "Break failed")
             return {'CANCELLED'}
+        self._set_scribes([(root, 'right', new_root)])
         self._cover_joints([(root, 'right', new_root)])
         return {'FINISHED'}
 
@@ -614,18 +688,20 @@ class hb_face_frame_OT_break_cabinet_both(_BreakOptions, bpy.types.Operator):
             if any(free):
                 right_share = (2.0 * sum(free[bay_index + 1:])
                                / sum(free))
+        widths = self._joint_widths(root)
         # The cabinet the picked bay ends up in, and the one each side.
         picked, right_of, left_of = root, None, None
         if bay_index < count - 1:
             right_of = types_face_frame.break_cabinet_at_gap(
                 root, bay_index, shrink_side=right_side,
-                right_share=right_share)
+                right_share=right_share, joint_stiles=widths)
             if right_of is None:
                 self.report({'ERROR'}, "Break (right) failed")
                 return {'CANCELLED'}
         if bay_index > 0:
             picked = types_face_frame.break_cabinet_at_gap(
-                root, bay_index - 1, shrink_side=left_side)
+                root, bay_index - 1, shrink_side=left_side,
+                joint_stiles=widths and (widths[1], widths[0]))
             if picked is None:
                 self.report({'ERROR'}, "Break (left) failed")
                 return {'CANCELLED'}
@@ -635,6 +711,7 @@ class hb_face_frame_OT_break_cabinet_both(_BreakOptions, bpy.types.Operator):
             joints.append((picked, 'left', left_of))
         if right_of is not None:
             joints.append((picked, 'right', right_of))
+        self._set_scribes(joints)
         self._cover_joints(joints)
         return {'FINISHED'}
 

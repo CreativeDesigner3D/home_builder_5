@@ -2101,6 +2101,50 @@ def _cross_wall_corner_stile(cab_obj, side):
     return None
 
 
+def _abutting_butt_joint(cab_obj, side):
+    """The straight cabinet whose end meets cab_obj's ``side`` end with a
+    BUTT stile (the other half of a broken cabinet, or a cabinet put in
+    its place), or None."""
+    span = exposure._neighbor_xspan(cab_obj)
+    if span is None:
+        return None
+    edge = span[0] if side == 'LEFT' else span[1]
+    my_range = _cabinet_world_z_range(cab_obj)
+    facing = 'right' if side == 'LEFT' else 'left'
+    for sib in exposure._run_siblings(cab_obj):
+        if (not exposure._is_face_frame_carcass(sib)
+                or _is_corner_cabinet(sib)):
+            continue
+        sib_span = exposure._neighbor_xspan(sib)
+        if sib_span is None:
+            continue
+        meet = sib_span[1] if side == 'LEFT' else sib_span[0]
+        if abs(edge - meet) > units.inch(0.125):
+            continue
+        if not _z_ranges_overlap(my_range, _cabinet_world_z_range(sib),
+                                 units.inch(1.0)):
+            continue
+        if getattr(sib.face_frame_cabinet, f'{facing}_stile_type') == 'BUTT':
+            return sib
+    return None
+
+
+def _match_butt_joint(cab_obj, side, neighbor):
+    """Give cab_obj's ``side`` stile the width the joint with
+    ``neighbor`` was broken with, when widths were typed for it. A stile
+    already held at its own width is left alone."""
+    facing = 'RIGHT' if side == 'LEFT' else 'LEFT'
+    width = neighbor.get(types_face_frame.joint_stile_key(facing))
+    props = cab_obj.face_frame_cabinet
+    key = side.lower()
+    if not width or getattr(props, f'unlock_{key}_stile'):
+        return
+    setattr(props, f'unlock_{key}_stile', True)
+    setattr(props, f'{key}_stile_width', width)
+    cab_obj[types_face_frame.joint_stile_key(side)] = getattr(
+        neighbor.face_frame_cabinet, f'{facing.lower()}_stile_width')
+
+
 def wanted_stile_types(cab_obj):
     """({'LEFT': type, 'RIGHT': type}, corner_joins) the placement
     context asks for, or (None, []) when cab_obj isn't a straight cabinet
@@ -2154,18 +2198,28 @@ def _auto_detect_stile_types(cab_obj):
     a corner cabinet abutting that end (pie cut -> BUTT, diagonal ->
     ANGLE) wins - same-wall first, then a corner reaching over from the
     perpendicular wall; else WALL when the end reaches the end of its
-    wall run; else STANDARD. Corner cabinets manage their own ends and
+    wall run; else BUTT when it meets a cabinet whose own end there is a
+    butt stile, so both sides of a joint agree; else STANDARD. Corner cabinets manage their own ends and
     are skipped. Setting a type re-derives its width + recalcs via the
     prop callback, coalesced under one suspend."""
     want, corner_joins = wanted_stile_types(cab_obj)
     if want is None:
         return
     props = cab_obj.face_frame_cabinet
+    joints = {}
+    for side in ('LEFT', 'RIGHT'):
+        if want[side] == 'STANDARD':
+            neighbor = _abutting_butt_joint(cab_obj, side)
+            if neighbor is not None:
+                want[side] = 'BUTT'
+                joints[side] = neighbor
     with types_face_frame.suspend_recalc():
         if props.left_stile_type != want['LEFT']:
             props.left_stile_type = want['LEFT']
         if props.right_stile_type != want['RIGHT']:
             props.right_stile_type = want['RIGHT']
+        for side, neighbor in joints.items():
+            _match_butt_joint(cab_obj, side, neighbor)
     # Mirror the joint onto the abutting corner cabinet so both meeting
     # stiles take the joint's stile width (pie cut -> BUTT, diagonal
     # -> ANGLE). Setting the corner's meeting-side stile type fires its

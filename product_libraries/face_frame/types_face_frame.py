@@ -25381,6 +25381,11 @@ def _apply_side_props(props, side, captured):
     for name in _side_prop_names(side):
         if name != auto_name and name in captured:
             setattr(props, name, captured[name])
+    # The stile type's update writes its own width while the lock is not
+    # on yet, so a width held by hand goes back once the lock is.
+    width_name = f'{side.lower()}_stile_width'
+    if width_name in captured:
+        setattr(props, width_name, captured[width_name])
     if auto_name in captured:
         setattr(props, auto_name, captured[auto_name])
 
@@ -25815,8 +25820,15 @@ def _resolve_style_stile_width(root, cab_props, row):
         return None
 
 
+def joint_stile_key(side):
+    """Root key on a cabinet broken with typed stiles: the width the
+    stile facing its ``side`` end was given, so a cabinet put back
+    against that end takes the same one."""
+    return f'HB_JOINT_STILE_{side.upper()}'
+
+
 def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
-                         right_share=None):
+                         right_share=None, joint_stiles=None):
     """Break `cabinet` into two cabinets at the gap between bays
     `gap_index` and `gap_index+1`. Returns the new (right-half)
     cabinet root, or None on invalid input.
@@ -25832,6 +25844,11 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
     falls back to AUTO. `right_share` (0..1), when given, is the part of
     the extra the right half takes instead; it may pass 1 or go below 0
     when a second break is to come and even the two out.
+
+    `joint_stiles`, when given, is the (left, right) pair of widths for
+    the two stiles the break makes, in place of the style's butt stile.
+    A width that differs from the style's is locked so a restyle keeps
+    it.
 
     The original keeps bays [0..gap_index]; the new cabinet receives
     bays [gap_index+1..end] reindexed from 0. The boundary mid stile
@@ -25948,6 +25965,23 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         # row (== boundary_default), before the width math reads it below.
         new_props.left_stile_type = 'BUTT'
         cab_props.right_stile_type = 'BUTT'
+        left_joint_w = right_joint_w = boundary_default
+        far_key = joint_stile_key('RIGHT')
+        if far_key in cabinet:
+            # That end now belongs to the new cabinet.
+            new_root[far_key] = cabinet[far_key]
+            del cabinet[far_key]
+        if joint_stiles is not None and any(
+                abs(w - boundary_default) > 1e-6 for w in joint_stiles):
+            left_joint_w, right_joint_w = joint_stiles
+            # Unlock first: the lock's own update puts the style's
+            # width back.
+            cab_props.unlock_right_stile = True
+            cab_props.right_stile_width = left_joint_w
+            new_props.unlock_left_stile = True
+            new_props.left_stile_width = right_joint_w
+            cabinet[far_key] = right_joint_w
+            new_root[joint_stile_key('LEFT')] = left_joint_w
 
         # Delete the new cabinet's default bay (created by cls.create())
         for child in list(new_root.children):
@@ -25992,8 +26026,8 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
 
         # Set widths so combined width preserves the original cabinet's
         # total. Replacing the boundary mid stile (width B) with two
-        # new end stiles (each at default D) adds (2D - B) of extra
-        # width. That extra has to be absorbed by shrinking unlocked
+        # new end stiles (D each, or the widths asked for) adds their
+        # sum less B of extra width. That extra has to be absorbed by shrinking unlocked
         # bays - same redistribution principle as merge but in
         # reverse. Locked bays (including the active one the operator
         # just locked) hold; unlocked bays in each half receive a
@@ -26004,7 +26038,7 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         right_mid_total = sum(w for (w, _, _, _) in right_mids)
 
         boundary_actual = mids_data[gap_index][0]
-        extra = 2 * boundary_default - boundary_actual
+        extra = left_joint_w + right_joint_w - boundary_actual
 
         left_free = sum(1 for b in bays[:gap_index + 1]
                         if not b.face_frame_bay.unlock_width)

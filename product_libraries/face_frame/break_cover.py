@@ -191,10 +191,13 @@ def cover_amount(cover_props, side, other_props, reveal=None):
     return max(amount, getattr(cover_props, f'default_{side}_overlay'))
 
 
-def planned_amount(cab_props, butt_width):
-    """cover_amount before the break is made: both butt stiles come out
-    ``butt_width`` wide and both halves carry the cabinet's overlays."""
-    amount = (2.0 * butt_width - cab_props.default_left_overlay
+def planned_amount(cab_props, butt_width, other_width=None):
+    """cover_amount before the break is made: the stiles come out
+    ``butt_width`` wide (the second ``other_width`` when it differs) and
+    both halves carry the cabinet's overlays."""
+    if other_width is None:
+        other_width = butt_width
+    amount = (butt_width + other_width - cab_props.default_left_overlay
               - door_gap(cab_props))
     return max(amount, cab_props.default_left_overlay)
 
