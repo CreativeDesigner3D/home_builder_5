@@ -28,6 +28,8 @@ MAX_OPENING_WIDTH = inch(39.0)
 MIN_RAIL_ABOVE = inch(3.0)
 # What the opening records for the drawings and checks to read (meters).
 RAIL_ABOVE_KEY = 'HB_TAMBOUR_RAIL_ABOVE'
+# Every size of the door as built, on its opening: see _sizes (meters).
+SIZES_KEY = 'HB_TAMBOUR_SIZES'
 
 TRACK_RADIUS = inch(2.0)        # centerline of its turns
 TRACK_CLEAR = inch(0.25)        # track to the top and to the back
@@ -135,6 +137,63 @@ def _rail_above(rect, layout, bay_index):
     return layout.bays[bay_index]['top_rail_width']
 
 
+def section_outlines(sizes):
+    """The door shut, seen from the side: (slats, rail, track). Each slat
+    and the rail are closed (y, z) loops and the track is the two edges of
+    its groove, y back from the frame and z up from the opening's bottom."""
+    y0, y_back, z_top = sizes['track_y'], sizes['track_back'], sizes['track_top']
+    slat = _slat_outline(sizes['slat_width'], sizes['slat_thickness'])
+    slats = []
+    for i in range(int(sizes['slat_count'])):
+        y, z, a = _path(sizes['rail_height'] + (i + 0.5) * sizes['slat_width'],
+                        0.0, y0, y_back, z_top)
+        ca, sa = math.cos(a), math.sin(a)
+        slats.append([(y - out * ca + up * sa, z + out * sa + up * ca)
+                      for out, up in slat])
+    rail = [(y0 - out, up) for out, up in
+            _rail_outline(sizes['rail_height'], sizes['rail_thickness'])]
+    track = ([], [])
+    steps = max(int(sizes['track_length'] / inch(0.25)), 2)
+    for i in range(steps + 1):
+        y, z, a = _path(sizes['track_length'] * i / steps, 0.0, y0, y_back,
+                        z_top)
+        for edge, side in zip(track, (-0.5, 0.5)):
+            out = side * sizes['track_width']
+            edge.append((y - out * math.cos(a), z + out * math.sin(a)))
+    return slats, rail, track
+
+
+def _sizes(rect, op, height, above, below, top_t, y0, y_back, z_top, travel):
+    """What a drawing or a cut list needs of the door as built."""
+    count = slat_count(height, op)
+    into = max(op.tambour_track_depth - END_PLAY, 0.0)
+    return {
+        'opening_height': height,
+        'rail_above': above,
+        'rail_below': below,
+        'top_thickness': top_t,
+        'slat_count': count,
+        'slat_length': rect['cage_dim_x'] + 2.0 * into,
+        'slat_width': op.tambour_slat_width,
+        'slat_thickness': op.tambour_slat_thickness,
+        'rail_length': rect['cage_dim_x'] - 2.0 * END_PLAY,
+        'rail_height': op.tambour_rail_height,
+        'rail_thickness': op.tambour_rail_thickness,
+        'track_width': op.tambour_track_width,
+        'track_depth': op.tambour_track_depth,
+        # The groove as routed in each side: the slats' whole reach with
+        # the door open.
+        'track_length': (op.tambour_rail_height + travel
+                         + count * op.tambour_slat_width),
+        # Its centerline: back from the frame, at the back, and at the top.
+        'track_y': y0,
+        'track_back': y_back,
+        'track_top': z_top - rect['reveal_bottom'],
+        # How far the frame laps past the inside of the cabinet's side.
+        'stile_lap': rect['reveal_left'],
+    }
+
+
 def build(opening, layout, rect, op, bay_index):
     """The slats and rail of a tambour door in ``rect``. The caller has
     removed the last ones."""
@@ -143,14 +202,18 @@ def build(opening, layout, rect, op, bay_index):
     height = rect['cage_dim_z'] - rect['reveal_top'] - z0
     above = _rail_above(rect, layout, bay_index)
     opening[RAIL_ABOVE_KEY] = above
+    if SIZES_KEY in opening:
+        del opening[SIZES_KEY]
     if height <= op.tambour_rail_height or rect['cage_dim_x'] <= inch(2.0):
         return
     # The cage stops at a mid rail; the space behind it is open up to the
     # shelf that sits on top of it.
     z_top = rect['cage_dim_z']
+    top_t = layout.stretcher_t if layout.uses_stretchers else layout.mt
     if rect.get('mid_rail_top'):
-        z_top += max(above - solver._backing_thickness_for_role(
-            layout, solver._AXIS_TO_BACKING_ROLE['H']), 0.0)
+        top_t = solver._backing_thickness_for_role(
+            layout, solver._AXIS_TO_BACKING_ROLE['H'])
+        z_top += max(above - top_t, 0.0)
     half = max(op.tambour_track_width, op.tambour_slat_thickness) / 2.0
     y0 = op.tambour_track_setback + half
     y_back = max(rect['cage_dim_y'] - TRACK_CLEAR - half, y0 + inch(1.0))
@@ -159,7 +222,13 @@ def build(opening, layout, rect, op, bay_index):
     rail_h = op.tambour_rail_height
     # The rail stays on the straight run: up to where the track turns.
     straight = z_top - min(TRACK_RADIUS, (y_back - y0) / 2.0) - z0
-    travel = max(min(height, straight - rail_h), 0.0) * op.swing_percent
+    full_travel = max(min(height, straight - rail_h), 0.0)
+    travel = full_travel * op.swing_percent
+    below = rect.get('mid_rail_bottom') or 0.0
+    if not below and bay_index is not None:
+        below = solver.effective_bottom_rail_width(layout, bay_index)
+    opening[SIZES_KEY] = _sizes(rect, op, height, above, below, top_t, y0,
+                                y_back, z_top, full_travel)
 
     slat = _slat_outline(op.tambour_slat_width, op.tambour_slat_thickness)
     loops = []
