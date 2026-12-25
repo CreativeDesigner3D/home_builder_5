@@ -1805,6 +1805,11 @@ def draw_opening_properties(layout, opening_obj):
             if op.add_apron:
                 fcol.prop(op, 'apron_height', text="Apron Height")
 
+        # A drawer holding a unit that is reached through its face.
+        from . import misc_accessory_models
+        if misc_accessory_models.slot_face_item(op) is not None:
+            fcol.prop(op, 'drawer_slot_face', text="Drawer Face")
+
         # Drawer-look (single-leaf swing doors and drawer fronts): render
         # the front as a stack of applied drawer fronts that still opens
         # as one door / one drawer.

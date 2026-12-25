@@ -31,6 +31,7 @@ from ... import units
 from ...hb_gpu_draw import (draw_rect, draw_rect_outline, draw_text,
                             draw_lines)
 from ...hb_gpu_ui import Theme, fit_text, text_width
+from . import misc_accessory_models
 from . import types_face_frame as tff
 
 CANVAS_H = 190          # unscaled px
@@ -115,8 +116,15 @@ class _Drawer:
         # The inserts' own edges seen from above (their compartments and
         # slots), as [((x, y), (x, y))].
         self.lines = []
+        # Items built as a product model, which has no footprint of its
+        # own to place: only its outline is drawn.
+        self.models = set()
         for child in box.children:
             role = child.get('hb_part_role')
+            if role == misc_accessory_models.ROLE:
+                self.models.add(child.get(tff.DRAWER_ITEM_INDEX, -1))
+                self._read_lines(child)
+                continue
             if role not in (tff.PART_ROLE_DRAWER_INSERT,
                             tff.PART_ROLE_DRAWER_DIVIDER):
                 continue
@@ -277,9 +285,10 @@ def fit_report(box, opening):
     # from before they carried their item's index cannot be told apart,
     # so nothing is called missing beside one of those.
     missing = []
-    if -1 not in drawer.parts:
+    if -1 not in drawer.parts and -1 not in drawer.models:
         missing = [name_of(i) for i, item in enumerate(items)
-                   if item.kind == 'ACCESSORY' and i not in drawer.parts]
+                   if item.kind == 'ACCESSORY' and i not in drawer.parts
+                   and i not in drawer.models]
     return {'inside': (ix1 - ix0, iy1 - iy0), 'rows': rows,
             'missing': missing}
 
@@ -398,7 +407,7 @@ def _paint(shader, font_id, rect, mx, my, s, box_name, opening_name):
     label = "FRONT"
     draw_text(font_id, fx + (fw - text_width(font_id, size, label)) / 2.0,
               fy - size - 3 * s, size, Theme.TEXT_DIM, label)
-    if not any(i >= 0 for i in drawer.parts):
+    if not any(i >= 0 for i in drawer.parts) and not drawer.models:
         note = "Empty: add an accessory below"
         draw_text(font_id,
                   fx + (fw - text_width(font_id, 11 * s, note)) / 2.0,

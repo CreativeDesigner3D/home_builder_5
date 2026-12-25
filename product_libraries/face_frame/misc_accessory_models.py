@@ -55,10 +55,11 @@ I = inch(1.0)
 # material walk swaps it in when the object is stamped FINISH_MATCH_KEY).
 # ---------------------------------------------------------------------------
 FINISH, MAPLE, BIRCH, CHROME, STEEL, CLEAR, BLACK, GRAY, RUBBER, \
-    POLYMER, WHITE, SMOKED = range(12)
+    POLYMER, WHITE, SMOKED, WALNUT = range(13)
 
 _SHARED = {MAPLE: 'MAPLE', BIRCH: 'BIRCH', CHROME: 'CHROME', STEEL: 'STEEL',
-           CLEAR: 'CLEAR_PLASTIC', POLYMER: 'POLYMER', FINISH: 'MAPLE'}
+           CLEAR: 'CLEAR_PLASTIC', POLYMER: 'POLYMER', FINISH: 'MAPLE',
+           WALNUT: 'WALNUT'}
 _PLAIN = {
     BLACK:  ("Accessory Black", (0.03, 0.03, 0.035, 1.0), 0.0, 0.5, 0.0),
     GRAY:   ("Accessory Gray Vinyl", (0.42, 0.43, 0.44, 1.0), 0.0, 0.6, 0.0),
@@ -209,6 +210,7 @@ DRAWER_INSERT_KINDS = {
     'DOCKING':            ('misc:docking', 0.0, False),
     'GROOMING':           ('misc:grooming', 0.0, False),
     'IRONING_BOARD':      ('misc:ironing_board', 0.0, False),
+    'PAPER_TOWEL':        ('misc:paper_towel', 0.0, False),
     'PEG_BOARD':          ('misc:peg_board', 0.0, False),
     'DISH_PEGS':          ('misc:dish_pegs', 0.0, False),
     'TRAY_DIVIDERS':      ('misc:tray_dividers', 0.0, False),
@@ -225,7 +227,41 @@ DRAWER_INSERT_KINDS = {
 
 # Units that mount on the drawer glides themselves, with the drawer face
 # fixed to the unit: no drawer box is built around them.
-NO_DRAWER_BOX_KINDS = {'DRYING_RACK', 'IRONING_BOARD'}
+NO_DRAWER_BOX_KINDS = {'DRYING_RACK', 'IRONING_BOARD', 'PAPER_TOWEL'}
+
+# Units whose drawer face can be built as an open frame, so what they
+# hold is reached through the slot with the drawer shut.
+SLOT_FACE_KINDS = {'PAPER_TOWEL'}
+
+
+def slot_face_item(op_props):
+    """The accessory in a drawer that offers a slotted face, or None."""
+    if getattr(op_props, 'front_type', '') != 'DRAWER_FRONT':
+        return None
+    return next((it for it in op_props.interior_items
+                 if it.kind == 'ACCESSORY'
+                 and _kind_of(it) in SLOT_FACE_KINDS), None)
+
+
+def slot_face(op_props):
+    """The slotted face a drawer front is built with: 'SHAKER' (a plain
+    square frame), 'STYLE' (its own style's frame, no panel) or 'FULL'
+    for an ordinary front."""
+    if slot_face_item(op_props) is None:
+        return 'FULL'
+    return getattr(op_props, 'drawer_slot_face', 'FULL')
+
+
+def slot_frame_widths(op_props, overlay):
+    """(rail, stile) in metres of the plain slotted frame. The product
+    publishes them per overlay type in ``slot_frame``, in inches."""
+    from ... import accessory_registry
+    item = slot_face_item(op_props)
+    entry = accessory_registry.find(item.accessory_code) if item else None
+    sizes = (entry or {}).get('slot_frame') or {}
+    rail, stile = (sizes.get(overlay) or sizes.get('CLASSIC')
+                   or (2.375, 2.0))
+    return inch(rail), inch(stile)
 
 PEG_BOARD_T = inch(0.5)
 MAT_T = inch(0.125)
@@ -236,11 +272,17 @@ def _kind_of(item):
     return hint[0].upper() if hint else ''
 
 
-def _drawer_items(box_obj):
-    """ACCESSORY items of the drawer the box belongs to."""
+def _opening_node(box_obj):
+    """The opening cage a drawer box belongs to, or None."""
     node = box_obj.parent
     while node is not None and not node.get(TAG_OPENING_CAGE):
         node = node.parent
+    return node
+
+
+def _drawer_items(box_obj):
+    """ACCESSORY items of the drawer the box belongs to."""
+    node = _opening_node(box_obj)
     if node is None:
         return []
     return [it for it in node.face_frame_opening.interior_items
@@ -270,6 +312,8 @@ def _emit(host, box_obj, item, mesh, fallback):
     obj['hb_part_role'] = ROLE
     obj['MENU_ID'] = 'HOME_BUILDER_MT_face_frame_drawer_box_commands'
     obj['IS_FINISHED'] = True
+    # Which of the drawer's items this is, for the drawer page.
+    obj['hb_drawer_item_index'] = getattr(host, '_drawer_item_index', -1)
     return obj
 
 
@@ -428,6 +472,79 @@ def _drying_rack(host, box_obj, inner, item, params, cursor=None):
             m.cyl(y, z + rail_h / 2.0, inch(0.1875), x0 + rail_w,
                   x1 - rail_w, STEEL, seg=8, axis='X')
     _emit(host, box_obj, item, m, 'Drying Rack')
+
+
+def _paper_towel(host, box_obj, inner, item, params, cursor=None):
+    """Paper towel drawer: a deep front compartment with a roll lying
+    across it on a lift-out dowel, and lower storage behind it. The
+    tiered one (TIER) has a divided tray over the storage. The unit is
+    its own drawer, the face on its front; in a drawer box that is
+    already there only what goes inside it is built."""
+    m = _Mesh()
+    wood = WALNUT if params.get('WALNUT') else MAPLE
+    own = bool(box_obj.get('HB_NO_DRAWER_BOX'))
+    t = inch(0.5)
+    x0, x1, z0 = inner.x0, inner.x1, inner.z0
+    y0 = inner.y0
+    y1 = min(inner.y1, y0 + inch(float(params.get('D', 21.0))))
+    room = box_obj.get('HB_UNIT_ROOM', 0.0) or _box_top(host, inner) - z0
+    top = z0 + min(inch(float(params.get('H', 6.875))), room)
+    low = z0 + min(inch(float(params.get('BACK_H', 4.0625))), top - z0)
+    tray_d = inch(float(params.get('TRAY_D', 13.1875)))
+    step = max(y1 - tray_d, y0 + inch(4.0))
+    if own:
+        zb = z0 + inch(0.75)
+        for xa, xb in ((x0, x0 + t), (x1 - t, x1)):
+            m.prism([(y0, z0), (y1, z0), (y1, low), (step, low),
+                     (step, top), (y0, top)], 'X', xa, xb, wood)
+        ix0, ix1 = x0 + t, x1 - t
+        m.box(ix0, ix1, y0, y1 - t, z0 + inch(0.5), zb, wood)
+        m.box(ix0, ix1, y1 - t, y1, z0, low, wood)
+        # The front stands only as high as the bottom rail of a slotted
+        # face, so the roll shows and pulls through.
+        slotted = False
+        opening = _opening_node(box_obj)
+        if opening is not None:
+            slotted = slot_face(opening.face_frame_opening) != 'FULL'
+        m.box(ix0, ix1, y0, y0 + t, z0,
+              zb + inch(0.5) if slotted else top, wood)
+        iy0 = y0 + t
+    else:
+        ix0, ix1, iy0, zb = x0, x1, y0, z0
+    # Partition behind the roll, scooped so the roll lifts out.
+    ptop = min(top, zb + inch(5.0))
+    cx, sr = (ix0 + ix1) / 2.0, min(inch(2.5), (ix1 - ix0) * 0.25)
+    scoop = min(sr * 0.6, (ptop - zb) * 0.5)
+    outline = [(ix0, zb), (ix1, zb), (ix1, ptop), (cx + sr, ptop)]
+    outline += [(cx + sr * math.cos(math.pi * i / 10),
+                 ptop - scoop * math.sin(math.pi * i / 10))
+                for i in range(1, 10)]
+    outline += [(cx - sr, ptop), (ix0, ptop)]
+    m.prism(outline, 'Y', step - t, step, wood)
+    # The dowel and a standard roll on it.
+    ry = (iy0 + step - t) / 2.0
+    r = min(inch(3.0), (step - t - iy0) / 2.0 - inch(0.0625),
+            (top - zb) / 2.0)
+    rz = zb + r + inch(0.0625)
+    roll = min(inch(11.0), ix1 - ix0 - inch(0.5)) / 2.0
+    if r > inch(1.0) and roll > inch(1.0):
+        m.cyl(ry, rz, inch(0.4375), ix0, ix1, wood, seg=16, axis='X')
+        m.cyl(ry, rz, r, cx - roll, cx + roll, WHITE, seg=32, axis='X')
+    if params.get('TIER'):
+        # The divided tray rides on the low sides behind the roll.
+        th = inch(float(params.get('TRAY_H', 2.375)))
+        tz0 = low
+        tz1 = min(tz0 + th, z0 + room)
+        if tz1 - tz0 > inch(0.75):
+            bx0, bx1, by0, by1, bz = _tray(m, x0, x1, step, y1, tz0, tz1,
+                                           inch(0.375), wood)
+            count = max(int(params.get('SLOTS', 4)), 1)
+            pitch = (by1 - by0) / count
+            for i in range(1, count):
+                y = by0 + pitch * i
+                m.box(bx0, bx1, y - inch(0.125), y + inch(0.125), bz,
+                      tz1, wood)
+    _emit(host, box_obj, item, m, 'Paper Towel Drawer')
 
 
 def _docking(host, box_obj, inner, item, params, cursor=None):
@@ -907,6 +1024,7 @@ _DRAWER_FNS = {
     'docking': _docking,
     'grooming': _grooming,
     'ironing_board': _ironing_board,
+    'paper_towel': _paper_towel,
     'peg_board': _peg_board,
     'dish_pegs': _dish_pegs,
     'tray_dividers': _tray_dividers,

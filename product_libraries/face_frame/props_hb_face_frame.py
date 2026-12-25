@@ -5512,6 +5512,12 @@ GLASS_DOOR_KEY = 'HB_GLASS_DOOR'
 # An open-frame front: the style's frame with empty openings (no panel,
 # no glass), stamped on the front by whatever builds it.
 FRONT_OPEN_FRAME_STAMP = 'HB_OPEN_FRAME'
+# A slotted drawer face built as a plain square frame whatever the style:
+# its (rail, stile) widths.
+FRONT_SLOT_FRAME_STAMP = 'HB_SLOT_FRAME'
+# Why a slotted drawer face could not be built as asked ('SLAB', 'SMALL')
+# or is a frame it is not made with ('MITERED').
+FRONT_SLOT_ISSUE_STAMP = 'HB_SLOT_ISSUE'
 # Stamp the build copies onto the front itself, so readers that walk
 # fronts (drawings, pricing) need no leaf / store lookup.
 GLASS_DOOR_FRONT_STAMP = 'HB_GLASS_DOOR'
@@ -5687,6 +5693,22 @@ def _seat_front_pulls(front_obj, proud):
         front_obj['HB_FRONT_PROUD'] = proud
     elif 'HB_FRONT_PROUD' in front_obj:
         del front_obj['HB_FRONT_PROUD']
+
+
+def _seat_slot_pulls(front_obj, front_length, top_rail):
+    """A pull on a slotted drawer face goes on the middle of the top
+    rail: there is nothing behind it anywhere lower."""
+    for child in front_obj.children:
+        if child.get('hb_part_role') == 'PULL':
+            child.location.x = front_length - top_rail / 2.0
+
+
+def _slot_not_built(front_obj, issue):
+    """The front was built closed: it is not an open frame after all."""
+    for key in (FRONT_OPEN_FRAME_STAMP, FRONT_SLOT_FRAME_STAMP):
+        if key in front_obj:
+            del front_obj[key]
+    front_obj[FRONT_SLOT_ISSUE_STAMP] = issue
 
 
 def _clear_static_door(front_obj):
@@ -6839,6 +6861,64 @@ class Face_Frame_Door_Style(PropertyGroup):
             self.rename_anchor = self.name
         return True
 
+    def _apply_slot_frame_front(self, front_obj):
+        """A slotted drawer face as a plain square frame at the widths
+        stamped on it (FRONT_SLOT_FRAME_STAMP), nothing in the opening.
+        Only the edge profile comes from the style. Returns True, or a
+        message when the front is too small for the slot."""
+        from ... import hb_types
+        from ..common import door_builder, door_profiles
+        part = hb_types.GeoNodeCutpart(front_obj)
+        try:
+            length = part.get_input("Length")
+            width = part.get_input("Width")
+            thickness = part.get_input("Thickness")
+        except Exception:
+            return "Could not read front dimensions"
+        rail, stile = front_obj[FRONT_SLOT_FRAME_STAMP]
+        if (length < 2.0 * rail + units.inch(1)
+                or width < 2.0 * stile + units.inch(1)):
+            self._apply_slab_front(front_obj, length, width, thickness)
+            _slot_not_built(front_obj, 'SMALL')
+            return "Front too small for a slotted frame"
+        for mod in list(front_obj.modifiers):
+            if mod.type == 'NODES' and 'Door Style' in mod.name:
+                front_obj.modifiers.remove(mod)
+        info = door_builder.door_style_info(None)
+        info.update(
+            door_type='5_PIECE',
+            left_stile_width=stile, right_stile_width=stile,
+            top_rail_width=rail, bottom_rail_width=rail,
+            add_mid_rail=False, mid_rail_z=None,
+            mid_rail_count=0, mid_stile_count=0)
+        edge = self._cabinet_edge_profile(front_obj)
+        outer = (door_profiles.named_edge_section(edge, thickness)
+                 if edge else None)
+        door_builder.build_door_mesh(front_obj.data, info, width, length,
+                                     thickness, outer_section=outer,
+                                     open_center=True)
+        _mirror_front_mesh_y_if_unmirrored(front_obj)
+        cut = _front_cutpart_mod(front_obj)
+        if cut is not None:
+            cut.show_viewport = False
+            cut.show_render = False
+        for key in ('HB_STATIC_SLAB', 'HB_GLASS_CELLS'):
+            if key in front_obj:
+                del front_obj[key]
+        front_obj['HB_DOOR_FRAME'] = {
+            'left_stile': stile, 'right_stile': stile,
+            'top_rail': rail, 'bottom_rail': rail,
+            'add_mid_rail': False, 'mid_center': True, 'mid_loc': 0.0,
+            'mid_rail_width': rail,
+        }
+        _seat_front_pulls(front_obj, 0.0)
+        _sync_rail_size_annotation(front_obj, None, 0.0, 0.0, False)
+        front_obj['DOOR_STYLE_NAME'] = self.name
+        if not self.rename_anchor:
+            self.rename_anchor = self.name
+        _seat_slot_pulls(front_obj, length, rail)
+        return True
+
     def front_build_plan(self, front_width, front_length, front_thickness,
                          frame_store=None, front_stamps=None, door_rail=None,
                          round_top=None, edge_name=None, glass_door=False):
@@ -7327,6 +7407,12 @@ class Face_Frame_Door_Style(PropertyGroup):
         from ... import hb_types
         from ..common import door_builder
 
+        # A slotted drawer face: a plain frame of its own, or this
+        # style's frame with no panel, which a slab does not have.
+        slotted = open_frame and role == 'DRAWER_FRONT'
+        if slotted and FRONT_SLOT_FRAME_STAMP in front_obj:
+            return self._apply_slot_frame_front(front_obj)
+
         # Slab: strip any existing door style modifier / static door and tag.
         # With a cabinet-level edge profile the slab builds as a python
         # static mesh (the profile is real cut geometry), the same
@@ -7334,6 +7420,8 @@ class Face_Frame_Door_Style(PropertyGroup):
         # path below; a square slab keeps the plain GN cutpart box.
         if self.door_type == 'SLAB':
             self._apply_slab_front(front_obj)
+            if slotted:
+                _slot_not_built(front_obj, 'SLAB')
             return True
 
         # 5-piece: dimension check, then add / update the modifier.
@@ -7368,6 +7456,8 @@ class Face_Frame_Door_Style(PropertyGroup):
         if plan['too_small']:
             self._apply_slab_front(front_obj, front_length, front_width,
                                    front_thickness)
+            if slotted:
+                _slot_not_built(front_obj, 'SMALL')
             return plan['too_small']
         frame_locked = plan['frame_locked']
         rail_matched = plan['rail_matched']
@@ -7424,6 +7514,10 @@ class Face_Frame_Door_Style(PropertyGroup):
             if 'HB_STATIC_SLAB' in front_obj:
                 del front_obj['HB_STATIC_SLAB']
             _seat_front_pulls(front_obj, 0.0)
+            if slotted:
+                _seat_slot_pulls(front_obj, front_length, eff_top_rail)
+                if build.get('member_section') is not None:
+                    front_obj[FRONT_SLOT_ISSUE_STAMP] = 'MITERED'
             # Effective frame record for readers that used to consult the
             # modifier inputs (Set Door Frame dialog, panel-opening readout,
             # the host add-on's glass-hatch pass).
@@ -13849,6 +13943,21 @@ class Face_Frame_Opening_Props(PropertyGroup):
         name="Drawer Slides Label",
         description="Display name of the selected drawer slides",
         default="",
+    )  # type: ignore
+
+    # The face of a drawer whose unit can be reached through it (see
+    # misc_accessory_models.SLOT_FACE_KINDS); any other drawer ignores it.
+    drawer_slot_face: EnumProperty(
+        name="Drawer Face",
+        description="How the face of this drawer is built",
+        items=[
+            ('FULL', "Full Face", "An ordinary drawer front with no slot"),
+            ('SHAKER', "Shaker Frame with Slot",
+             "A plain square frame with an open slot"),
+            ('STYLE', "Drawer Style with Slot",
+             "The chosen drawer front style's frame with no panel"),
+        ],
+        default='FULL', update=_update_cabinet_dim,
     )  # type: ignore
 
     # Drawer-look door: a single working DOOR leaf whose face carries N

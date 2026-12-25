@@ -15888,6 +15888,18 @@ class FaceFrameCabinet(GeoNodeCage):
                 elif _prop in front.obj:
                     del front.obj[_prop]
 
+            # A drawer whose unit is reached through the face takes an
+            # open frame; the style build reads these stamps.
+            if leaf['role'] == PART_ROLE_DRAWER_FRONT:
+                slot_face = misc_accessory_models.slot_face(op_props)
+                if slot_face != 'FULL':
+                    from . import break_cover
+                    front.obj['HB_OPEN_FRAME'] = True
+                    if slot_face == 'SHAKER':
+                        front.obj['HB_SLOT_FRAME'] = (
+                            misc_accessory_models.slot_frame_widths(
+                                op_props, break_cover.overlay_type(self.obj)))
+
             # Drawer-look fronts swap the single pull for one pull per
             # applied drawer front; the panels are added below and ride
             # the leaf (swing or slide). Doors: single-leaf LEFT / RIGHT
@@ -17842,6 +17854,8 @@ class FaceFrameCabinet(GeoNodeCage):
             mount.empty_display_size = inch(0.5)
             mount.hide_select = True
             mount['HB_NO_DRAWER_BOX'] = True
+            # Clear height above it, for a unit made to one height.
+            mount['HB_UNIT_ROOM'] = cage_z - rt - rb - bottom_clr
             self._spawn_drawer_inserts(mount, box_dx, box_dy, box_dz,
                                        op_props)
             return None

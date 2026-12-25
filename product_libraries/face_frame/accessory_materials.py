@@ -20,6 +20,7 @@ import bpy
 # tables (an unknown stain name falls back to White), so the grain colour
 # pair is given here, in the same colour space as the stain table.
 NATURAL_WOOD = ((0.72, 0.52, 0.30, 1.0), (0.60, 0.41, 0.23, 1.0))
+NATURAL_WALNUT = ((0.21, 0.11, 0.055, 1.0), (0.12, 0.06, 0.03, 1.0))
 
 # Accessory material key -> how to build it.
 #   ('WOOD', species, colours)  procedural wood shader, grain colour pair
@@ -29,6 +30,7 @@ SPECS = {
     'MAPLE':   ('WOOD', 'MAPLE', NATURAL_WOOD),
     'PLYWOOD': ('WOOD', 'BIRCH', NATURAL_WOOD),
     'BIRCH':   ('WOOD', 'BIRCH', NATURAL_WOOD),
+    'WALNUT':  ('WOOD', 'WALNUT', NATURAL_WALNUT),
     'CHROME':  ('METAL', 'Polished Chrome'),
     'STEEL':   ('METAL', 'Matte Aluminum'),
     'POLYMER': ('PLAIN', (0.90, 0.86, 0.76, 1.0), 0.0, 0.45, 0.0),
@@ -46,6 +48,7 @@ _DISPLAY = {
     'MAPLE':   (0.84, 0.66, 0.44, 1.0),
     'PLYWOOD': (0.80, 0.62, 0.42, 1.0),
     'BIRCH':   (0.84, 0.66, 0.44, 1.0),
+    'WALNUT':  (0.36, 0.22, 0.13, 1.0),
     'CHROME':  (0.72, 0.74, 0.77, 1.0),
     'STEEL':   (0.60, 0.61, 0.63, 1.0),
 }
@@ -54,6 +57,7 @@ _NAMES = {
     'MAPLE': "Accessory Maple Wood",
     'PLYWOOD': "Accessory Plywood Wood",
     'BIRCH': "Accessory Birch Wood",
+    'WALNUT': "Accessory Walnut Wood",
     'CHROME': "Accessory Polished Chrome",
     'STEEL': "Accessory Satin Steel",
     'POLYMER': "Accessory Almond Polymer",

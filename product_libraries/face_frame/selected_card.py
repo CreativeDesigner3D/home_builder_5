@@ -419,6 +419,11 @@ def _drawer_look_ok(op):
     return _single_door(op) or op.front_type == 'DRAWER_FRONT'
 
 
+def _slot_face_ok(op):
+    from . import misc_accessory_models
+    return misc_accessory_models.slot_face_item(op) is not None
+
+
 def _drawer_split_ok(op):
     """One drawer front built as several faces side by side: drawer
     fronts on the box construction that takes applied faces, and not
@@ -1290,6 +1295,7 @@ def front_fields():
     on the page of the door or drawer front in it."""
     return (
         ('enum', 'front_type', "Front"),
+        ('enum', 'drawer_slot_face', "Drawer Face", {'when': _slot_face_ok}),
         ('enum', 'hinge_side', "Hinge Side", {'when': _hinged}),
         ('enum', 'door_mechanism', "Mechanism", {'when': _is_door}),
         ('bool', 'lift_up_servo', "Servo Drive",

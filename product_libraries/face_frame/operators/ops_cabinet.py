@@ -2520,6 +2520,10 @@ class hb_face_frame_OT_drawer_interior(bpy.types.Operator):
                                  icon='SNAP_MIDPOINT')
             op.opening_name = self.opening_name
 
+        from .. import misc_accessory_models
+        if misc_accessory_models.slot_face_item(props) is not None:
+            layout.prop(props, 'drawer_slot_face', text="Drawer Face")
+
         idx = props.interior_items_index
         if not (0 <= idx < len(props.interior_items)):
             layout.label(text="Add an accessory to get started", icon='INFO')
@@ -3069,6 +3073,7 @@ _FRONT_PROPS = (
     'lift_up_servo',
     'door_look_divisions', 'door_look_direction', 'door_look_top_height',
     'drawer_look_divisions',
+    'drawer_slot_face',
     'drawer_split_look', 'drawer_split_stile_width',
     'drawer_split_groove_width', 'drawer_split_groove_depth',
     'drawer_split_pulls',
