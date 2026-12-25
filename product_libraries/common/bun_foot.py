@@ -144,12 +144,12 @@ DEFAULT_STYLE = 'NOUVEAU'
 CASTERS = {
     'LOCKING': {
         'name': "Standard Locking", 'height': 3.875,
-        'plate': (2.5, 3.625), 'wheel': 3.0, 'tread': 1.0,
+        'plate': (1.6875, 1.6875), 'wheel': 2.875, 'tread': 1.0,
         'lock': True, 'leveler': False,
     },
     'NON_LOCKING': {
         'name': "Standard Non-Locking", 'height': 3.875,
-        'plate': (2.5, 3.625), 'wheel': 3.0, 'tread': 1.0,
+        'plate': (1.6875, 1.6875), 'wheel': 2.875, 'tread': 1.0,
         'lock': False, 'leveler': False,
         # Set higher or lower on the cabinet by the blocking above it,
         # behind a bottom rail that comes down to the reveal asked for.
@@ -159,7 +159,7 @@ CASTERS = {
     # floor: 3-5/8" floor to plate standing, 3-1/4" when rolled.
     'HEAVY_DUTY': {
         'name': "Heavy Duty (HDC)", 'height': 3.625,
-        'plate': (3.375, 3.9375), 'wheel': 2.5, 'tread': 1.25,
+        'plate': (3.375, 3.9375), 'wheel': 2.0, 'tread': 1.25,
         'lock': False, 'leveler': True, 'wheel_lift': 0.375,
     },
 }
@@ -306,7 +306,7 @@ def build_caster(mesh, caster_key, height):
     tread = inch(c['tread'])
     cx, cy = width / 2.0, depth / 2.0
     if c['leveler']:
-        cy = depth * 0.62          # wheel behind, pad in front
+        cy = depth - inch(0.5)     # wheel at the back, pad in the middle
     top = height
     bm = bmesh.new()
     # Mounting plate.
@@ -332,8 +332,8 @@ def build_caster(mesh, caster_key, height):
              top - plate - inch(0.85), top - plate - inch(0.5))
     if c['leveler']:
         # Leveling foot: threaded post down to a padded disc on the floor.
-        px, py = width / 2.0, depth * 0.2
-        pad_r = min(width / 2.0, py) * 0.95
+        px, py = width / 2.0, depth / 2.0
+        pad_r = inch(0.9)
         _cylinder(bm, inch(0.25), top - plate - inch(0.5),
                   (px, py, inch(0.5) + (top - plate - inch(0.5)) / 2.0), 'Z')
         _cylinder(bm, pad_r, inch(0.5), (px, py, inch(0.25)), 'Z')
@@ -392,7 +392,8 @@ def fit_cutpart(obj, style_key, height, outer_x='MIN', outer_y='MIN'):
         outer_x = outer_y = 'MIN'
     sig = '%s|%.6f|%s|%s' % (style_key, height, outer_x, outer_y)
     if caster:
-        sig += '|%.6f|%.6f' % (width, depth)
+        sig += '|%.6f|%.6f|%g' % (width, depth,
+                                  CASTERS[style_key]['wheel'])
     if obj.get(STATIC_TAG) != sig or len(obj.data.vertices) == 0:
         if caster:
             build_caster(obj.data, style_key, height)

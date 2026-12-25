@@ -2598,16 +2598,19 @@ def bun_foot_placement(layout, corner):
     else:
         y = -d - layout.bun_foot_offset_back
     height = layout.tkh
-    if bun_foot.caster_adjusts(getattr(layout, 'casters', '')):
-        # The rail and the sides come down past the plate: stand clear
-        # of them.
+    casters = getattr(layout, 'casters', '')
+    if casters:
+        # The plate is screwed to the blocking, which sits behind the
+        # rail and between the sides. A leveling caster's plate meets the
+        # rail; the others stand clear of it.
         height = caster_plate_z(layout)
+        gap = 0.0 if casters == 'HEAVY_DUTY' else CASTER_INSET
         if left:
             x = max(x, carcass_inner_left_x(layout))
         else:
             x = min(x, carcass_inner_right_x(layout) - w)
         if front:
-            y = max(y, -layout.dim_y + layout.fft + CASTER_INSET)
+            y = max(y, -layout.dim_y + layout.fft + gap)
     return {
         'x': x, 'y': y, 'z': 0.0,
         'height': height,
