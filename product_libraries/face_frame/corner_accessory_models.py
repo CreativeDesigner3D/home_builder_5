@@ -12,7 +12,7 @@ Two families:
   get full-round trays.
 
     pole sets      2+ trays on a chrome center shaft (count by height)
-    super susans   two heavy trays on bearings: floor and mid height
+    super susans   heavy trays on bearings: two, three in a tall upper
     not so lazy    lower rimmed tray, upper shelf with pan hooks and a
                    mid-level arrester rail, on a center shaft
 
@@ -73,9 +73,13 @@ SHAFT_R = inch(0.5)
 HUB_R = inch(1.0)
 HUB_H = inch(0.75)
 WALL_CLEAR = inch(0.5)      # tray rim to carcass / face frame
+TIGHT_CLEAR = inch(0.125)   # the least a set may run with before the
+                            # next size down is drawn
 KIDNEY_ROUND = inch(2.5)    # inside-corner radius of a kidney notch
 POLE_WRAP = inch(2.5)       # tray radius kept round the shaft at the notch
 MIN_DIAMETER = inch(14.0)
+UPPER_DIAMETER = 20.0       # inches: the one size made for a wall corner
+UPPER_THREE_TRAY_HEIGHT = inch(36.0)   # a taller upper takes three trays
 
 # interior_option -> (style, finish, notch kind in a pie-cut cabinet)
 SUSAN_OPTIONS = {
@@ -92,19 +96,20 @@ SUSAN_OPTIONS = {
 # Sizing
 # ---------------------------------------------------------------------------
 
-def susan_diameter(style, cabinet_type, width):
+def susan_diameter(style, cabinet_type, width, corner_type='PIE_CUT'):
     """Nominal tray diameter (inches) for a susan set in a corner cabinet
-    ``width`` (meters) wide, before any fit check. Base sets step up at a
-    34" cabinet; upper sets follow the cabinet width."""
+    ``width`` (meters) wide, before any fit check. Upper sets come in one
+    size, and so do the pole sets with full-round trays for a diagonal
+    base; the other base sets step up at a 34" cabinet."""
     w = width / inch(1.0)
+    if cabinet_type == 'UPPER':
+        return UPPER_DIAMETER
     if style == 'REVOLVING':
         return 28.0
-    if cabinet_type == 'UPPER':
-        if style == 'SUPER':
-            return 20.0 if w <= 20.0 else (28.0 if w <= 28.0 else 32.0)
-        return 20.0 if w <= 24.0 else 28.0
     if style in ('SUPER', 'NOT_SO_LAZY'):
         return 32.0 if w >= 34.0 - 1e-6 else 28.0
+    if corner_type == 'DIAGONAL':
+        return 28.0
     return 28.0 if w >= 34.0 - 1e-6 else 24.0
 
 
@@ -156,8 +161,8 @@ def clip_back_leg(cab_props, corner_type, cabinet_type):
     if spec is not None:
         style = spec[0]
         if (style in ('SUPER', 'NOT_SO_LAZY')
-                or susan_diameter(style, cabinet_type,
-                                  cab_props.width) >= 32.0 - 1e-6):
+                or susan_diameter(style, cabinet_type, cab_props.width,
+                                  corner_type) >= 32.0 - 1e-6):
             target = CLIP_FRONT_TO_BACK_DEEP
     ld, rd = cab_props.left_depth, cab_props.right_depth
     reach = (ld + cab_props.width + cab_props.depth + rd) / 2.0
@@ -248,15 +253,18 @@ def susan_layout(cab_props, corner_type, cabinet_type, l_scribe=0.0,
     fft = cab_props.face_frame_thickness
     width, depth = cab_props.width, cab_props.depth
     ld, rd = cab_props.left_depth, cab_props.right_depth
-    x_lo = l_scribe + t + WALL_CLEAR
-    y_lo = r_scribe + t + WALL_CLEAR
-    outer_x = width - t - WALL_CLEAR
-    outer_y = depth - t - WALL_CLEAR
     clip = clip_back_leg(cab_props, corner_type, cabinet_type)
     if clip > 0.0:
         clip += t
 
-    if corner_type == 'DIAGONAL':
+    def place(R, clear):
+        """Tray center and notch offsets with ``clear`` left round the
+        tray, or None when it does not fit."""
+        x_lo, y_lo = l_scribe + t + clear, r_scribe + t + clear
+        outer_x, outer_y = width - t - clear, depth - t - clear
+        if corner_type == 'PIE_CUT':
+            return _pie_center(R, x_lo, y_lo, ld - fft - clear,
+                               rd - fft - clear, outer_x, outer_y, clip)
         # Face frame runs from (ld, depth) to (width, rd); its back face
         # sits fft behind that line.
         ax, ay, bx, by = ld, depth, width, rd
@@ -267,23 +275,25 @@ def susan_layout(cab_props, corner_type, cabinet_type, l_scribe=0.0,
         nx, ny = nx / n, ny / n
         if nx * ax + ny * ay < 0.0:
             nx, ny = -nx, -ny
-        line = (nx, ny, nx * ax + ny * ay - fft - WALL_CLEAR)
+        line = (nx, ny, nx * ax + ny * ay - fft - clear)
+        return _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y, clip)
 
-    D = susan_diameter(style, cabinet_type, width)
+    trays = None
+    if cabinet_type == 'UPPER':
+        trays = 3 if cab_props.height > UPPER_THREE_TRAY_HEIGHT + 1e-5 else 2
+    D = susan_diameter(style, cabinet_type, width, corner_type)
+    # The sets are stock sizes: the size the cabinet takes runs tight
+    # before a smaller one is drawn.
+    clears = (WALL_CLEAR, TIGHT_CLEAR)
     while D * inch(1.0) >= MIN_DIAMETER - 1e-6:
         R = D * inch(1.0) / 2.0
-        if corner_type == 'PIE_CUT':
-            fit = _pie_center(R, x_lo, y_lo, ld - fft - WALL_CLEAR,
-                              rd - fft - WALL_CLEAR, outer_x, outer_y,
-                              clip)
-        else:
-            fit = _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y,
-                                   clip)
-        if fit is not None:
-            cx, cy, sx, sy = fit
-            return {'style': style, 'finish': finish, 'notch': notch,
-                    'diameter': D, 'radius': R, 'center': (cx, -cy),
-                    'notch_offsets': (sx, sy)}
+        for clear in clears:
+            fit = place(R, clear)
+            if fit is not None:
+                cx, cy, sx, sy = fit
+                return {'style': style, 'finish': finish, 'notch': notch,
+                        'diameter': D, 'radius': R, 'center': (cx, -cy),
+                        'notch_offsets': (sx, sy), 'trays': trays}
         D -= 2.0
     return None
 
@@ -459,7 +469,7 @@ def _susan_pole(bm, lay, height):
     poly = _tray_outline(R, lay['notch'], sx, sy)
     section = _POLY_TRAY if lay['finish'] == 'POLYMER' else _WOOD_TRAY
     h_in = height / inch(1.0)
-    tiers = max(2, min(4, int(h_in // 12.0)))
+    tiers = lay.get('trays') or max(2, min(4, int(h_in // 12.0)))
     if lay['style'] == 'REVOLVING':
         tiers = 2
     base = inch(1.5)
@@ -478,7 +488,9 @@ def _susan_super(bm, lay, height):
     poly = _tray_outline(R, lay['notch'], sx, sy)
     bearing = inch(0.5)
     ring_r = max(inch(4.0), 0.3 * R)
-    for z in (0.0, height / 2.0):
+    trays = lay.get('trays') or 2
+    for i in range(trays):
+        z = height * i / trays
         _cylinder(bm, 0.0, 0.0, ring_r, z, z + bearing, seg=32)
         _tray(bm, poly, z + bearing, _WOOD_TRAY)
 
