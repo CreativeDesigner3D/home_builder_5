@@ -21,6 +21,7 @@ from . import types_face_frame
 from . import part_pages
 from . import cabinet_options
 from ... import units
+from ..common import bun_foot
 
 
 SOURCE_KEY = 'FACE_FRAME'
@@ -812,6 +813,11 @@ def _cabinet_fields(root, cab):
         ('group', 'ff_cab_construction', "Construction", {
             'icon': 'cab_construction', 'summary': _construction_summary, 'fields': (
                 ('enum', 'caster_type', "Casters", {'when': _caster_ok}),
+                ('distance', 'caster_rail_height', "Bottom Rail Height",
+                 {'when': _casters_adjust}),
+                ('distance', 'toe_kick_height', "Reveal to Floor",
+                 {'when': _casters_adjust}),
+                ('value', _caster_blocking, "Blocking", {'when': _casters_adjust}),
                 ('distance', 'bun_foot_offset_front', "Caster Inset Front", {'when': _casters_on}),
                 ('distance', 'bun_foot_offset_back', "Caster Inset Back", {'when': _casters_on}),
                 ('distance', 'bun_foot_offset_left', "Caster Inset Left", {'when': _casters_on}),
@@ -993,6 +999,19 @@ def _caster_ok(cab):
 
 def _casters_on(cab):
     return _caster_ok(cab) and cab.caster_type != 'NONE'
+
+
+def _casters_adjust(cab):
+    return _casters_on(cab) and bun_foot.caster_adjusts(cab.caster_type)
+
+
+def _caster_blocking(cab):
+    # Read off the board as built.
+    from ... import hb_types
+    for child in cab.id_data.children:
+        if child.get('hb_part_role') == types_face_frame.PART_ROLE_CASTER_BLOCKING:
+            return _dist(hb_types.GeoNodeCutpart(child).get_input('Thickness'))
+    return "None"
 
 
 def _kick_no_casters(cab):

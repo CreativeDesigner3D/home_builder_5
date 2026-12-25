@@ -3680,6 +3680,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         # same interior material as the corner kicks above).
         'CORNER_LOOSE_REAR_LEFT', 'CORNER_LOOSE_REAR_RIGHT',
         'CORNER_LOOSE_END_LEFT', 'CORNER_LOOSE_END_RIGHT',
+        # Boards between the cabinet bottom and its casters.
+        'CASTER_BLOCKING',
         'CORNER_PARTITION', 'CORNER_TRAY_DIVIDER', 'CORNER_SHELF',
         'CORNER_FIXED_SHELF', 'CORNER_ANGLED_BACK',
         # Pie-cut drawer corner: the 45-degree channel walls the drawer
@@ -7986,6 +7988,34 @@ def _update_toe_kick_type(self, context):
 
 
 _KICK_BEFORE_CASTERS = 'hb_kick_height_before_casters'
+_RAIL_BEFORE_CASTERS = 'hb_bottom_rail_before_casters'
+
+
+def _get_caster_rail_height(self):
+    return self.bottom_rail_width
+
+
+def _set_caster_rail_height(self, value):
+    if not self.unlock_bottom_rail:
+        self.unlock_bottom_rail = True
+    self.bottom_rail_width = value
+
+
+def _swap_rail_for_casters(self, adjustable):
+    """Keep the bottom rail the cabinet had while it stands on casters
+    whose rail is set to cover the blocking, and put it back after."""
+    obj = self.id_data
+    if adjustable:
+        if _RAIL_BEFORE_CASTERS not in obj:
+            obj[_RAIL_BEFORE_CASTERS] = [
+                float(self.unlock_bottom_rail), self.bottom_rail_width]
+    elif _RAIL_BEFORE_CASTERS in obj:
+        unlocked, width = obj[_RAIL_BEFORE_CASTERS]
+        del obj[_RAIL_BEFORE_CASTERS]
+        if abs(self.bottom_rail_width - width) > 1e-6:
+            self.bottom_rail_width = width
+        if self.unlock_bottom_rail != bool(unlocked):
+            self.unlock_bottom_rail = bool(unlocked)
 
 
 def _update_caster_type(self, context):
@@ -7995,6 +8025,8 @@ def _update_caster_type(self, context):
     from . import solver_face_frame as solver
     obj = self.id_data
     target = None
+    _swap_rail_for_casters(
+        self, bun_foot.caster_adjusts(solver.caster_type(self)))
     if solver.caster_type(self):
         if _KICK_BEFORE_CASTERS not in obj:
             obj[_KICK_BEFORE_CASTERS] = self.toe_kick_height
@@ -11236,6 +11268,15 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         items=bun_foot.caster_items(),
         default='NONE',
         update=_update_caster_type,
+    )  # type: ignore
+    # The bottom rail, offered with the casters that have it cover the
+    # blocking. Stores nothing: it reads and writes bottom_rail_width.
+    caster_rail_height: FloatProperty(
+        name="Bottom Rail Height",
+        description=("Height of the bottom rail that covers the blocking "
+                     "above the casters"),
+        unit='LENGTH', precision=4, min=0.0,
+        get=_get_caster_rail_height, set=_set_caster_rail_height,
     )  # type: ignore
     bun_feet_open: BoolProperty(
         name="Open Underneath",

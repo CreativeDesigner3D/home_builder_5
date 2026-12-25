@@ -1430,7 +1430,10 @@ def back_floats(layout):
     """True when an applied back stops at the kick top because the
     carcass hangs open above the floor: a FLOATING base or tall with
     neither end stile run down to the floor. A loose base still covers
-    its ladder, and a leg on either end carries the back down with it."""
+    its ladder, and a leg on either end carries the back down with it.
+    A cabinet on casters rolls: nothing of it reaches the floor."""
+    if getattr(layout, 'casters', ''):
+        return True
     return (layout.has_toe_kick
             and layout.toe_kick_type == 'FLOATING'
             and not left_stile_to_floor(layout)
@@ -2532,6 +2535,48 @@ def has_bun_foot(layout, corner):
     return corner in layout.bun_foot_corners
 
 
+def _bottom_underside_z(layout):
+    """Underside of the lowest carcass bottom."""
+    zs = [seg['z'] for seg in carcass_bottom_segments(layout)]
+    return min(zs) if zs else layout.tkh
+
+
+def caster_plate_z(layout):
+    """Height of the casters' mounting plate off the floor. The kick
+    height is the reveal under the bottom rail: the same thing, except on
+    casters that adjust, which stand at their own height behind it."""
+    if bun_foot.caster_adjusts(layout.casters):
+        return min(bun_foot.stock_height(layout.casters),
+                   _bottom_underside_z(layout))
+    return layout.tkh
+
+
+def caster_blocking(layout):
+    """Boards between the carcass bottom and the caster plates: one
+    across the front behind the face frame, one across the back. [] when
+    the plates meet the bottom, or without casters."""
+    if not layout.casters or not layout.bun_foot_corners:
+        return []
+    z0, z1 = caster_plate_z(layout), _bottom_underside_z(layout)
+    if z1 - z0 < 1e-4:
+        return []
+    x0, x1 = carcass_inner_left_x(layout), carcass_inner_right_x(layout)
+    past = CASTER_INSET
+    front = bun_foot_placement(layout, 'FRONT_LEFT')
+    back = bun_foot_placement(layout, 'BACK_LEFT')
+    d = layout.bun_foot_depth
+    y_front = -layout.dim_y + layout.fft
+    y_back = min(0.0, back['y'] + d + past)
+    out = []
+    for key, low, high in (
+            ('FRONT', y_front, max(front['y'] + d + past, y_front)),
+            ('BACK', back['y'] - past, y_back)):
+        out.append({'key': key, 'x': x0, 'y': low, 'z': z0,
+                    'length': x1 - x0, 'width': high - low,
+                    'thickness': z1 - z0})
+    return out
+
+
 def bun_foot_part_role(corner):
     return PART_ROLE_BUN_FOOT_PREFIX + corner
 
@@ -2552,9 +2597,20 @@ def bun_foot_placement(layout, corner):
         y = -layout.dim_y + layout.bun_foot_offset_front
     else:
         y = -d - layout.bun_foot_offset_back
+    height = layout.tkh
+    if bun_foot.caster_adjusts(getattr(layout, 'casters', '')):
+        # The rail and the sides come down past the plate: stand clear
+        # of them.
+        height = caster_plate_z(layout)
+        if left:
+            x = max(x, carcass_inner_left_x(layout))
+        else:
+            x = min(x, carcass_inner_right_x(layout) - w)
+        if front:
+            y = max(y, -layout.dim_y + layout.fft + CASTER_INSET)
     return {
         'x': x, 'y': y, 'z': 0.0,
-        'height': layout.tkh,
+        'height': height,
         'outer_x': 'MIN' if left else 'MAX',
         'outer_y': 'MIN' if front else 'MAX',
     }

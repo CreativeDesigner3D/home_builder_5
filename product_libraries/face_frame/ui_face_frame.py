@@ -24,6 +24,7 @@ from . import end_shelf_ends
 from . import shelf_nosing
 from . import bar_storage
 from ... import units
+from ..common import bun_foot
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +359,13 @@ def draw_construction(layout, cab_props):
             col = box.column(align=True)
             col.prop(cab_props, 'caster_type', text="Casters")
             if casters:
-                col.prop(cab_props, 'toe_kick_height', text="Caster Height")
+                if bun_foot.caster_adjusts(cab_props.caster_type):
+                    col.prop(cab_props, 'caster_rail_height')
+                    col.prop(cab_props, 'toe_kick_height',
+                             text="Reveal to Floor")
+                else:
+                    col.prop(cab_props, 'toe_kick_height',
+                             text="Caster Height")
                 sub = col.column(align=True)
                 sub.label(text="Caster Insets")
                 sub.prop(cab_props, 'bun_foot_offset_front', text="Front")

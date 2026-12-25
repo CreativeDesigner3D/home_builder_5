@@ -273,6 +273,8 @@ PART_ROLE_LOOSE_KICK_FRONT = 'LOOSE_KICK_FRONT'
 PART_ROLE_LOOSE_KICK_REAR = 'LOOSE_KICK_REAR'
 PART_ROLE_LOOSE_KICK_END_LEFT = 'LOOSE_KICK_END_LEFT'
 PART_ROLE_LOOSE_KICK_END_RIGHT = 'LOOSE_KICK_END_RIGHT'
+# Boards between the carcass bottom and the casters it stands on.
+PART_ROLE_CASTER_BLOCKING = 'CASTER_BLOCKING'
 
 # Leg product (slim face-frame post / filler). Built by a dedicated
 # product class that bypasses the bay/solver pipeline; all parts are
@@ -4504,6 +4506,9 @@ class FaceFrameCabinet(GeoNodeCage):
         # optional render light. Unconditional so a cleared condition
         # cleans up its parts.
         self._apply_finished_bottom(layout)
+
+        # Blocking between the carcass bottom and the casters.
+        self._apply_caster_blocking(layout)
 
         # Under-cabinet appliances (uppers): microwave / short vent hood
         # blocks hanging under a bay. Unconditional so clearing a bay's
@@ -14219,6 +14224,31 @@ class FaceFrameCabinet(GeoNodeCage):
         part.obj['hb_bun_foot_corner'] = corner
         part.obj['CABINET_PART'] = True
         return part.obj
+
+    def _apply_caster_blocking(self, layout):
+        """Build, size or remove the boards the casters are screwed to."""
+        old = {c.get('hb_blocking_key'): c for c in self.obj.children
+               if c.get('hb_part_role') == PART_ROLE_CASTER_BLOCKING}
+        for seg in (solver.caster_blocking(layout)
+                    if self._has_carcass() else ()):
+            board = old.pop(seg['key'], None)
+            if board is None:
+                part = CabinetPart()
+                part.create('Caster Blocking ' + seg['key'].title())
+                board = part.obj
+                board.parent = self.obj
+                board['hb_part_role'] = PART_ROLE_CASTER_BLOCKING
+                board['hb_blocking_key'] = seg['key']
+                board['CABINET_PART'] = True
+            if board.get('IS_MANUAL_PART'):
+                continue
+            board.location = (seg['x'], seg['y'], seg['z'])
+            part = GeoNodeCutpart(board)
+            part.set_input('Length', seg['length'])
+            part.set_input('Width', seg['width'])
+            part.set_input('Thickness', seg['thickness'])
+        for board in old.values():
+            bpy.data.objects.remove(board, do_unlink=True)
 
     def _ensure_blind_panel(self, role, name, mirror_y):
         """Lazy-create a left or right blind panel - a 1/4" vertical

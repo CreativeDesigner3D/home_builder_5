@@ -151,12 +151,15 @@ CASTERS = {
         'name': "Standard Non-Locking", 'height': 3.875,
         'plate': (2.5, 3.625), 'wheel': 3.0, 'tread': 1.0,
         'lock': False, 'leveler': False,
+        # Set higher or lower on the cabinet by the blocking above it,
+        # behind a bottom rail that comes down to the reveal asked for.
+        'adjusts': True,
     },
     # Set down on its leveling pad, which lifts the wheel 3/8" off the
     # floor: 3-5/8" floor to plate standing, 3-1/4" when rolled.
     'HEAVY_DUTY': {
         'name': "Heavy Duty (HDC)", 'height': 3.625,
-        'plate': (3.5, 3.5), 'wheel': 2.5, 'tread': 1.25,
+        'plate': (3.375, 3.9375), 'wheel': 2.5, 'tread': 1.25,
         'lock': False, 'leveler': True, 'wheel_lift': 0.375,
     },
 }
@@ -165,6 +168,12 @@ CASTER_TAG = 'HB_CASTER'
 
 def is_caster(style_key):
     return style_key in CASTERS
+
+
+def caster_adjusts(style_key):
+    """True for a caster whose bottom rail and reveal to the floor are
+    set on the cabinet, its own height staying what it is."""
+    return bool(CASTERS.get(style_key, {}).get('adjusts'))
 
 
 def caster_items():
@@ -382,6 +391,8 @@ def fit_cutpart(obj, style_key, height, outer_x='MIN', outer_y='MIN'):
         # A caster is the same on every corner: the pedal faces front.
         outer_x = outer_y = 'MIN'
     sig = '%s|%.6f|%s|%s' % (style_key, height, outer_x, outer_y)
+    if caster:
+        sig += '|%.6f|%.6f' % (width, depth)
     if obj.get(STATIC_TAG) != sig or len(obj.data.vertices) == 0:
         if caster:
             build_caster(obj.data, style_key, height)
