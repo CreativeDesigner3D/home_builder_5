@@ -1891,6 +1891,12 @@ def draw_opening_properties(layout, opening_obj):
             fcol.prop(op, 'is_tilt_out', text="Tilt-Out")
             fcol.prop(op, 'false_front_pull', text="Add Pull")
 
+        if op.front_type == 'TAMBOUR':
+            for prop in ('slat_width', 'slat_thickness', 'rail_height',
+                         'rail_thickness', 'track_setback', 'track_width',
+                         'track_depth'):
+                fcol.prop(op, 'tambour_' + prop)
+
         # Inset panel texture (plain / beadboard / shiplap).
         if op.front_type == 'INSET_PANEL':
             fcol.prop(op, 'inset_panel_type', text="Panel Type")

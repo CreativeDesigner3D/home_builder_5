@@ -51,6 +51,7 @@ from . import edge_treatment
 from . import end_shelf_ends
 from . import gothic_stile
 from . import shaped_hutch_leg
+from . import tambour_door
 from . import cabinet_column
 from . import bar_storage
 from . import accessory_models
@@ -1163,7 +1164,7 @@ FRONT_PART_ROLES = frozenset({
     PART_ROLE_APRON,
     PART_ROLE_APPLIANCE_FILLER,
     PART_ROLE_APPLIANCE_CLEAT,
-})
+}).union(tambour_door.ROLES)
 
 FRONT_TYPE_TO_ROLE = {
     'DOOR':         PART_ROLE_DOOR,
@@ -12354,7 +12355,7 @@ class FaceFrameCabinet(GeoNodeCage):
             op_obj = bpy.data.objects.get(leaf.get('obj_name') or '')
             op = getattr(op_obj, 'face_frame_opening', None)
             if op is None or getattr(op, 'front_type', 'NONE') in (
-                    solver._FRONTLESS_FRONT_TYPES):
+                    solver._NO_OVERLAY_FRONT_TYPES):
                 continue
             result[side] = solver.front_overlay(leaf, cab, op, side)
         return result['top'], result['bottom']
@@ -16056,6 +16057,11 @@ class FaceFrameCabinet(GeoNodeCage):
                 apron.set_input('Length', apron_h)
                 apron.set_input('Width', full_w)
                 apron.set_input('Thickness', apron_t)
+
+        # Tambour door: slats and a rail in a track behind the frame, with no
+        # pivot, style or pull. Wiped above with the other fronts.
+        if front_type == 'TAMBOUR':
+            tambour_door.build(opening_obj, layout, rect, op_props, bay_index)
 
         # APPLIANCE openings: filler stiles at the left/right inboard edges so
         # the clear opening matches the appliance width. Built directly here

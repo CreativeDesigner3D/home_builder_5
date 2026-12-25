@@ -4080,6 +4080,8 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                  # stock over the garage-level blind
                                  # section, finished to match exterior.
                                  'BLIND_SECTION_TAMBOUR',
+                                 'TAMBOUR_DOOR_SLATS',
+                                 'TAMBOUR_DOOR_RAIL',
                                  'LEG_CURVED_PANEL',
                                  'LEG_FOOT_MOULDING',
                                  'HUTCH_LEG_FOOT',
@@ -13442,6 +13444,7 @@ FRONT_TYPE_ITEMS = [
     ('TILT_OUT', "Tilt-Out", "Drawer-style front hinged on the bottom; tilts down to open"),
     ('INSET_PANEL', "Inset Panel", "1/4\" panel filling the face frame opening; no overlay, no swing"),
     ('APPLIANCE', "Appliance", "Open opening sized for an appliance; adds left/right filler stiles to fit the appliance width"),
+    ('TAMBOUR', "Tambour Door", "Slats that roll up into the cabinet in a track behind the face frame"),
 ]
 
 
@@ -13587,6 +13590,50 @@ class Face_Frame_Opening_Props(PropertyGroup):
              "Vertical v-groove cuts carved across the face"),
         ],
         default='PANEL',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+
+    # ---- TAMBOUR front type (tambour_door.py) ----
+    tambour_slat_width: FloatProperty(
+        name="Slat Width",
+        description="Width of each tambour slat",
+        default=units.inch(0.75), unit='LENGTH', precision=4, min=units.inch(0.25),
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    tambour_slat_thickness: FloatProperty(
+        name="Slat Thickness",
+        description="Thickness of the tambour slats",
+        default=units.inch(0.375), unit='LENGTH', precision=4, min=units.inch(0.125),
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    tambour_rail_height: FloatProperty(
+        name="Bottom Rail Height",
+        description="Height of the rail at the bottom of the tambour door, which carries the finger pull",
+        default=units.inch(1.5), unit='LENGTH', precision=4, min=units.inch(0.125),
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    tambour_rail_thickness: FloatProperty(
+        name="Bottom Rail Thickness",
+        description="Thickness of the rail at the bottom of the tambour door",
+        default=units.inch(0.75), unit='LENGTH', precision=4, min=units.inch(0.125),
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    tambour_track_setback: FloatProperty(
+        name="Track Setback",
+        description="From the back of the face frame to the track the slats run in",
+        default=units.inch(0.5), unit='LENGTH', precision=4, min=0.0,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    tambour_track_width: FloatProperty(
+        name="Track Width",
+        description="Width of the track routed into the cabinet sides",
+        default=units.inch(0.5), unit='LENGTH', precision=4, min=units.inch(0.125),
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    tambour_track_depth: FloatProperty(
+        name="Track Depth",
+        description="How deep the track is routed into the cabinet sides",
+        default=units.inch(0.375), unit='LENGTH', precision=4, min=0.0,
         update=_update_cabinet_dim,
     )  # type: ignore
 

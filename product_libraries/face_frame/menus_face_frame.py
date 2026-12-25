@@ -1083,6 +1083,7 @@ class HOME_BUILDER_MT_face_frame_change_opening(bpy.types.Menu):
         ('RETRACTING_DOOR_PAIR',   DL.RETRACTING_DOUBLE),
         ('BIFOLD_RETRACTING_DOOR', "Bi-fold Retracting Doors"),
         ('TOP_RETRACTING_DOOR',    "Top-Mount Retracting Door"),
+        ('TAMBOUR_DOOR',           "Tambour Door"),
         ('SEP',),
         ('DRAWER',            "Drawer"),
         ('DRAWER_LOOKS_2_DRAWER', "Drawer - Looks like 2 Drawers"),

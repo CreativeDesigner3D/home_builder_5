@@ -5752,6 +5752,8 @@ _OPENING_PRESETS = {
                                'mechanism': 'RETRACTING_BIFOLD'},
     'TOP_RETRACTING_DOOR':    {'front_type': 'DOOR', 'hinge_side': 'TOP',
                                'mechanism': 'RETRACTING_TOP'},
+    # Rolls up into the opening, so shelves there would be in its way.
+    'TAMBOUR_DOOR':           {'front_type': 'TAMBOUR', 'shelves': 'CLEAR'},
     # Plain bi-fold pairs stay DOUBLE so everything counting doors still
     # sees two leaves; the mechanism carries the hand.
     'BIFOLD_LEFT_DOOR':       {'front_type': 'DOOR', 'hinge_side': 'DOUBLE',
@@ -5922,6 +5924,7 @@ class hb_face_frame_OT_change_opening(bpy.types.Operator):
             ('RETRACTING_DOOR_PAIR', DL.RETRACTING_DOUBLE, "Pair of doors that open, then slide back into the cabinet"),
             ('BIFOLD_RETRACTING_DOOR', "Bi-fold Retracting Doors", "Hinged pair that folds, then slides back into the cabinet"),
             ('TOP_RETRACTING_DOOR', "Top-Mount Retracting Door", "Full-width door that retracts up into the cabinet"),
+            ('TAMBOUR_DOOR',      "Tambour Door",      "Slats that roll up into the cabinet behind the face frame"),
             ('BIFOLD_LEFT_DOOR',  DL.BIFOLD_LEFT,  "Door pair hinged on the left that folds open"),
             ('BIFOLD_RIGHT_DOOR', DL.BIFOLD_RIGHT, "Door pair hinged on the right that folds open"),
             ('DRAWER',            "Drawer",            "Drawer front"),

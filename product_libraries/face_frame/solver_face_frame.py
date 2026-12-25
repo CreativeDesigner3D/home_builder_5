@@ -5300,6 +5300,8 @@ def _mark_mid_rail_edges(leaves, top=None, bottom=None):
 # real BOTTOM_RAIL. APPLIANCE (e.g. a refrigerator opening) is frontless
 # alongside NONE -- it just adds its own filler stiles.
 _FRONTLESS_FRONT_TYPES = frozenset({'NONE', 'APPLIANCE'})
+# Openings with nothing lapping over the face frame around them.
+_NO_OVERLAY_FRONT_TYPES = _FRONTLESS_FRONT_TYPES | {'TAMBOUR'}
 
 
 def _walk_tree(node, layout, bay_index,
@@ -6361,7 +6363,8 @@ def front_leaves(layout, rect, cab_props, opening_props):
     # APPLIANCE openings carry no door/drawer front; the left/right filler
     # stiles are built directly in _update_fronts_in_opening (see
     # appliance_filler_widths), not as front leaves.
-    if front_type == 'APPLIANCE':
+    # A TAMBOUR door is built there too (tambour_door.py).
+    if front_type in ('APPLIANCE', 'TAMBOUR'):
         return []
     role, base_name = _FRONT_TYPE_TO_ROLE_NAME[front_type]
 
@@ -7555,6 +7558,11 @@ def _retracting_clearances(opening_ff):
     """
     if opening_ff is None:
         return (0.0, 0.0, 0.0, 0.0)
+    if getattr(opening_ff, 'front_type', '') == 'TAMBOUR':
+        # Shelves stay clear of the track behind the frame and under the top.
+        return (0.0, 0.0,
+                opening_ff.tambour_track_setback
+                + opening_ff.tambour_track_width + inch(0.25), inch(1.0))
     mech = getattr(opening_ff, 'door_mechanism', 'NONE')
     if mech == 'RETRACTING_TOP':
         return (0.0, 0.0, 0.0, inch(2.0))

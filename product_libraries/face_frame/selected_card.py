@@ -412,6 +412,10 @@ def _swings(op):
     return op.front_type not in ('NONE', 'INSET_PANEL', 'APPLIANCE')
 
 
+def _tambour(op):
+    return op.front_type == 'TAMBOUR'
+
+
 def _single_door(op):
     return op.front_type == 'DOOR' and op.hinge_side in ('LEFT', 'RIGHT')
 
@@ -1329,6 +1333,19 @@ def front_fields():
         ('distance', 'component_shelf_clearance', "Clearance Above",
          {'when': _retract_shelf}),
         ('number', 'swing_percent', "Open", {'when': _swings}),
+        ('distance', 'tambour_slat_width', "Slat Width", {'when': _tambour}),
+        ('distance', 'tambour_slat_thickness', "Slat Thickness",
+         {'when': _tambour}),
+        ('distance', 'tambour_rail_height', "Bottom Rail Height",
+         {'when': _tambour}),
+        ('distance', 'tambour_rail_thickness', "Bottom Rail Thickness",
+         {'when': _tambour}),
+        ('distance', 'tambour_track_setback', "Track Setback",
+         {'when': _tambour}),
+        ('distance', 'tambour_track_width', "Track Width",
+         {'when': _tambour}),
+        ('distance', 'tambour_track_depth', "Track Depth",
+         {'when': _tambour}),
     )
 
 

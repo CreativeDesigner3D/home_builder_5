@@ -195,7 +195,7 @@ def _removed_rail_front_start(cab_obj, side):
     if opening is None:
         return None
     op = opening.face_frame_opening
-    if op.front_type in solver._FRONTLESS_FRONT_TYPES:
+    if op.front_type in solver._NO_OVERLAY_FRONT_TYPES:
         return None
     return -solver.front_overlay(
         row[0], cab_obj.face_frame_cabinet, op, 'bottom')
