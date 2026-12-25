@@ -866,6 +866,76 @@ def add_panels(opening, like=None):
     return model
 
 
+def _model_opening(model):
+    """The refrigerator opening ``model`` stands in, or None."""
+    node = model.parent if model is not None else None
+    while node is not None:
+        if panel_model(node) is not None:
+            return node
+        node = node.parent
+    return None
+
+
+def other_refrigerators(model):
+    """The other refrigerators in the openings of the cabinet ``model``
+    stands in; empty for a freestanding one."""
+    opening = _model_opening(model)
+    if opening is None:
+        return []
+    found = (panel_model(o) for o in _panel_openings(opening, True)[1:])
+    return [m for m in found if m is not None and m is not model]
+
+
+def _release_widths(props):
+    """Let the widths held for one refrigerator share out again on a
+    refrigerator of another width."""
+    from .. import appliance_panels
+    with appliance_panels.suspended():
+        props.width_mode = 'GAPS'
+        for column in props.columns:
+            column.width_hold = False
+        for section in props.sections:
+            section.backer_width_hold = False
+
+
+def copy_panels_to_all(model):
+    """Put ``model``'s panel layout on every other refrigerator in its
+    cabinet. Returns how many took it."""
+    from .. import appliance_panels
+    width = appliance_panels.run_size(model)[0]
+    done = 0
+    for other in other_refrigerators(model):
+        opening = _model_opening(other)
+        if add_panels(opening, like=model) is None:
+            continue
+        if abs(appliance_panels.run_size(other)[0] - width) > 0.0004:
+            _release_widths(other.appliance_panels)
+            appliance_panels.rebuild(other)
+        done += 1
+    return done
+
+
+class hb_face_frame_OT_copy_refrigerator_panels(bpy.types.Operator):
+    bl_idname = "hb_face_frame.copy_refrigerator_panels"
+    bl_label = "Apply to Every Bay"
+    bl_description = (
+        "Put this panel layout on the refrigerator in every other bay of "
+        "the cabinet. Widths typed here are only kept on a refrigerator "
+        "of the same width")
+    bl_options = {'UNDO', 'INTERNAL'}
+
+    model_name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
+    def execute(self, context):
+        model = bpy.data.objects.get(self.model_name)
+        if model is None:
+            return {'CANCELLED'}
+        done = copy_panels_to_all(model)
+        self.report({'INFO'}, "Panel layout put on %d other "
+                    "refrigerator(s)" % done)
+        return {'FINISHED'} if done else {'CANCELLED'}
+
+
 def remove_panels(opening):
     """Take the panels off the refrigerator in ``opening``; it wears its
     own front again. Its panel layout is kept for next time."""
@@ -997,6 +1067,7 @@ classes = (
     hb_face_frame_OT_remove_refrigerator,
     hb_face_frame_OT_refrigerator_panels,
     hb_face_frame_OT_remove_refrigerator_panels,
+    hb_face_frame_OT_copy_refrigerator_panels,
 )
 
 register, unregister = bpy.utils.register_classes_factory(classes)

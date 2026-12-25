@@ -381,6 +381,10 @@ class hb_face_frame_OT_add_appliance_panels(bpy.types.Operator):
 
         if ap.can_line_up(bp):
             layout.prop(props, 'size_from')
+        from . import ops_refrigerator
+        if ops_refrigerator.other_refrigerators(bp):
+            layout.operator("hb_face_frame.copy_refrigerator_panels",
+                            icon='COPYDOWN').model_name = bp.name
 
         dim_x, dim_z = ap.run_size(bp)
         faces, backers, rails = ap.solve(props, dim_x, dim_z)

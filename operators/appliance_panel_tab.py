@@ -292,6 +292,8 @@ def _blocks(context, bp):
     out.append(('gap', None))
     out.append(('head', "Run"))
     out.append(('run_cmds', None))
+    if _refrigerator_ops().other_refrigerators(bp):
+        out.append(('every_bay', None))
     if bp.get('APPLIANCE_TYPE') in ap.KICK_APPLIANCE_TYPES:
         out.append(('field', (('run', 0, 'toe_kick'), "Toe Kick", 'SIZE')))
     if ap.can_line_up(bp):
@@ -449,6 +451,11 @@ def _has_type_c(props):
             or any(s.backer == 'C' for s in props.sections))
 
 
+def _refrigerator_ops():
+    from ..product_libraries.face_frame.operators import ops_refrigerator
+    return ops_refrigerator
+
+
 def _spec_provider():
     """The manufacturer panel-guide catalog, when the host app has
     registered one (none ships here)."""
@@ -478,7 +485,7 @@ def _block_h(block, s):
         return (BTN_H + ROW_GAP) * 2 * s
     if kind == 'run_cmds':
         return (BTN_H + ROW_GAP) * 2 * s
-    if kind == 'frame_cmd':
+    if kind in ('frame_cmd', 'every_bay'):
         return (BTN_H + ROW_GAP) * s
     if kind == 'grid':
         rows = _grid_rows(len(block[1]))
@@ -622,6 +629,9 @@ def _block_entries(context, bp, block, x0, top, w, s):
     if kind == 'frame_cmd':
         return [('btn', (x0, top - BTN_H * s, w, BTN_H * s), 'DOOR_FRAME',
                  "Door Frame...", True, payload)]
+    if kind == 'every_bay':
+        return [('btn', (x0, top - BTN_H * s, w, BTN_H * s), 'EVERY_BAY',
+                 "Apply to Every Bay", True, -1)]
     if kind == 'rails':
         return _rail_entries(props, x0, top, w, s)
     if kind == 'loose_rail':
@@ -1358,6 +1368,10 @@ class home_builder_OT_appliance_panel_edit(bpy.types.Operator):
             # model, so its doors and handles return with it.
             ap.remove(bp)
             self.report({'INFO'}, "Panels removed; the layout is kept")
+        elif act == 'EVERY_BAY':
+            done = _refrigerator_ops().copy_panels_to_all(bp)
+            self.report({'INFO'}, "Panel layout put on %d other "
+                        "refrigerator(s)" % done)
         elif act == 'BACKER_ALL':
             props.panel_type = self.value
             for section in props.sections:
