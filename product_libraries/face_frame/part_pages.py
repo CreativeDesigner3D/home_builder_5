@@ -431,9 +431,30 @@ def edge_fields():
         out += (
             ('bool', f'ct_{side}_custom', f"{side.title()} Custom"),
             ('distance', f'ct_{side}_start', "Start", {'when': custom}),
+            ('enum', f'ct_{side}_start_from', "Start From",
+             {'when': custom}),
             ('distance', f'ct_{side}_stop', "Stop", {'when': custom}),
+            ('enum', f'ct_{side}_stop_from', "Stop From", {'when': custom}),
         )
     return out
+
+
+def mid_edge_fields(root, gap_index):
+    """Edge treatment start / stop on a mid stile with an open edge."""
+    from . import edge_treatment
+    if not edge_treatment.mid_stile_exposed(root, gap_index):
+        return ()
+
+    def custom(ms):
+        return ms.ct_custom
+    return (
+        ('label', None, "Edge Treatment Start / Stop"),
+        ('bool', 'ct_custom', "Custom"),
+        ('distance', 'ct_start', "Start", {'when': custom}),
+        ('enum', 'ct_start_from', "Start From", {'when': custom}),
+        ('distance', 'ct_stop', "Stop", {'when': custom}),
+        ('enum', 'ct_stop_from', "Stop From", {'when': custom}),
+    )
 
 
 # ---- The pages --------------------------------------------------------------
@@ -679,7 +700,7 @@ def page_blocks(context, part_obj):
                 ('enum', 'division_location', "Division"),
                 ('distance', 'division_offset', "Division Offset",
                  {'when': lambda ms: ms.division_location == 'OFFSET'}),
-            ), stiles[msi]))
+            ) + mid_edge_fields(root, msi), stiles[msi]))
         out.extend(part_dialogs.blocks(context, part_obj,
                                        part_dialogs.COLUMN))
         out.append(('gap', None))

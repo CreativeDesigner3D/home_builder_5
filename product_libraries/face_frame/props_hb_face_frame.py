@@ -30,6 +30,7 @@ from ... import hb_utils
 from . import finish_colors, wood_materials, style_options, shelf_nosing
 from . import wood_top_edge
 from . import decorative_corner
+from . import edge_treatment
 from . import gothic_stile
 from . import loose_back
 from . import cabinet_column
@@ -8855,6 +8856,40 @@ class Face_Frame_Mid_Stile_Width(PropertyGroup):
         update=_update_cabinet_dim,
     )  # type: ignore
 
+    # Edge treatment on the stile's open edge, where a bay beside it
+    # stops short (edge_treatment.py). Off = the automatic run.
+    ct_custom: BoolProperty(
+        name="Custom Edge Treatment",
+        description="Set where this mid stile's edge treatment starts and "
+                    "stops instead of the automatic run",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_start: FloatProperty(
+        name="Start", description="Where the edge treatment starts, from "
+        "the reference picked",
+        default=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_start_from: EnumProperty(
+        name="Start From", items=edge_treatment.FROM_ITEMS,
+        default='STILE_BOTTOM',
+        description="What the start is measured from",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_stop: FloatProperty(
+        name="Stop", description="Where the edge treatment stops, from the "
+        "reference picked (0 up from the stile's bottom = the whole open "
+        "edge)",
+        default=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_stop_from: EnumProperty(
+        name="Stop From", items=edge_treatment.FROM_ITEMS,
+        default='STILE_BOTTOM',
+        description="What the stop is measured from",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+
 
 class Face_Frame_Cabinet_Column(PropertyGroup):
     """One cabinet column applied over a face frame stile: a split
@@ -10158,15 +10193,28 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default=False, update=_update_cabinet_dim,
     )  # type: ignore
     ct_left_start: FloatProperty(
-        name="Left Start", description="Height above the cabinet bottom "
-        "where the left edge treatment starts",
-        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        name="Left Start", description="Where the left edge treatment "
+        "starts, from the reference picked",
+        default=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_left_start_from: EnumProperty(
+        name="Left Start From", items=edge_treatment.FROM_ITEMS,
+        default='CABINET_BOTTOM',
+        description="What the start is measured from",
         update=_update_cabinet_dim,
     )  # type: ignore
     ct_left_stop: FloatProperty(
-        name="Left Stop", description="Height above the cabinet bottom "
-        "where the left edge treatment stops (0 = top of the stile)",
-        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        name="Left Stop", description="Where the left edge treatment "
+        "stops, from the reference picked (0 up from the cabinet or stile "
+        "bottom = top of the stile)",
+        default=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_left_stop_from: EnumProperty(
+        name="Left Stop From", items=edge_treatment.FROM_ITEMS,
+        default='CABINET_BOTTOM',
+        description="What the stop is measured from",
         update=_update_cabinet_dim,
     )  # type: ignore
     ct_right_custom: BoolProperty(
@@ -10176,15 +10224,28 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default=False, update=_update_cabinet_dim,
     )  # type: ignore
     ct_right_start: FloatProperty(
-        name="Right Start", description="Height above the cabinet bottom "
-        "where the right edge treatment starts",
-        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        name="Right Start", description="Where the right edge treatment "
+        "starts, from the reference picked",
+        default=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_right_start_from: EnumProperty(
+        name="Right Start From", items=edge_treatment.FROM_ITEMS,
+        default='CABINET_BOTTOM',
+        description="What the start is measured from",
         update=_update_cabinet_dim,
     )  # type: ignore
     ct_right_stop: FloatProperty(
-        name="Right Stop", description="Height above the cabinet bottom "
-        "where the right edge treatment stops (0 = top of the stile)",
-        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        name="Right Stop", description="Where the right edge treatment "
+        "stops, from the reference picked (0 up from the cabinet or stile "
+        "bottom = top of the stile)",
+        default=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    ct_right_stop_from: EnumProperty(
+        name="Right Stop From", items=edge_treatment.FROM_ITEMS,
+        default='CABINET_BOTTOM',
+        description="What the stop is measured from",
         update=_update_cabinet_dim,
     )  # type: ignore
 

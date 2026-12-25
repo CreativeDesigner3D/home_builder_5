@@ -2447,6 +2447,16 @@ def draw_mid_stile_properties(layout, root, msi):
     col.prop(ms, 'division_location', text="Division")
     if ms.division_location == 'OFFSET':
         col.prop(ms, 'division_offset', text="Offset")
+    from . import edge_treatment
+    if edge_treatment.mid_stile_exposed(root, msi):
+        ebox = layout.box()
+        ebox.label(text="Edge Treatment Start / Stop")
+        ebox.prop(ms, 'ct_custom', text="Custom")
+        if ms.ct_custom:
+            for end, label in (('start', "Start"), ('stop', "Stop")):
+                sub = ebox.row(align=True)
+                sub.prop(ms, f'ct_{end}', text=label)
+                sub.prop(ms, f'ct_{end}_from', text="")
 
 
 def draw_end_stile_properties(layout, root, role):
@@ -2732,7 +2742,10 @@ def draw_finished_ends(layout, cab_props):
         if getattr(cab_props, f'ct_{key}_custom'):
             sub = ebox.row(align=True)
             sub.prop(cab_props, f'ct_{key}_start', text="Start")
+            sub.prop(cab_props, f'ct_{key}_start_from', text="")
+            sub = ebox.row(align=True)
             sub.prop(cab_props, f'ct_{key}_stop', text="Stop")
+            sub.prop(cab_props, f'ct_{key}_stop_from', text="")
 
 
 def draw_all_bays_summary(layout, root):

@@ -47,6 +47,7 @@ from . import wood_top_edge
 from . import wood_top_shape
 from ..common import countertop_common
 from . import decorative_corner
+from . import edge_treatment
 from . import gothic_stile
 from . import cabinet_column
 from . import bar_storage
@@ -2102,6 +2103,9 @@ PART_ROLE_CORNER_TREATMENT_CUTTER = 'CORNER_TREATMENT_CUTTER'
 CORNER_TREATMENT_MOD_NAMES = {
     'LENGTH': 'Corner Treatment Edge',     # along the part's length
     'WIDTH': 'Corner Treatment Bottom',    # across a stile's bottom end
+    # A mid stile's open edge below / above a bay that stops short.
+    'STEP_BOTTOM': 'Corner Treatment Step Bottom',
+    'STEP_TOP': 'Corner Treatment Step Top',
 }
 # Finished-end conditions whose outer face is flush with the end stile's
 # edge (the stile arris IS the cabinet corner). A paneled end butts its
@@ -2904,9 +2908,12 @@ class FaceFrameCabinet(GeoNodeCage):
             coll[i + 1].width = coll[i].width
             coll[i + 1].extend_up_amount = coll[i].extend_up_amount
             coll[i + 1].extend_down_amount = coll[i].extend_down_amount
+            _set_mid_stile_settings(coll[i + 1],
+                                    _mid_stile_settings(coll[i]))
         coll[index].width = width_value
         coll[index].extend_up_amount = 0.0
         coll[index].extend_down_amount = 0.0
+        _set_mid_stile_settings(coll[index], {})
 
     def _remove_mid_stile_width_entry(self, index):
         coll = self.obj.face_frame_cabinet.mid_stile_widths
@@ -2915,6 +2922,7 @@ class FaceFrameCabinet(GeoNodeCage):
             coll[i].width = coll[i + 1].width
             coll[i].extend_up_amount = coll[i + 1].extend_up_amount
             coll[i].extend_down_amount = coll[i + 1].extend_down_amount
+            _set_mid_stile_settings(coll[i], _mid_stile_settings(coll[i + 1]))
         coll.remove(n - 1)
 
     def _create_bay_at(self, bay_index):
@@ -8670,7 +8678,8 @@ class FaceFrameCabinet(GeoNodeCage):
         return cutter
 
     def _position_corner_treatment_cutter(self, cutter, part_obj, run, axis,
-                                          far_trim=0.0, near_trim=0.0):
+                                          far_trim=0.0, near_trim=0.0,
+                                          inset=0.0, far_edge=False):
         """Rebuild the cutter as a prism of the removed-corner outline swept
         along one arris of a cutpart. Cutpart mesh-local convention: x is
         the Length axis, the front-outer arris lies on (y = 0, z = 0), the
@@ -8682,6 +8691,8 @@ class FaceFrameCabinet(GeoNodeCage):
         an end stile's milled arris dies into the top rail instead of
         running out at the top of the frame. ``near_trim`` does the same
         at the x = 0 end (the run starting above the bottom rail).
+        ``far_edge`` cuts the edge at y = Width instead (a mid stile open on
+        its right), and ``inset`` moves the cut in from the edge.
         Built in cabinet-local coords via matrix_to_root. Returns False
         (mesh cleared) when the part can't be read."""
         part = GeoNodeCutpart(part_obj)
@@ -8705,7 +8716,7 @@ class FaceFrameCabinet(GeoNodeCage):
         # thickness from the front face), padded outside the part so the
         # boolean never sits on a coplanar face.
         outline = [(-eps, -eps), (umax, -eps)] + list(run) + [(-eps, vmax)]
-        if axis == 'LENGTH':
+        if axis != 'WIDTH':
             # A trimmed run stops ON the trim plane (no eps overshoot):
             # that face is where the milled detail ends, not a boolean
             # face that needs clearing off the part.
@@ -8717,7 +8728,9 @@ class FaceFrameCabinet(GeoNodeCage):
             span = (near, far)
 
             def pt(u, v, s):
-                return Vector((s, ys * u, zs * v))
+                u += inset
+                return Vector((s, ys * (width - u if far_edge else u),
+                               zs * v))
         else:
             span = (-eps, width + eps)
 
@@ -8835,20 +8848,22 @@ class FaceFrameCabinet(GeoNodeCage):
         except Exception:
             return None
 
-    def _ct_end_neighbours(self, side):
+    def _ct_end_neighbours(self, side, edge_x=None):
         """Cabinets on the same wall whose end meets this cabinet's
         `side` end: [(root, bottom_z, top_z, flush_front)] in this
         cabinet's local Z. flush_front: its front plane is this
         cabinet's (a leg or tall standing flush with the face frame).
         A neighbour set back from the face frame (a shallower shelf)
-        never reaches the stile's front edge and is left out."""
+        never reaches the stile's front edge and is left out.
+        edge_x: read the neighbours of an edge standing there instead (a
+        mid stile's), facing `side`."""
         parent = self.obj.parent
         if parent is None or not parent.get('IS_WALL_BP'):
             return []
         from . import exposure
         cab = self.obj.face_frame_cabinet
-        x0 = self.obj.location.x
-        x1 = x0 + cab.width
+        x0 = self.obj.location.x + (edge_x or 0.0)
+        x1 = (x0 if edge_x is not None else x0 + cab.width)
         z_base = self.obj.location.z
         key = side.lower()
         other_key = 'right' if key == 'left' else 'left'
@@ -8910,8 +8925,9 @@ class FaceFrameCabinet(GeoNodeCage):
         z1 = z0 + length
         key = side.lower()
         if getattr(cab, f'ct_{key}_custom', False):
-            start = getattr(cab, f'ct_{key}_start', 0.0)
-            stop = getattr(cab, f'ct_{key}_stop', 0.0) or z1
+            start, stop = self._ct_custom_heights(
+                layout, 0 if side == 'LEFT' else layout.bay_count - 1,
+                z0, z1, cab, f'ct_{key}_')
             return (max(start - z0, 0.0), max(z1 - min(stop, z1), 0.0))
 
         floor_z = self.obj.matrix_world.translation.z
@@ -8945,6 +8961,93 @@ class FaceFrameCabinet(GeoNodeCage):
             if z0 + inch(1.0) < bottom < z1:
                 end = min(end, bottom - self._CT_NEIGHBOUR_GAP)
         return max(start - z0, 0.0), max(z1 - end, 0.0)
+
+    def _ct_custom_heights(self, layout, bay_index, z0, z1, owner, prefix):
+        """Cabinet-local (start, stop) typed on ``owner`` under
+        ``prefix`` for a stile running z0..z1 beside ``bay_index``."""
+        def molding_top():
+            top = self._base_molding_top()
+            return (None if top is None
+                    else top - self.obj.matrix_world.translation.z)
+        return tuple(
+            edge_treatment.height(
+                layout, self.obj, bay_index, z0, z1,
+                getattr(owner, f'{prefix}{end}_from'),
+                getattr(owner, f'{prefix}{end}'), molding_top,
+                stop=end == 'stop')
+            for end in ('start', 'stop'))
+
+    def _mid_stile_treatment_runs(self, layout, gap_index):
+        """The edge treatment on a mid stile's open edges, one run per
+        bay end that stops short beside it: [{axis, side, offset, near,
+        far}], near / far trimmed from the stile's bottom and top and
+        ``offset`` the open edge's distance in from the stile's own (a
+        stile notched at the step).
+
+        Automatic run, by the end stile rules: below a short bay, up from
+        the stile's bottom to 1/2" under that bay (from the top of the
+        bottom rail when the longer bay has one, or above base molding
+        when it stands open to the floor); above a short bay, from that
+        bay's top to the bottom of the longer bay's top rail, a base
+        stopping 34" off the floor. A neighbour standing against the open
+        edge covers it. A custom start / stop is held to the open edge.
+        """
+        steps = edge_treatment.exposed_steps(layout, gap_index)
+        if not steps:
+            return []
+        x, _y, z0 = solver.mid_stile_position(layout, gap_index)
+        length, width, _t = solver.mid_stile_dims(layout, gap_index)
+        z1 = z0 + length
+        notches = {n['end']: n['width']
+                   for n in solver.mid_stile_notches(layout, gap_index)}
+        cab = self.obj.face_frame_cabinet
+        ms = (cab.mid_stile_widths[gap_index]
+              if gap_index < len(cab.mid_stile_widths) else None)
+        floor_z = self.obj.matrix_world.translation.z
+        out = []
+        for step in steps:
+            side = step['side']
+            low = step['end'] == 'BOTTOM'
+            open_lo = z0 if low else z1 - step['span']
+            open_hi = z0 + step['span'] if low else z1
+            # The bay that does run beside this part of the stile.
+            long_bay = gap_index + (1 if side == 'LEFT' else 0)
+            offset = notches.get(step['end'], 0.0)
+            if ms is not None and ms.ct_custom:
+                start, end = self._ct_custom_heights(
+                    layout, long_bay, z0, z1, ms, 'ct_')
+            else:
+                start, end = open_lo, open_hi
+                bay = layout.bays[long_bay]
+                if low:
+                    end -= self._CT_NEIGHBOUR_GAP
+                    if layout.cabinet_type != 'UPPER':
+                        if (bay.get('remove_bottom')
+                                and layout.cabinet_type == 'TALL'):
+                            start += self._leg_molding_start(z0)
+                        elif ((self._corner_treatment_name() or '').strip()
+                                != '1/8" Radius'):
+                            start += solver.effective_bottom_rail_width(
+                                layout, long_bay)
+                else:
+                    end -= ((bay.get('top_rail_width', 0.0) or 0.0)
+                            + solver.front_drop(layout, long_bay))
+                    if layout.cabinet_type == 'BASE':
+                        end = min(self._CT_BASE_STOP - floor_z, z1)
+                edge_x = x + offset if side == 'LEFT' else x + width - offset
+                for _o, bottom, top, _f in self._ct_end_neighbours(
+                        side, edge_x):
+                    if bottom <= start + inch(1.0):
+                        start = max(start, top)
+                    elif bottom < end:
+                        end = bottom - self._CT_NEIGHBOUR_GAP
+            start, end = max(start, open_lo), min(end, open_hi)
+            if end - start < edge_treatment.MIN_RUN:
+                continue
+            out.append({'axis': 'STEP_' + step['end'], 'side': side,
+                        'offset': offset, 'near': start - z0,
+                        'far': z1 - end})
+        return out
 
     def _island_corner_end(self, layout, side):
         """An unfinished end whose stile is still a corner of the island.
@@ -9010,6 +9113,13 @@ class FaceFrameCabinet(GeoNodeCage):
                     side = 'RIGHT'
                 elif role == PART_ROLE_BOTTOM_RAIL:
                     side = None
+                elif role == PART_ROLE_MID_STILE:
+                    for step in self._mid_stile_treatment_runs(
+                            layout, child.get('hb_mid_stile_index', 0)):
+                        wanted.append((child, step['axis'], step['far'],
+                                       step['near'], step['offset'],
+                                       step['side'] == 'RIGHT'))
+                    continue
                 else:
                     continue
                 if side is not None and side in sides:
@@ -9026,10 +9136,12 @@ class FaceFrameCabinet(GeoNodeCage):
         for entry in wanted:
             part_obj, axis, far_trim = entry[:3]
             near_trim = entry[3] if len(entry) > 3 else 0.0
+            inset, far_edge = entry[4:] or (0.0, False)
             key = f"{part_obj.name}|{axis}"
             cutter = self._ensure_corner_treatment_cutter(key)
             if not self._position_corner_treatment_cutter(
-                    cutter, part_obj, run, axis, far_trim, near_trim):
+                    cutter, part_obj, run, axis, far_trim, near_trim,
+                    inset, far_edge):
                 continue
             live_keys.add(key)
             mod_name = CORNER_TREATMENT_MOD_NAMES[axis]
@@ -25359,6 +25471,27 @@ _SIDE_PROP_NAMES_RIGHT = (
 )
 
 
+# A mid stile's own settings beyond its width and extends, which travel
+# with it when bays are added, removed, merged or broken apart.
+_MID_STILE_SETTINGS = (
+    'to_floor', 'division_location', 'division_offset', 'ct_custom',
+    'ct_start', 'ct_start_from', 'ct_stop', 'ct_stop_from')
+
+
+def _mid_stile_settings(entry):
+    return {name: getattr(entry, name) for name in _MID_STILE_SETTINGS}
+
+
+def _set_mid_stile_settings(entry, settings):
+    """Write a _mid_stile_settings snapshot; {} puts the defaults
+    back."""
+    for name in _MID_STILE_SETTINGS:
+        if name in settings:
+            setattr(entry, name, settings[name])
+        else:
+            entry.property_unset(name)
+
+
 def _side_prop_names(side):
     return _SIDE_PROP_NAMES_RIGHT if side == 'RIGHT' else _SIDE_PROP_NAMES_LEFT
 
@@ -25611,7 +25744,8 @@ def merge_cabinets(anchor, absorbed, side):
         # Captured BEFORE _propagate_far_side_props because propagation
         # overwrites anchor's end stile widths.
         def _snapshot_mids(props):
-            return [(e.width, e.unlock, e.extend_up_amount, e.extend_down_amount)
+            return [(e.width, e.unlock, e.extend_up_amount,
+                     e.extend_down_amount, _mid_stile_settings(e))
                     for e in props.mid_stile_widths]
         anchor_mids = _snapshot_mids(a_props)
         absorbed_mids = _snapshot_mids(b_props)
@@ -25741,15 +25875,16 @@ def merge_cabinets(anchor, absorbed, side):
         # Rebuild anchor's mid_stile_widths in merged order.
         if side == 'RIGHT':
             merged_mids = (anchor_mids
-                           + [(boundary_width, False, 0.0, 0.0)]
+                           + [(boundary_width, False, 0.0, 0.0, {})]
                            + absorbed_mids)
         else:
             merged_mids = (absorbed_mids
-                           + [(boundary_width, False, 0.0, 0.0)]
+                           + [(boundary_width, False, 0.0, 0.0, {})]
                            + anchor_mids)
         a_props.mid_stile_widths.clear()
-        for w, ulk, ext_up, ext_dn in merged_mids:
+        for w, ulk, ext_up, ext_dn, settings in merged_mids:
             entry = a_props.mid_stile_widths.add()
+            _set_mid_stile_settings(entry, settings)
             # The merge keeps the anchor's cabinet props, so the merged
             # cabinet has ONE mid-stile default. A width carried over
             # from the absorbed cabinet can predate its own sizing pass
@@ -25878,7 +26013,8 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
 
     with suspend_recalc():
         captured_right = _capture_side_props(cab_props, 'RIGHT')
-        mids_data = [(e.width, e.unlock, e.extend_up_amount, e.extend_down_amount)
+        mids_data = [(e.width, e.unlock, e.extend_up_amount,
+                      e.extend_down_amount, _mid_stile_settings(e))
                      for e in cab_props.mid_stile_widths]
         right_mids = mids_data[gap_index + 1:]
 
@@ -26017,8 +26153,9 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         # Build new cabinet's mid_stile_widths
         coll_b = new_props.mid_stile_widths
         coll_b.clear()
-        for w, ulk, ext_up, ext_dn in right_mids:
+        for w, ulk, ext_up, ext_dn, settings in right_mids:
             entry = coll_b.add()
+            _set_mid_stile_settings(entry, settings)
             entry.width = w
             entry.unlock = ulk
             entry.extend_up_amount = ext_up
@@ -26033,9 +26170,9 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         # just locked) hold; unlocked bays in each half receive a
         # share of the shrinkage.
         left_bay_total = sum(b.face_frame_bay.width for b in bays[:gap_index + 1])
-        left_mid_total = sum(w for (w, _, _, _) in mids_data[:gap_index])
+        left_mid_total = sum(w for (w, *_rest) in mids_data[:gap_index])
         right_bay_total = sum(b.face_frame_bay.width for b in right_bays)
-        right_mid_total = sum(w for (w, _, _, _) in right_mids)
+        right_mid_total = sum(w for (w, *_rest) in right_mids)
 
         boundary_actual = mids_data[gap_index][0]
         extra = left_joint_w + right_joint_w - boundary_actual

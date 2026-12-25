@@ -3361,6 +3361,37 @@ def mid_stile_dims(layout, gap_index):
 STEP_NOTCH_KEEP = inch(1.25)
 
 
+def mid_stile_steps(layout, gap_index):
+    """Where one of the bays beside a mid stile stops short of the
+    other, leaving that edge of the stile with nothing beside it.
+
+    Returns [{end ('BOTTOM' / 'TOP'), side ('LEFT' / 'RIGHT' -- the bay
+    that is missing there), span (along the stile from that end)}].
+    Empty when the bays align, or on a bend.
+    """
+    if gap_index >= len(layout.mid_stiles):
+        return []
+    if layout.angled_multi and mid_stile_bend_thetas(layout, gap_index):
+        return []
+    bottom_z = mid_stile_position(layout, gap_index)[2]
+    top_z = bottom_z + mid_stile_dims(layout, gap_index)[0]
+    a_bot = bay_bottom_z(layout, gap_index)
+    b_bot = bay_bottom_z(layout, gap_index + 1)
+    a_top = bay_top_z(layout, gap_index)
+    b_top = bay_top_z(layout, gap_index + 1)
+    eps = inch(1.0 / 32.0)
+    out = []
+    if abs(a_bot - b_bot) > eps and max(a_bot, b_bot) - bottom_z > eps:
+        out.append({'end': 'BOTTOM',
+                    'side': 'LEFT' if a_bot > b_bot else 'RIGHT',
+                    'span': max(a_bot, b_bot) - bottom_z})
+    if abs(a_top - b_top) > eps and top_z - min(a_top, b_top) > eps:
+        out.append({'end': 'TOP',
+                    'side': 'LEFT' if a_top < b_top else 'RIGHT',
+                    'span': top_z - min(a_top, b_top)})
+    return out
+
+
 def mid_stile_notches(layout, gap_index):
     """Step notches for a mid stile whose adjacent bays differ in
     vertical extent (the full-overlay height-change case).
