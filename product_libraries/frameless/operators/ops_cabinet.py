@@ -115,6 +115,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         default=0.3048,
         description="How far down the side the angle ends from the back") # type: ignore
     finished_interior: bpy.props.BoolProperty(name="Finished Interior", default=False) # type: ignore
+    shelf_pin_notches: bpy.props.BoolProperty(
+        name="Shelf Pin Notches", default=True,
+        description="Notch the underside of the adjustable shelves over their pins where a shelf could slide off them: no door in front of it, or a shelf held back from the front") # type: ignore
     finished_bottom: bpy.props.EnumProperty(
         name="Finished Bottom",
         description="A panel of finished stock applied under the upper",
@@ -233,6 +236,8 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         if 'Remove Bottom' in cabinet_bp:
             self.remove_bottom = cabinet_bp['Remove Bottom']
         self.finished_interior = cabinet_bp.get('Finished Interior', False)
+        self.shelf_pin_notches = bool(cabinet_bp.get(
+            solver_frameless.SHELF_PIN_NOTCH_KEY, True))
         self.angled_front = solver_frameless.FRONT_LEFT_DEPTH_KEY in cabinet_bp
         self.front_left_depth = float(cabinet_bp.get(
             solver_frameless.FRONT_LEFT_DEPTH_KEY, self.cabinet_depth))
@@ -371,6 +376,9 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             self.cabinet.obj['Angled Back'] = int(self.angled_back)
             self.cabinet.obj['Angled Back Width'] = self.angled_back_width
             self.cabinet.obj['Angled Back Depth'] = self.angled_back_depth
+        if (not self.shelf_pin_notches
+                or solver_frameless.SHELF_PIN_NOTCH_KEY in obj):
+            obj[solver_frameless.SHELF_PIN_NOTCH_KEY] = self.shelf_pin_notches
         # Handle Finished Interior toggle
         old_finished = self.cabinet.obj.get('Finished Interior', False)
         if self.finished_interior != old_finished:
@@ -584,6 +592,8 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         box.label(text="Interior")
         row = box.row()
         row.prop(self, 'finished_interior')
+        if self._has(selected_card._straight_shelves):
+            box.prop(self, 'shelf_pin_notches')
 
 
 class hb_frameless_OT_drop_cabinet_to_countertop(bpy.types.Operator):

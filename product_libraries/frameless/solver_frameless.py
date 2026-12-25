@@ -625,11 +625,12 @@ class _Prompts:
             return
         if kind not in STRAIGHT_KINDS and kind not in CORNER_KINDS:
             return
-        two_sided = _style_two_sided(root)
+        two_sided, ply_lined = _style_boards(root)
 
         def board(role):
             part = parts.get(role)
-            if part is not None and cut_from_exterior(root, part, two_sided):
+            if part is not None and cut_from_exterior(
+                    root, part, two_sided, ply_lined):
                 return self.ext
             return self.mt
         self.lt = board('LEFT_SIDE')
@@ -683,20 +684,22 @@ def side_board_thickness(insert_obj):
     return left, right
 
 
-def _style_two_sided(root):
+def _style_boards(root):
+    """(exterior made the same both faces, box lined with a prefinished
+    plywood) for the style a cabinet wears."""
     try:
         from ... import hb_project
         styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
         if not len(styles):
-            return False
+            return False, False
         index = root.get('CABINET_STYLE_INDEX', 0)
         style = styles[index if 0 <= index < len(styles) else 0]
-        return style.exterior_two_sided()
+        return style.exterior_two_sided(), style.interior_is_prefinished_ply()
     except Exception:
-        return False
+        return False, False
 
 
-def cut_from_exterior(root, part, two_sided=False):
+def cut_from_exterior(root, part, two_sided=False, ply_lined=False):
     """True when a carcass board is cut from the exterior material: a
     finished face (Finish Top / Finish Bottom), a part given the finish
     or front material on its page, or any board of a Finished Interior
@@ -710,7 +713,7 @@ def cut_from_exterior(root, part, two_sided=False):
         return True
     if root.get('Finished Interior', False):
         return True
-    top, bottom = sheet_faces.finished_faces(part, two_sided)
+    top, bottom = sheet_faces.finished_faces(part, two_sided, ply_lined)
     return top or bottom
 
 
@@ -1028,6 +1031,11 @@ LV_DEPTH_KEY = 'Light Valance Depth'
 LV_DOORS_COVER_KEY = 'Light Valance Doors Cover'
 LV_THICKNESS = inch(0.75)
 LV_DEPTH_DEFAULT = inch(2.5)
+
+# Whether the cabinet's adjustable shelves are notched over their pins
+# where they could slide off them: no door in front, or a shelf held back
+# from the front. A cabinet without the prompt has them.
+SHELF_PIN_NOTCH_KEY = 'Shelf Pin Notches'
 
 
 def light_valance_thickness(root):
@@ -1475,7 +1483,12 @@ def _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z):
         x = ld - ft if inset else ld + gap
         width = (dim_y - rd + outer if inset
                  else dim_y - rd - p.lt + outer - gap)
-        set_part(left, (x, y, z), length=length, width=width, thickness=ft,
+        left_y = y
+        if _corner_doors_fold(root, swing):
+            # Folds with the right door: a door thickness off the corner.
+            back = ft + (vg if inset else gap)
+            left_y, width = y - back, width - back
+        set_part(left, (x, left_y, z), length=length, width=width, thickness=ft,
                  visible=not left.hide_viewport)
         for pull in left.children:
             if pull.get('IS_CABINET_PULL'):
@@ -3956,13 +3969,24 @@ def _hang_doors(insert_obj, overlays, closed_doors, swing):
     door_hinges.place_arms(insert_obj, arms, hung)
 
 
+def _corner_doors_fold(obj, swing):
+    """Whether a pie-cut corner's two doors are hinged to each other: they
+    open as one, and are not fixed to the susans of a revolving set."""
+    root = cabinet_root(obj)
+    interior = str(root.get(CORNER_INTERIOR_KEY, '') or '') if root else ''
+    return swing != SWING_DOUBLE and not interior.endswith('_REVOLVING')
+
+
 def _place_pie_cut_door(insert_obj, front_obj, role, notch, dims, overlays,
                         length, thickness, swing):
     """A door of a pie-cut corner's bay, on its own face: the left door
     on the left wing, the right door on the right wing, meeting at the
     inside corner. Hinged left or right the two are one L-shaped door on
     the hinge of that wing's outer end; as a pair each is hinged at its
-    own outer end. Returns the door's width."""
+    own outer end. The L-shaped door folds on hinges at the corner, so
+    both of its doors stop a door thickness short of it. In a pair, or
+    fixed to revolving susans, the left door closes the corner. Returns
+    the door's width."""
     nx, ny = notch
     dim_x = dims[0]
     _top, bottom, left, right = overlays
@@ -3970,17 +3994,21 @@ def _place_pie_cut_door(insert_obj, front_obj, role, notch, dims, overlays,
     gap = float(prompt(insert_obj, 'Door to Cabinet Gap', inch(0.125)))
     between = float(prompt(insert_obj, 'Vertical Gap', inch(0.125)))
     if inset:
-        # Front faces flush with the case; the left door closes the corner.
+        # Front faces flush with the case.
         plane, y = nx - thickness, ny + thickness
         right_x = nx + between
+        left_y = ny - between
     else:
         plane, y = nx + gap, ny - gap
         right_x = plane + thickness + gap
+        left_y = y - thickness - gap
+    if not _corner_doors_fold(insert_obj, swing):
+        left_y = y
     front = GeoNodeCutpart(front_obj)
     if role == 'LEFT_DOOR':
         front.set_input('Mirror Y', False)
         rotation = (0.0, math.radians(-90.0), math.radians(180.0))
-        location, width = (plane, y, -bottom), y + left
+        location, width = (plane, left_y, -bottom), left_y + left
     else:
         front.set_input('Mirror Y', True)
         rotation = _FRONT_ROTATION
