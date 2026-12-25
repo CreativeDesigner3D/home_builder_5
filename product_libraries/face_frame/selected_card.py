@@ -1744,6 +1744,9 @@ def blocks(context, item):
                      {'kind': 'ADJUSTABLE_SHELF'}),
                 _act("Roll-outs", 'hb_face_frame.set_picked_interiors',
                      {'kind': 'ROLLOUT'}))))
+        if not several:
+            from ..common import pullout_options
+            out.extend(pullout_options.blocks(opening_obj))
         out.extend(opening_group_blocks(context, opening_obj))
         out.extend(opening_overlay_blocks(context, opening_obj))
         out.extend(options_panel.field_blocks(context, _opening_quick(op), op))

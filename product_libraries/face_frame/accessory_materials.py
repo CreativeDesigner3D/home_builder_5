@@ -36,6 +36,7 @@ SPECS = {
     'GRAY_PLASTIC': ('PLAIN', (0.42, 0.43, 0.44, 1.0), 0.0, 0.5, 0.0),
     'WHITE_PLASTIC': ('PLAIN', (0.90, 0.90, 0.88, 1.0), 0.0, 0.45, 0.0),
     'BLACK_PLASTIC': ('PLAIN', (0.03, 0.03, 0.03, 1.0), 0.0, 0.6, 0.0),
+    'GREEN_PLASTIC': ('PLAIN', (0.05, 0.30, 0.09, 1.0), 0.0, 0.5, 0.0),
     'HARDBOARD': ('PLAIN', (0.45, 0.30, 0.18, 1.0), 0.0, 0.7, 0.0),
 }
 
@@ -60,6 +61,7 @@ _NAMES = {
     'GRAY_PLASTIC': "Accessory Gray Polymer",
     'WHITE_PLASTIC': "Accessory White Polymer",
     'BLACK_PLASTIC': "Accessory Black Plastic",
+    'GREEN_PLASTIC': "Accessory Green Polymer",
     'HARDBOARD': "Accessory Hardboard",
 }
 

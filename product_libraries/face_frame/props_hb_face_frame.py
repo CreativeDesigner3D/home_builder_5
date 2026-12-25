@@ -13607,6 +13607,13 @@ class Face_Frame_Opening_Props(PropertyGroup):
         description="Accessory product code selected for this pullout opening",
         default="",
     )  # type: ignore
+    # Codes of the options ordered with that model, comma separated. Read
+    # through common/pullout_options, which drops any the model can't take.
+    pullout_options: StringProperty(
+        name="Pullout Options",
+        description="Options ordered with this opening's pullout model",
+        default="",
+    )  # type: ignore
     # Tilt-out: a FALSE_FRONT on hinges (tray behind). Geometrically
     # identical to a plain false front, so it's a flag rather than a
     # front_type -- the only behavioral difference is the 2D elevation

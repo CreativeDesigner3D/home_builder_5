@@ -238,10 +238,11 @@ def _pullout_placement(params, rect, front_y, room_y):
     return (rev_l + (open_w - w) / 2.0, front_y, rev_b), (w, depth, h)
 
 
-def pullout_descriptor(code, rect, anchor, depth_space):
+def pullout_descriptor(code, rect, anchor, depth_space, options=None):
     """Descriptor for the unit behind a pull-out front, or None when the
     code names no pull-out model. ``anchor`` is the front pivot's
-    closed position (opening-local): the unit's front panel sits against
+    closed position (opening-local); ``options`` are the model params its
+    picked options change. The unit's front panel sits against
     the back of the front, and the returned position is relative to the
     pivot so the unit rides the front's slide. ``depth_space`` is the
     depth from the back of the front to the cavity back."""
@@ -262,7 +263,7 @@ def pullout_descriptor(code, rect, anchor, depth_space):
         'role':     ROLE,
         'name':     '%s Model' % (entry.get('name') or code),
         'model':    model,
-        'params':   dict(params),
+        'params':   {**params, **(options or {})},
         'position': (x0 - ax, y0 - ay, z0 - az),
         'dims':     dims,
     }

@@ -17,7 +17,8 @@ Pull-outs behind a door front:
                       bins hang through, on side-mount slides).
                       ``bin`` [width, depth, height] as placed,
                       ``bins`` 1 or 2, ``layout`` 'side' (side by side)
-                      or 'tandem' (one behind the other).
+                      or 'tandem' (one behind the other). ``lid``
+                      covers the front (or left) bin with a green lid.
 - hamper_pullout:     ``style`` 'standard' (wood deck with a polymer
                       hamper and its lid, ``hamper`` [w, d, h]) or
                       'custom' (wood frame with perforated panels).
@@ -48,7 +49,7 @@ Units standing in an opening:
 
 Material slots: 0 wood, 1 chrome, 2 steel, 3 clear plastic (as for the
 other pull-outs), then the EXTRA_MATERIALS keys in order: 4 gray
-polymer, 5 white polymer, 6 hardboard, 7 black.
+polymer, 5 white polymer, 6 hardboard, 7 black, 8 green polymer.
 """
 
 import math
@@ -64,9 +65,10 @@ MI_GRAY = 4
 MI_WHITE = 5
 MI_HARDBOARD = 6
 MI_BLACK = 7
+MI_GREEN = 8
 
 EXTRA_MATERIALS = ('GRAY_PLASTIC', 'WHITE_PLASTIC', 'HARDBOARD',
-                   'BLACK_PLASTIC')
+                   'BLACK_PLASTIC', 'GREEN_PLASTIC')
 
 T = inch(0.5)                 # deck / panel stock
 ROD = inch(0.2)               # wire frame rod
@@ -220,6 +222,18 @@ def _lay_out(x0, x1, y0, y1, size, count, layout, gap=inch(0.5)):
             for i in range(count)]
 
 
+LID_T = inch(0.5)
+
+
+def _bin_lid(bm, spots, top):
+    """A flat lid over the first container, its rim lapping the lip."""
+    cx, cy, w, d = spots[0]
+    lap = inch(0.3)
+    _loft(bm, cx, cy, [(w + 2 * lap, d + 2 * lap, top),
+                       (w + 2 * lap, d + 2 * lap, top + LID_T * 0.6),
+                       (w, d, top + LID_T)], inch(1.0), MI_GREEN)
+
+
 def _slides(bm, w, d, z1=inch(1.0), sw=inch(0.6)):
     """Bottom-mount slide members under each side."""
     for x in (0.0, w - sw):
@@ -326,6 +340,8 @@ def _build_trash_pullout(bm, w, d, h, params):
                      y1 - inch(0.25), (bw, bd), count, layout)
     for cx, cy, sw, sd in spots:
         _tub(bm, cx, cy, floor, sw, sd, min(bh, h - floor), MI_GRAY)
+    if params.get('lid'):
+        _bin_lid(bm, spots, floor + min(bh, h - floor))
     return True
 
 

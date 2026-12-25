@@ -5,6 +5,8 @@ dict is expected to carry at least ``code`` and ``name``; consumers may
 also read ``category`` and ``min_opening_w``. An item flagged
 ``discontinued`` is left out of every list a user picks from, but still
 resolves by code so a job that already has it keeps its name and model.
+An item flagged ``option`` is ordered with another product (see
+product_libraries/common/pullout_options) and resolves by code only, too.
 Plain data registry - no
 Blender classes, so there is nothing to register()/unregister() at the
 add-on level.
@@ -30,7 +32,8 @@ def has_provider(host):
 
 def get_items(host):
     """Items to offer for ``host``, or [] if none / on error."""
-    return [it for it in _provided(host) if not it.get("discontinued")]
+    return [it for it in _provided(host)
+            if not it.get("discontinued") and not it.get("option")]
 
 
 def _provided(host):

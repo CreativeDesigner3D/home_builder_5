@@ -18917,10 +18917,12 @@ class FaceFrameCabinet(GeoNodeCage):
         """The modeled unit behind a pull-out front, parented to the
         front pivot like a drawer box so it slides with the front; None
         when the opening's product has no pull-out model."""
+        from ..common import pullout_options
         anchor = leaf.get('pivot_anchor_position', leaf['pivot_position'])
         desc = accessory_models.pullout_descriptor(
             getattr(op_props, 'pullout_accessory_code', ''), rect, anchor,
-            self._drawer_box_depth_space(rect, anchor[1]))
+            self._drawer_box_depth_space(rect, anchor[1]),
+            pullout_options.model_params(op_props))
         if desc is None:
             return None
         return self._create_accessory_model(pivot_obj, desc)

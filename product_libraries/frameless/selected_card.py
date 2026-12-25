@@ -2322,6 +2322,8 @@ def _drawer_page(context, out, part_obj, drawers):
         if any(c.get('IS_PULLOUT_FRONT') for c in drawers[0].children):
             out.append(('actions', (
                 ("Pullout Model", 'hb_frameless.pullout_model', None, None),)))
+            from ..common import pullout_options
+            out.extend(pullout_options.blocks(drawers[0]))
     out.append(('gap', None))
     out.append(('label', "Accessories"))
     _accessory_rows(out, drawers, "this drawer" if one else "these drawers")

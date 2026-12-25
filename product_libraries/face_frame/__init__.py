@@ -18,6 +18,7 @@ from . import selected_products
 from . import drill
 from . import accessory_place
 from . import steel_support
+from ..common import pullout_options
 
 NAMESPACE = "hb_face_frame"
 MENU_NAME = "Face Frame"
@@ -42,11 +43,13 @@ def register():
     selected_products.register()
     drill.register()
     accessory_place.register()
+    pullout_options.register()
 
 
 def unregister():
     from . import finish_swatches
     finish_swatches.unregister()
+    pullout_options.unregister()
     accessory_place.unregister()
     drill.unregister()
     selected_products.unregister()

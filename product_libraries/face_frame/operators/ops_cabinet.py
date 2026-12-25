@@ -6239,6 +6239,9 @@ class hb_face_frame_OT_add_pullout_accessory(bpy.types.Operator):
                 box.label(
                     text="Opening width %g\" is below the %g\" minimum"
                     % (round(ow, 3), mw), icon='ERROR')
+        if opening_obj is not None:
+            from ...common import pullout_options
+            pullout_options.draw(layout, opening_obj, self.product)
 
     def execute(self, context):
         if self.opening_name:
@@ -6963,6 +6966,8 @@ class hb_face_frame_OT_accessory_menu(bpy.types.Operator):
             rem = row.operator("hb_face_frame.remove_opening_pullout",
                                text="", icon='REMOVE')
             rem.target_name = tgt.name
+            from ...common import pullout_options
+            pullout_options.draw(layout, tgt)
         props = _interior_items_target(tgt)
         if props is None:
             layout.label(text="This opening is divided: pick a section to "

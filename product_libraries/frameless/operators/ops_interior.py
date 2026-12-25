@@ -334,6 +334,9 @@ class hb_frameless_OT_pullout_model(bpy.types.Operator):
         entry = accessory_registry.lookup(_ff_ops()._PULLOUT_HOST, self.product) or {}
         if opening is not None:
             _draw_pullout_fit(layout, opening, None if self.clear else entry)
+            if entry and not self.clear:
+                from ...common import pullout_options
+                pullout_options.draw(layout, opening, self.product)
 
 
 class hb_frameless_OT_drawer_interior(bpy.types.Operator):

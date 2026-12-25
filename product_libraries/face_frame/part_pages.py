@@ -616,6 +616,8 @@ def _front_page(context, part_obj, root):
         out.extend(bay_config.opening_field_blocks(context, opening))
         out.extend(options_panel.field_blocks(
             context, selected_card.front_fields(), op))
+        from ..common import pullout_options
+        out.extend(pullout_options.blocks(opening))
     # The front's dialogs, as folds: each shows where its dialog applies.
     out.extend(part_dialogs.blocks(
         context, part_obj, part_dialogs.PULL, part_dialogs.HARDWARE_TYPE,
