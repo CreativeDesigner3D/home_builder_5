@@ -492,9 +492,11 @@ def draw_construction(layout, cab_props):
             col.prop(cab_props, 'extend_left_end_down', text="Left")
             if cab_props.extend_left_end_down:
                 col.prop(cab_props, 'extend_left_end_down_amount', text="Left Drop")
+                _draw_shaped_leg(col, cab_props, 'left', "Left Shaped Leg")
             col.prop(cab_props, 'extend_right_end_down', text="Right")
             if cab_props.extend_right_end_down:
                 col.prop(cab_props, 'extend_right_end_down_amount', text="Right Drop")
+                _draw_shaped_leg(col, cab_props, 'right', "Right Shaped Leg")
             # Finished back closes the recess once a side is dropped.
             if cab_props.extend_left_end_down or cab_props.extend_right_end_down:
                 box.prop(cab_props, 'hutch_finished_back',
@@ -2596,6 +2598,16 @@ def _draw_bay_garage_options(layout, bay_obj):
                                      target_name=garage_op.name)
     else:
         _draw_interior_tree_inline(ibox, garage_op)
+
+
+def _draw_shaped_leg(col, cab_props, side, text):
+    """The Shaped Hutch Leg switch of a dropped end, where it can take one."""
+    from . import part_pages, shaped_hutch_leg
+    if part_pages._takes_shaped_leg(side)(cab_props):
+        col.prop(cab_props, f'{side}_shaped_hutch_leg', text=text)
+        if shaped_hutch_leg.blocked(cab_props, side) == 'ENDS':
+            col.label(text="A shaped hutch leg needs a finished end",
+                      icon='INFO')
 
 
 def draw_blind_corners(layout, cab_props):

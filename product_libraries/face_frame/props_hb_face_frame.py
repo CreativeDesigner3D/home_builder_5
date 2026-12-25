@@ -4082,6 +4082,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                  'BLIND_SECTION_TAMBOUR',
                                  'LEG_CURVED_PANEL',
                                  'LEG_FOOT_MOULDING',
+                                 'HUTCH_LEG_FOOT',
                                  'LOOSE_BACK_PANEL',
                                  # End shelves kick: a board bent
                                  # round the shelves' radius.
@@ -4115,6 +4116,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                  'FINISHED_BOTTOM_LED_CUTTER',
                                  'DECORATIVE_CORNER_CUTTER',
                                  'GOTHIC_STILE_CUTTER',
+                                 'HUTCH_LEG_CUTTER',
                                  'BOX_MITER_CUTTER'):
                     slot_mat = finish_mat
                 elif slot_role in ('DRAWER_DIVIDER', 'DRAWER_INSERT',
@@ -11797,6 +11799,22 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         description="How far the right side / end stile drops below the box "
                     "bottom (defaults to the wall-cabinet mount minus the "
                     "base-cabinet height - the counter gap)",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    left_shaped_hutch_leg: BoolProperty(
+        name="Left Shaped Hutch Leg",
+        default=False,
+        description="Cut the dropped left end to the shaped leg profile, on "
+                    "an applied foot moulding, instead of a straight leg. "
+                    "Finished ends only",
+        update=_update_cabinet_dim,
+    )  # type: ignore
+    right_shaped_hutch_leg: BoolProperty(
+        name="Right Shaped Hutch Leg",
+        default=False,
+        description="Cut the dropped right end to the shaped leg profile, on "
+                    "an applied foot moulding, instead of a straight leg. "
+                    "Finished ends only",
         update=_update_cabinet_dim,
     )  # type: ignore
     extend_sides_down: BoolProperty(

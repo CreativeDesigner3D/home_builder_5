@@ -27,6 +27,7 @@ import bpy
 
 from ...units import inch
 from . import island_pair
+from . import shaped_hutch_leg
 from . import shelf_nosing
 from ..common import bun_foot
 from . import bar_storage
@@ -194,6 +195,9 @@ class FaceFrameLayout:
         self.extend_left_end_down_amount = getattr(cab, 'extend_left_end_down_amount', 0.0)
         self.extend_right_end_down = getattr(cab, 'extend_right_end_down', False)
         self.extend_right_end_down_amount = getattr(cab, 'extend_right_end_down_amount', 0.0)
+        # Dropped ends cut to a shaped leg - see has_shaped_leg.
+        self.shaped_legs = tuple(
+            s for s in ('LEFT', 'RIGHT') if shaped_hutch_leg.active(cab, s))
         # Over-stool: drop BOTH sides (not the stiles) - see side_extend_down.
         self.extend_sides_down = getattr(cab, 'extend_sides_down', False)
         self.extend_sides_down_amount = getattr(cab, 'extend_sides_down_amount', 0.0)
@@ -1181,6 +1185,17 @@ def ends_down_drop(layout, side='LEFT'):
     return max(0.0, amount) if on else 0.0
 
 
+def has_shaped_leg(layout, side='LEFT'):
+    """True when this dropped end is a shaped leg (shaped_hutch_leg.py)."""
+    return side in getattr(layout, 'shaped_legs', ())
+
+
+def stile_down_drop(layout, side='LEFT'):
+    """How far the end stile runs below the box: the whole drop on a
+    straight leg, nothing on a shaped one, which is the side alone."""
+    return 0.0 if has_shaped_leg(layout, side) else ends_down_drop(layout, side)
+
+
 def side_extend_down(layout, side='LEFT'):
     """Distance BOTH carcass side panels extend BELOW the box bottom for the
     over-stool / furniture-leg option. Unlike ends_down_drop this moves ONLY
@@ -1314,7 +1329,10 @@ def side_bottom_z(layout, bay_index, side='LEFT'):
             return bay_bottom_z(layout, bay_index) + bay['bottom_rail_width']
         return (bay_bottom_z(layout, bay_index)
                 - ends_down_drop(layout, side)
-                - side_extend_down(layout, side))
+                - side_extend_down(layout, side)
+                # A shaped leg stands on its foot moulding.
+                + (shaped_hutch_leg.FOOT_HEIGHT
+                   if has_shaped_leg(layout, side) else 0.0))
     # LOOSE / LOOSE_FLUSH float the carcass exactly like FLOATING - the
     # difference is they also build a ladder sub-base under the cabinet
     # (LOOSE_FLUSH's ladder sits flush to the front, LOOSE's is recessed).
@@ -2912,7 +2930,7 @@ def left_end_stile_position(layout):
     elif left_stile_to_floor(layout):
         bottom_z = 0.0
     else:
-        bottom_z = (bay_bottom_z(layout, 0) - ends_down_drop(layout, 'LEFT')
+        bottom_z = (bay_bottom_z(layout, 0) - stile_down_drop(layout, 'LEFT')
                     - loose_valance_drop(layout))
     # An extension grows the stile out past the cabinet's left edge.
     return ff_outer_world_pos(layout, -layout.l_ext, bottom_z)
@@ -2924,7 +2942,7 @@ def left_end_stile_dims(layout):
     elif left_stile_to_floor(layout):
         bottom_z = 0.0
     else:
-        bottom_z = (bay_bottom_z(layout, 0) - ends_down_drop(layout, 'LEFT')
+        bottom_z = (bay_bottom_z(layout, 0) - stile_down_drop(layout, 'LEFT')
                     - loose_valance_drop(layout))
     top_z = bay_top_z(layout, 0) + layout.t_ext
     return (top_z - bottom_z, layout.lsw + layout.l_ext, layout.fft)
@@ -2942,7 +2960,7 @@ def right_end_stile_position(layout):
     elif right_stile_to_floor(layout):
         bottom_z = 0.0
     else:
-        bottom_z = (bay_bottom_z(layout, last) - ends_down_drop(layout, 'RIGHT')
+        bottom_z = (bay_bottom_z(layout, last) - stile_down_drop(layout, 'RIGHT')
                     - loose_valance_drop(layout))
     # The stile grows back from its anchor, so the anchor moves out.
     return ff_outer_world_pos(layout, face_frame_length(layout) + layout.r_ext,
@@ -2956,7 +2974,7 @@ def right_end_stile_dims(layout):
     elif right_stile_to_floor(layout):
         bottom_z = 0.0
     else:
-        bottom_z = (bay_bottom_z(layout, last) - ends_down_drop(layout, 'RIGHT')
+        bottom_z = (bay_bottom_z(layout, last) - stile_down_drop(layout, 'RIGHT')
                     - loose_valance_drop(layout))
     top_z = bay_top_z(layout, last) + layout.t_ext
     return (top_z - bottom_z, layout.rsw + layout.r_ext, layout.fft)

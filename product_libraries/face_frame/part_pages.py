@@ -15,6 +15,7 @@ from . import types_face_frame
 from . import types_face_frame_corner
 from . import end_shelf_ends
 from . import gothic_stile
+from . import shaped_hutch_leg
 from . import part_dialogs
 
 
@@ -328,6 +329,19 @@ def _dropped(side):
     return lambda cab: _upper(cab) and getattr(cab, f'extend_{side}_end_down')
 
 
+def _straight_corner(cab):
+    return getattr(cab, 'corner_type', 'NONE') == 'NONE'
+
+
+def _takes_shaped_leg(side):
+    """Offered on a dropped finished end, and left up to be switched off
+    on one that has it and is no longer finished."""
+    dropped = _dropped(side)
+    return lambda cab: (dropped(cab) and _straight_corner(cab)
+                        and (getattr(cab, _cond(side)) == 'FINISHED'
+                             or getattr(cab, f'{side}_shaped_hutch_leg')))
+
+
 def _both(*tests):
     return lambda cab: all(t(cab) for t in tests)
 
@@ -409,6 +423,11 @@ def end_fields(side, label):
         ('bool', f'extend_{side}_end_down', "Extend Down", {'when': _upper}),
         ('distance', f'extend_{side}_end_down_amount', "Drop",
          {'when': _dropped(side)}),
+        ('bool', f'{side}_shaped_hutch_leg', "Shaped Hutch Leg",
+         {'when': _takes_shaped_leg(side)}),
+        ('label', None, "A shaped hutch leg needs a finished end",
+         {'when': lambda cab: _straight_corner(cab)
+          and shaped_hutch_leg.blocked(cab, side) == 'ENDS'}),
         ('bool', f'{side}_side_finish_inside', "Finish Inside Face",
          {'when': _shows_inside(side)}),
         ('enum', 'shiplap_board_width', "Shiplap Width",

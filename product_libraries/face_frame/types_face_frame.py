@@ -50,6 +50,7 @@ from . import decorative_corner
 from . import edge_treatment
 from . import end_shelf_ends
 from . import gothic_stile
+from . import shaped_hutch_leg
 from . import cabinet_column
 from . import bar_storage
 from . import accessory_models
@@ -4539,6 +4540,13 @@ class FaceFrameCabinet(GeoNodeCage):
         # whose ends are extended down. No-op when off / no drop.
         self._apply_hutch_back(layout)
 
+        # Shaped hutch legs: cut a dropped end to the leg's curve and stand
+        # it on its foot moulding. No-op + cleanup on a straight leg.
+        for side, role in (('LEFT', PART_ROLE_LEFT_SIDE),
+                           ('RIGHT', PART_ROLE_RIGHT_SIDE)):
+            shaped_hutch_leg.apply(self.obj, layout, side,
+                                   self._side_part_by_role(role))
+
         # Over-stool side-front profile: cut the decorative leg profile into
         # the bottom-front of each extended side. No-op + cleanup when off.
         self._apply_overstool_profile(layout)
@@ -7990,6 +7998,8 @@ class FaceFrameCabinet(GeoNodeCage):
         condition = layout.l_fin_end if side == 'LEFT' else layout.r_fin_end
         if condition != 'FINISHED':
             return 'condition'
+        if solver.has_shaped_leg(layout, side):
+            return 'shaped'
         if layout.is_angled:
             return 'angled'
         extend = (getattr(cab, 'extend_back_left', 0.0) if side == 'LEFT'
