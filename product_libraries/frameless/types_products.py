@@ -821,6 +821,12 @@ def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
     sk = float(_prompt(root, 'Skin Thickness', st))
     ssp = float(_prompt(root, 'Stud Spacing', inch(16)))
     esfe = float(_prompt(root, 'End Stud From Edge', inch(1.5)))
+    # A face frame half wall's faces have conditions of their own; a
+    # paneled one is as thick as its frame.
+    from ..face_frame import half_wall_faces as faces
+    faces.add_prompts(root)
+    front_t = faces.thickness(root, faces.FRONT, sk)
+    back_t = faces.thickness(root, faces.BACK, sk)
 
     part = parts.get('HALF_WALL_LEFT_END')
     if part is not None:
@@ -836,25 +842,29 @@ def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
     # studs stand the full height between the skins.
     top = parts.get('HALF_WALL_TOP')
     if top is not None:
-        _set_part(top, (mt, -sk, dim_z),
-                  length=dim_x - mt * 2.0, width=dim_y - sk * 2.0,
+        _set_part(top, (mt, -back_t, dim_z),
+                  length=dim_x - mt * 2.0, width=dim_y - front_t - back_t,
                   thickness=mt)
 
     bottom = parts.get('HALF_WALL_BOTTOM')
     if bottom is not None:
-        _set_part(bottom, (mt, -sk, 0.0),
-                  length=dim_x - mt * 2.0, width=dim_y - sk * 2.0,
+        _set_part(bottom, (mt, -back_t, 0.0),
+                  length=dim_x - mt * 2.0, width=dim_y - front_t - back_t,
                   thickness=mt)
 
     part = parts.get('HALF_WALL_FRONT_SKIN')
     if part is not None:
         _set_part(part, (mt, -dim_y, 0.0),
                   length=dim_x - mt * 2.0, width=dim_z, thickness=sk)
+        faces.build(root, faces.FRONT, part, mt, dim_x - mt * 2.0,
+                    dim_y, dim_z, sk)
 
     part = parts.get('HALF_WALL_BACK_SKIN')
     if part is not None:
         _set_part(part, (mt, 0.0, 0.0),
                   length=dim_x - mt * 2.0, width=dim_z, thickness=sk)
+        faces.build(root, faces.BACK, part, mt, dim_x - mt * 2.0,
+                    dim_y, dim_z, sk)
 
     part = parts.get('HALF_WALL_STUD')
     if part is not None:
@@ -863,8 +873,8 @@ def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
             count = int(math.floor((dim_x - mt * 2.0 - esfe * 2.0) / ssp)) + 1
         z0 = mt if bottom is not None else 0.0
         z1 = dim_z - mt if top is not None else dim_z
-        _set_part(part, (mt + esfe, -sk, z0),
-                  length=z1 - z0, width=dim_y - sk * 2.0,
+        _set_part(part, (mt + esfe, -back_t, z0),
+                  length=z1 - z0, width=dim_y - front_t - back_t,
                   thickness=st)
         _set_array(part, count, -ssp)
 

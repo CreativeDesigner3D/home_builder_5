@@ -1656,10 +1656,16 @@ def front_blocks(context, front):
 # A product's prompts, folded by what they are about instead of one long
 # list. A product with only a few keeps the single Options group.
 
+# A half wall's face conditions, with the finish they belong to.
+_FACE_KEYS = ('Front Condition', 'Back Condition', 'Beadboard Pattern',
+              'Beadboard Material', 'Shiplap Width', 'Shiplap Direction',
+              'V-Groove Spacing')
+
 _OPTION_GROUPS = (
     ("Legs", lambda key: 'Leg' in key),
     ("LED Routing", lambda key: 'LED' in key),
-    ("Finish", lambda key: 'Finish' in key or 'Skin' in key),
+    ("Finish", lambda key: ('Finish' in key or 'Skin' in key
+                            or key in _FACE_KEYS)),
     ("Cleats", lambda key: 'Cleat' in key),
 )
 _OPTION_GROUP_MIN = 7
@@ -1697,7 +1703,12 @@ def _product_solve(obj, context):
 
 def product_option_blocks(context, root):
     from ...operators import generic_page, options_panel
-    owner, fields = generic_page.prompt_owner(root, after=_product_solve)
+    exclude = ()
+    if root.get('PART_TYPE') == 'HALF_WALL':
+        from ..face_frame import half_wall_faces
+        exclude = half_wall_faces.unused_prompts(root)
+    owner, fields = generic_page.prompt_owner(root, exclude,
+                                              after=_product_solve)
     if owner is None:
         return []
     buckets = {}
@@ -1707,7 +1718,8 @@ def product_option_blocks(context, root):
         buckets.setdefault(label, []).append(field)
     if len(fields) < _OPTION_GROUP_MIN or len(buckets) < 2:
         return generic_page.prompt_blocks(context, root, 'fl_product_prompts',
-                                          "Options", after=_product_solve)
+                                          "Options", exclude=exclude,
+                                          after=_product_solve)
     order = ["Options"] + [name for name, _test in _OPTION_GROUPS]
     groups = tuple(
         ('group', 'fl_product_' + name.lower().replace(' ', '_'), name,

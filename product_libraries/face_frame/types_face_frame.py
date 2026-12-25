@@ -21361,12 +21361,17 @@ class LooseBackFaceFrameCabinet(PanelFaceFrameCabinet):
             'HOME_BUILDER_MT_face_frame_loose_back_commands')
         cond = loose_back.condition(self.obj)
         if cond in loose_back.TEXTURED:
-            loose_back.carve(part, cab, cond, cab.width, depth, cab.height)
+            loose_back.carve(part, cab, cond, cab.width, depth, cab.height,
+                             rear=loose_back.shows_rear(self.obj))
         part[loose_back.CONDITION_KEY] = cond
         if cond == 'PANELED':
             part.hide_viewport = True
             part.hide_render = True
-            loose_back.build_paneled(self.obj, cab.width, depth, cab.height)
+            rear = loose_back.shows_rear(self.obj)
+            loose_back.build_paneled(
+                self.obj, cab.width, depth, cab.height,
+                location=(cab.width, -depth, 0.0) if rear else (0.0, 0.0, 0.0),
+                turn=math.pi if rear else 0.0)
         else:
             loose_back.remove_paneled(self.obj)
 
@@ -23412,8 +23417,13 @@ def apply_style_finish_to_product(cs, product_obj):
     finish_mat, finish_mat_rotated = cs.get_finish_material()
     if finish_mat is None:
         return
+    # A paneled face is a panel in its own right, styled as one below.
+    from . import loose_back
+    panels = [c for c in product_obj.children
+              if c.get(loose_back.PANELED_MEMBER)]
+    panel_parts = {part for c in panels for part in c.children_recursive}
     for child in product_obj.children_recursive:
-        if child.type != 'MESH':
+        if child.type != 'MESH' or child in panel_parts:
             continue
         # _set_part_surfaces wraps the obj as a GeoNodeCutpart and plugs the
         # Top/Bottom Surface + edge inputs; it silently no-ops on any object
@@ -23427,6 +23437,12 @@ def apply_style_finish_to_product(cs, product_obj):
         # material on its own mesh; keep it following the cutpart input.
         if child.get(turned_leg.STATIC_TAG):
             turned_leg.sync_static_material(child)
+    for panel in panels:
+        cs.assign_style_to_cabinet(panel)
+    if product_obj.get('PART_TYPE') == 'HALF_WALL':
+        # Its carved faces show a slot of their own, set as it solves.
+        from ..frameless import types_products
+        types_products.recalculate_product(product_obj)
 
 
 # A loose drawer front's box is sized as if the front overlaid its
@@ -23690,6 +23706,8 @@ class HalfWallFaceFrameProduct(_FramelessHalfWall):
         # shows its cage + makes it the selection target (see TAG_PRODUCT_CAGE
         # and hb_face_frame_OT_toggle_mode). NOT a cabinet cage by design.
         self.obj[TAG_PRODUCT_CAGE] = True
+        # Its faces take conditions now that it is one (half_wall_faces).
+        self.solve()
         # Pick up the project's active face-frame cabinet style's finish
         # material (the frameless geometry otherwise carries no face-frame
         # finish). Stamps STYLE_NAME so the source style is recorded.

@@ -609,6 +609,18 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         row = col.row(align=True)
         row.label(text="Finish Back:")
         row.prop(obj, '["Finish Back"]', text="")
+        from ...face_frame import half_wall_faces as faces
+        if faces.has_conditions(obj):
+            unused = faces.unused_prompts(obj)
+            for key in faces.KEYS:
+                if key not in obj:
+                    continue
+                if key in unused and key in faces.TEXTURE_KEYS:
+                    continue
+                row = col.row(align=True)
+                row.enabled = key not in unused
+                row.label(text=key + ":")
+                row.prop(obj, '["%s"]' % key, text="")
 
     def draw_leg(self, layout, obj):
         box = layout.box()

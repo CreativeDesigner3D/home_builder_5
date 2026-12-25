@@ -62,11 +62,21 @@ def condition(root):
     return getattr(props, 'condition', 'FINISHED') if props else 'FINISHED'
 
 
-def carve(part_obj, cab, cond, width, depth, height):
+def shows_rear(root):
+    """True when the side at y=0 is the one that shows. A back's face is
+    its front, at -depth, as on any product; one set down facing the same
+    way as its cabinets has them in front of it, and shows its other
+    side."""
+    found = behind(root)
+    return bool(found and found[1] > 0.0)
+
+
+def carve(part_obj, cab, cond, width, depth, height, rear=False):
     """Write the textured face into the panel's mesh: the same carving a
     cabinet's textured back gets, turned from the carving's own axes
     (X up the panel, Y across it, the face on z=0 going +z into the
-    stock) into the back's (X across, the face on y=0 going -y, Z up)."""
+    stock) into the back's (X across, Z up, the face on y=-depth, or on
+    y=0 for ``rear``)."""
     from mathutils import Matrix
     from . import types_face_frame as tff
     try:
@@ -83,34 +93,45 @@ def carve(part_obj, cab, cond, width, depth, height):
                    (0.0, 0.0, -1.0, 0.0),
                    (1.0, 0.0, 0.0, 0.0),
                    (0.0, 0.0, 0.0, 1.0)))
+    if not rear:
+        # Half a turn, over the same footprint.
+        turn = Matrix(((-1.0, 0.0, 0.0, width),
+                       (0.0, -1.0, 0.0, -depth),
+                       (0.0, 0.0, 1.0, 0.0),
+                       (0.0, 0.0, 0.0, 1.0))) @ turn
     part_obj.data.transform(turn)
     part_obj.data.update()
 
 
-def paneled_member(root):
-    return next((c for c in root.children if c.get(PANELED_MEMBER)), None)
+def paneled_member(root, face=True):
+    """The panel standing in for ``face``: True on a loose back, which has
+    one; a half wall names which of its two."""
+    return next((c for c in root.children
+                 if c.get(PANELED_MEMBER) == face), None)
 
 
-def build_paneled(root, width, depth, height):
-    """Make or resize the paneled member: a panel on the back's own
-    footprint, its frame face on the back's face (y=0)."""
+def build_paneled(root, width, depth, height, face=True,
+                  name="Loose Back Paneled", location=(0.0, 0.0, 0.0),
+                  turn=0.0):
+    """Make or resize a paneled member. A panel shows its frame on its
+    front, at -depth, and is flush across y=0."""
     from . import types_face_frame as tff
-    member = paneled_member(root)
+    member = paneled_member(root, face)
     stale = member is None
     if member is None:
         panel = tff.PanelFaceFrameCabinet()
-        panel.create("Loose Back Paneled", bay_qty=1)
+        panel.create(name, bay_qty=1)
         member = panel.obj
         member.parent = root
-        member[PANELED_MEMBER] = True
+        member[PANELED_MEMBER] = face
     # The style's finish reaches the panel's parts when it rebuilds.
     style = root.get('STYLE_NAME')
     if style and member.get('STYLE_NAME') != style:
         member['STYLE_NAME'] = style
         stale = True
     member[CONDITION_KEY] = 'PANELED'
-    member.location = (0.0, 0.0, 0.0)
-    member.rotation_euler = (0.0, 0.0, 0.0)
+    member.location = location
+    member.rotation_euler = (0.0, 0.0, turn)
     pp = member.face_frame_cabinet
     # One rebuild for the whole change, queued with any the writes start.
     with tff.suspend_recalc():
@@ -124,8 +145,8 @@ def build_paneled(root, width, depth, height):
     return member
 
 
-def remove_paneled(root):
-    member = paneled_member(root)
+def remove_paneled(root, face=True):
+    member = paneled_member(root, face)
     if member is not None:
         from . import types_face_frame as tff
         tff._remove_root_with_children(member)
