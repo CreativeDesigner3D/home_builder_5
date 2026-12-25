@@ -784,6 +784,7 @@ def extra_blocks(context, part_obj):
     if role == cabinet_column.PART_ROLE:
         return part_dialogs.blocks(context, part_obj, part_dialogs.COLUMN)
     if role in (types_face_frame.PART_ROLE_BOTTOM,
+                'CORNER_BOTTOM',
                 types_face_frame.PART_ROLE_FINISHED_BOTTOM,
                 types_face_frame.PART_ROLE_BAY_SHELF):
         return (part_dialogs.shelf_blocks(context, part_obj)

@@ -1416,10 +1416,9 @@ def draw_face_frame_defaults(layout, cab_props):
                           'unlock_bottom_rail', "Bottom Rail")
     if cab_props.cabinet_type == 'UPPER':
         fcol.prop(cab_props, 'exclude_light_rail')
-        if cab_props.corner_type == 'NONE':
-            fcol.prop(cab_props, 'light_rail_note')
-            fcol.prop(cab_props, 'include_internal_nailer')
-            fcol.prop(cab_props, 'include_external_nailer')
+        fcol.prop(cab_props, 'light_rail_note')
+        fcol.prop(cab_props, 'include_internal_nailer')
+        fcol.prop(cab_props, 'include_external_nailer')
     # Mid stiles -- the dividers between bays. One width field per mid
     # stile on one row; index i is the stile between bay i and bay i + 1.
     if len(cab_props.mid_stile_widths) > 0:

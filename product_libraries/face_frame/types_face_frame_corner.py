@@ -23,6 +23,7 @@ from . import types_face_frame as ff
 from . import solver_face_frame as solver
 from . import props_hb_face_frame as props_hb
 from . import corner_accessory_models
+from . import corner_finished_bottom
 
 
 # ---------------------------------------------------------------------------
@@ -1328,6 +1329,10 @@ class CornerFaceFrameCabinet(ff.FaceFrameCabinet):
             self._recalculate_diagonal()
         elif cab_props.corner_type == 'PIE_CUT_DRAWER':
             self._recalculate_pie_cut_drawer()
+
+        # Finished bottom of an upper, in the shape of its carcass bottom.
+        corner_finished_bottom.reconcile(
+            self.obj, self.obj.get('CABINET_TYPE') or self.default_cabinet_type)
 
         # Paneled top rail over the diagonal face's rail (the builder
         # leaves the arm rails of the other corner shapes plain).

@@ -5907,8 +5907,7 @@ class hb_face_frame_OT_set_finished_bottom(bpy.types.Operator):
     bottom segments (raised / dropped bays) each gets its own toggle.
     Opened from a shelf behind a mid rail it finishes that shelf instead
     - the underside on show over an appliance opening. The room button
-    copies this cabinet's condition to every standard upper in the
-    scene."""
+    copies this cabinet's condition to every upper in the scene."""
     bl_idname = "hb_face_frame.set_finished_bottom"
     bl_label = "Set Finished Bottom"
     bl_description = ("Set the finished bottom condition for this "
@@ -5935,7 +5934,7 @@ class hb_face_frame_OT_set_finished_bottom(bpy.types.Operator):
         if obj is None:
             return False
         root = types_face_frame.find_cabinet_root(obj)
-        if root is None or root.face_frame_cabinet.corner_type != 'NONE':
+        if root is None:
             return False
         # A mid-rail shelf offers the condition on any cabinet type; the
         # carcass bottom stays an upper's business.
@@ -6033,7 +6032,9 @@ class hb_face_frame_OT_set_finished_bottom(bpy.types.Operator):
         route.prop(cab, 'finished_bottom_route_width', text="Route Width")
         route.prop(cab, 'finished_bottom_route_depth', text="Route Depth")
         route.prop(cab, 'finished_bottom_route_inset', text="Route Inset")
-        route.prop(cab, 'finished_bottom_light', text="LED Light (Render)")
+        if cab.corner_type == 'NONE':
+            route.prop(cab, 'finished_bottom_light',
+                       text="LED Light (Render)")
         if split is None:
             col.separator()
             col.operator("hb_face_frame.apply_finished_bottom_to_room",
@@ -6047,7 +6048,7 @@ class hb_face_frame_OT_set_finished_bottom(bpy.types.Operator):
 
 class hb_face_frame_OT_apply_finished_bottom_to_room(bpy.types.Operator):
     """Copy the named cabinet's finished bottom condition to every
-    standard upper cabinet in the scene."""
+    upper cabinet in the scene, corners included."""
     bl_idname = "hb_face_frame.apply_finished_bottom_to_room"
     bl_label = "Apply Finished Bottom to Room"
     bl_description = ("Copy this finished bottom condition to every "
@@ -6074,8 +6075,6 @@ class hb_face_frame_OT_apply_finished_bottom_to_room(bpy.types.Operator):
                 if obj.get('CABINET_TYPE') != 'UPPER':
                     continue
                 cab = obj.face_frame_cabinet
-                if cab.corner_type != 'NONE':
-                    continue
                 cab.finished_bottom_type = src_cab.finished_bottom_type
                 cab.finished_bottom_led_route = \
                     src_cab.finished_bottom_led_route

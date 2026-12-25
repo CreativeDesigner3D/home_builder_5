@@ -656,12 +656,12 @@ class HOME_BUILDER_MT_face_frame_part_commands(bpy.types.Menu):
         _fb_on_shelf = role in (types_face_frame.PART_ROLE_BAY_SHELF,
                                 types_face_frame.PART_ROLE_FINISHED_BOTTOM)
         _fb_on_bottom = (
-            role == types_face_frame.PART_ROLE_BOTTOM
+            role in (types_face_frame.PART_ROLE_BOTTOM,
+                     types_face_frame_corner.PART_ROLE_CORNER_BOTTOM)
             and _fb_root is not None
             and _fb_root.get('CABINET_TYPE') == 'UPPER')
         if ((_fb_on_bottom or _fb_on_shelf)
-                and _fb_root is not None
-                and _fb_root.face_frame_cabinet.corner_type == 'NONE'):
+                and _fb_root is not None):
             layout.operator("hb_face_frame.set_finished_bottom",
                             text="Set Finished Bottom...",
                             icon='MOD_SOLIDIFY')

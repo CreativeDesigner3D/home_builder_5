@@ -38,8 +38,7 @@ def _room_cabinets(scene, types):
 
 
 def _standard_upper(cab):
-    # Corner uppers build no finished bottom (same rule as the
-    # finished bottom dialog's room apply).
+    # Corner uppers build no render light in their finished bottom.
     return getattr(cab, 'corner_type', 'NONE') == 'NONE'
 
 

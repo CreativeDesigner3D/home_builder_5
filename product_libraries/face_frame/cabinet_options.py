@@ -60,8 +60,12 @@ def _led_route(cab):
 
 
 def _takes_finished_bottom(cab):
-    return (cab.id_data.get('CABINET_TYPE') == 'UPPER'
-            and cab.corner_type == 'NONE')
+    return cab.id_data.get('CABINET_TYPE') == 'UPPER'
+
+
+def _render_light(cab):
+    # A corner's route is built without the render light.
+    return _led_route(cab) and cab.corner_type == 'NONE'
 
 
 def _under_cabinet_summary(cab):
@@ -148,7 +152,7 @@ def group_fields(root):
                 ('distance', 'finished_bottom_route_inset', "Route Inset",
                  {'when': _led_route}),
                 ('bool', 'finished_bottom_light', "LED Light (Render)",
-                 {'when': _led_route}),
+                 {'when': _render_light}),
                 ('actions', (
                     act("Choose Bays...", 'hb_face_frame.set_finished_bottom'),
                     act("Apply to Room",
