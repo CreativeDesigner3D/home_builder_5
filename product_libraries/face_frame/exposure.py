@@ -24,6 +24,7 @@ from mathutils import Vector
 
 from ... import hb_types, hb_utils, units
 from . import types_face_frame
+from . import end_shelf_ends
 
 
 # Abutment / wall-edge tolerance. Matches the value used by the
@@ -1425,6 +1426,9 @@ def _apply_side(cab, side, state, dishwasher, wall_edge, scene_props):
     if not getattr(cab, f'{side}_finish_end_auto'):
         return
     finish = _resolve_finish_type(scene_props, state, dishwasher, side)
+    if side != 'back' and end_shelf_ends.unit_on(cab.id_data, side):
+        # Open shelves cover this end but leave it showing.
+        finish = 'FINISHED'
     setattr(cab, f'{side}_finished_end_condition', finish)
     if side != 'back':
         setattr(cab, f'{side}_scribe',

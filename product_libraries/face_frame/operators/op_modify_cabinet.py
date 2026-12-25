@@ -31,6 +31,7 @@ from bpy_extras import view3d_utils
 
 from .. import solver_face_frame as solver
 from .. import types_face_frame
+from .. import end_shelf_ends
 from .... import hb_types
 from .... import hb_utils
 from .... import hb_icons
@@ -616,8 +617,11 @@ def _move_targets(scene, cab):
     if a is None:
         return [], 0.0
     targets = []
-    for _b, left, right in run_neighbors(entries, a, overlap_z=False):
-        targets.extend((left, right))
+    # End shelves finishing its ends move with it.
+    own = [unit for _side, unit in end_shelf_ends.units(cab)]
+    for b, left, right in run_neighbors(entries, a, overlap_z=False):
+        if b['obj'] not in own:
+            targets.extend((left, right))
     targets.extend(wall_targets(a))
     return targets, a['dim_x']
 

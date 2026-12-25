@@ -31,6 +31,7 @@ from . import finish_colors, wood_materials, style_options, shelf_nosing
 from . import wood_top_edge
 from . import decorative_corner
 from . import edge_treatment
+from . import end_shelf_ends
 from . import gothic_stile
 from . import loose_back
 from . import cabinet_column
@@ -10142,6 +10143,22 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         update=_on_back_finish_end_user_set,
     )  # type: ignore
 
+    # What the finished end pickers show: the condition above, with end
+    # shelves as one more choice. Nothing is stored here - end shelves are
+    # a linked product (end_shelf_ends) and the end itself is Finished.
+    left_finished_end_choice: EnumProperty(
+        name="Left Finished End",
+        items=FIN_END_ITEMS + [end_shelf_ends.CHOICE_ITEM],
+        get=end_shelf_ends.choice_get('left'),
+        set=end_shelf_ends.choice_set('left'),
+    )  # type: ignore
+    right_finished_end_choice: EnumProperty(
+        name="Right Finished End",
+        items=FIN_END_ITEMS + [end_shelf_ends.CHOICE_ITEM],
+        get=end_shelf_ends.choice_get('right'),
+        set=end_shelf_ends.choice_set('right'),
+    )  # type: ignore
+
     # Panel seam: where a finished side panel is joined when it is
     # longer than the stock it is cut from. Measured from the CABINET
     # BOTTOM (the floor, on a floor-standing cabinet), which is the
@@ -17567,6 +17584,14 @@ class Face_Frame_Valance_Props(PropertyGroup):
     )  # type: ignore
 
 
+def _get_end_shelves_width(self):
+    return self.id_data.face_frame_cabinet.width
+
+
+def _set_end_shelves_width(self, value):
+    self.id_data.face_frame_cabinet.width = value
+
+
 class Face_Frame_End_Shelves_Props(PropertyGroup):
     """Options for an End Shelves product (open shelves with a rounded
     outer corner, set against the end of a run).
@@ -17634,6 +17659,21 @@ class Face_Frame_End_Shelves_Props(PropertyGroup):
         unit='LENGTH', precision=4, update=_update_cabinet_dim,
         description="How far the shelves below the top one are held back "
                     "from the front of the face frame",
+    )  # type: ignore
+    # Seeded on end shelves added as a cabinet's finished end; blank on
+    # the ones placed before there was a choice.
+    edge_profile: EnumProperty(
+        name="Shelf Edge", items=end_shelf_ends.EDGE_ITEMS, default='NONE',
+        description="Profile along the exposed edges of the shelves",
+    )  # type: ignore
+    # The product's width, held to the standard widest while dragging.
+    # A wider one can still be typed.
+    shelf_width: FloatProperty(
+        name="Shelf Width", min=units.inch(3.0),
+        soft_max=end_shelf_ends.MAX_WIDTH, unit='LENGTH', precision=4,
+        get=_get_end_shelves_width, set=_set_end_shelves_width,
+        description="Width of the end shelves, added to the cabinet's own "
+                    "width. Drag up to 12\", or type a wider size",
     )  # type: ignore
 
 

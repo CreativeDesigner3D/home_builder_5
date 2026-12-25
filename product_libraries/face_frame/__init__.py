@@ -18,6 +18,7 @@ from . import selected_products
 from . import drill
 from . import accessory_place
 from . import steel_support
+from . import end_shelf_ends
 from ..common import pullout_options
 
 NAMESPACE = "hb_face_frame"
@@ -44,11 +45,13 @@ def register():
     drill.register()
     accessory_place.register()
     pullout_options.register()
+    end_shelf_ends.register()
 
 
 def unregister():
     from . import finish_swatches
     finish_swatches.unregister()
+    end_shelf_ends.unregister()
     pullout_options.unregister()
     accessory_place.unregister()
     drill.unregister()

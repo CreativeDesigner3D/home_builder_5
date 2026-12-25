@@ -15,9 +15,12 @@ Three popup operators provide focused editors that share these helpers:
 Adding a property to a section adds it everywhere because both the
 sidebar sub-panels and the popups call the same draw_* helper.
 """
+import textwrap
+
 import bpy
 
 from . import types_face_frame
+from . import end_shelf_ends
 from . import shelf_nosing
 from . import bar_storage
 from ... import units
@@ -1002,6 +1005,38 @@ def _is_end_shelves(obj):
     return root is not None and bool(root.get('IS_END_SHELVES'))
 
 
+def draw_end_shelves_condition(layout, unit):
+    """The settings of end shelves chosen as a cabinet's finished end.
+    Their height, depth and open side follow the cabinet."""
+    es = unit.end_shelves
+    col = layout.column(align=True)
+    col.prop(es, 'shelf_width')
+    if end_shelf_ends.too_wide(unit):
+        note = col.column(align=True)
+        note.alert = True
+        for i, line in enumerate(
+                textwrap.wrap(end_shelf_ends.WIDTH_NOTE, 44)):
+            note.label(text=line, icon='ERROR' if i == 0 else 'BLANK1')
+    other = end_shelf_ends.runs_into(unit)
+    if other is not None:
+        col.label(text=f"The shelves run into {other.name}", icon='ERROR')
+    col.prop(es, 'shelf_quantity')
+    col.prop(es, 'corner_radius')
+    col.prop(es, 'edge_profile')
+    col = layout.column(align=True)
+    if es.kind in ('WALL', 'TALL'):
+        col.prop(es, 'shelf_setback')
+        col.prop(es, 'include_top_rail')
+        row = col.row()
+        row.enabled = es.include_top_rail
+        row.prop(es, 'top_rail_height')
+    col.prop(es, 'include_back')
+    if es.kind in ('BASE', 'TALL'):
+        row = col.row()
+        row.enabled = es.corner_radius > 0.0
+        row.prop(es, 'square_kick')
+
+
 def draw_end_shelves(layout, root):
     """End shelves prompts: size, which side opens and rounds, the
     corner radius, shelf count, and the back / peninsula options."""
@@ -1017,6 +1052,7 @@ def draw_end_shelves(layout, root):
     col = layout.column(align=True)
     col.prop(es, 'rounded_side')
     col.prop(es, 'corner_radius')
+    col.prop(es, 'edge_profile')
     col.prop(es, 'shelf_quantity')
     col = layout.column(align=True)
     if es.kind == 'BASE':
@@ -2628,7 +2664,8 @@ def draw_finished_ends(layout, cab_props):
         # keeps its two extends (L / R) on a dedicated row below.
         row = col.row(align=True)
         row.label(text=label)
-        row.prop(cab_props, f'{side}_finished_end_condition', text="")
+        row.prop(cab_props, end_shelf_ends.condition_prop(root, side),
+                 text="")
         if (side in ('left', 'right')
                 and fin_type not in ('UNFINISHED', 'FLUSH_X')):
             # A combined end owns its own extend - it is measured from
@@ -2644,6 +2681,10 @@ def draw_finished_ends(layout, cab_props):
                      text="Flush-X Thickness")
         elif fin_type == 'UNFINISHED' and side != 'back':
             col.prop(cab_props, f'{side}_scribe', text="Scribe")
+        unit = (end_shelf_ends.unit_on(root, side)
+                if side in ('left', 'right') else None)
+        if unit is not None:
+            draw_end_shelves_condition(col.box(), unit)
         if side in ('left', 'right') and _side_shows_inside(cab_props, side):
             col.prop(cab_props, f'{side}_side_finish_inside',
                      text="Finish Inside Face")

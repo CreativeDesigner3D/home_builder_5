@@ -48,6 +48,7 @@ from . import wood_top_shape
 from ..common import countertop_common
 from . import decorative_corner
 from . import edge_treatment
+from . import end_shelf_ends
 from . import gothic_stile
 from . import cabinet_column
 from . import bar_storage
@@ -25155,6 +25156,9 @@ def recalculate_face_frame_cabinet(obj):
     for partner in island_pair.stale_carriers(root):
         recalculate_face_frame_cabinet(partner)
 
+    # End shelves finishing an end follow the cabinet's size.
+    end_shelf_ends.after_recalc(root)
+
     for hook in tuple(POST_RECALC_HOOKS):
         try:
             hook(root)
@@ -25917,6 +25921,8 @@ def merge_cabinets(anchor, absorbed, side):
         # Total cabinet width preserved at sum of original widths.
         a_props.width = a_w + b_w
 
+        end_shelf_ends.hand_over(absorbed, side, anchor)
+
         # Bays and mid parts have been reparented; what's left under
         # absorbed is its carcass + end stiles + rails + pulls.
         _remove_root_with_children(absorbed)
@@ -26097,6 +26103,8 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
                           _default_side_props('LEFT', boundary_default, cab_props.depth))
         _apply_side_props(cab_props, 'RIGHT',
                           _default_side_props('RIGHT', boundary_default, cab_props.depth))
+
+        end_shelf_ends.hand_over(cabinet, 'RIGHT', new_root)
 
         # The two edges the break just created are an interior butt joint.
         # Setting the type re-derives the stile width from the style's butt

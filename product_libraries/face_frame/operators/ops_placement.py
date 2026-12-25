@@ -42,6 +42,7 @@ from .. import types_face_frame_corner
 from .. import bay_presets
 from .. import props_hb_face_frame
 from .. import exposure
+from .. import end_shelf_ends
 from .. import upper_over_refrigerator
 from .. import upper_bay_layout
 from ...common import appliance_geo
@@ -2269,6 +2270,8 @@ def _swap_lr_props(pg):
     for ident in list(rna.keys()):
         if ident in handled or 'left' not in ident:
             continue
+        if ident == 'left_finished_end_choice':
+            continue        # reads the condition; would build end shelves
         prop = rna[ident]
         if prop.is_readonly:
             continue
@@ -2371,6 +2374,23 @@ def _mirror_cabinet_config(root):
             for child in bay.children:
                 _mirror_face_node(child)
     types_face_frame.recalculate_face_frame_cabinet(root)
+
+
+def _fill_with_end_shelves(cab_obj, width):
+    """Size a cabinet to the gap it was dropped into. End shelves
+    finishing its ends stand in that gap too, so the box gives up their
+    width - unless that leaves next to nothing of it."""
+    left, right = end_shelf_ends.width_beside(cab_obj)
+    box = width - left - right
+    if (left or right) and box >= units.inch(6.0):
+        at = cab_obj.location + (cab_obj.rotation_euler.to_matrix()
+                                 @ Vector((left, 0.0, 0.0)))
+        cab_obj.face_frame_cabinet.width = box
+        # Placed outright: a width change moves a right-anchored cabinet.
+        cab_obj.location = at
+        end_shelf_ends.sync(cab_obj)
+        return
+    cab_obj.face_frame_cabinet.width = width
 
 
 def _dispatch_name_for_source(src):
@@ -5021,7 +5041,8 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
         # Fill-the-gap commit: the same width push a duplicate gets, so
         # dropping it into a gap stretches the bays to suit.
         if abs(captured_width - src.face_frame_cabinet.width) > 1e-5:
-            src.face_frame_cabinet.width = captured_width
+            _fill_with_end_shelves(src, captured_width)
+        end_shelf_ends.sync(src)
 
         exposure.recalc_with_neighbors(src)
         for old in (old_left, old_right):
@@ -5110,8 +5131,9 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
 
         # Fill-the-gap commit: push the gap width through the prop
         # update path so the copied bays stretch proportionally.
+        end_shelf_ends.copy_units(src, cab_obj, mirrored=self.mirror)
         if abs(captured_width - cab_obj.face_frame_cabinet.width) > 1e-5:
-            cab_obj.face_frame_cabinet.width = captured_width
+            _fill_with_end_shelves(cab_obj, captured_width)
 
         exposure.recalc_with_neighbors(cab_obj)
         _align_base_tall_toe_kick(cab_obj)
@@ -5189,7 +5211,8 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
         neighbor and the gap it came from measures as full.
         """
         if self.move_source and self._source_obj is not None:
-            return (cage_obj, self._source_obj)
+            return (cage_obj, self._source_obj) + tuple(
+                u for _side, u in end_shelf_ends.units(self._source_obj))
         wall = cage_obj.parent
         hit = getattr(self, 'hit_location', None)
         if (getattr(self, '_over_fridge', False) and hit is not None

@@ -13,6 +13,7 @@ import bpy
 
 from . import types_face_frame
 from . import types_face_frame_corner
+from . import end_shelf_ends
 from . import gothic_stile
 from . import part_dialogs
 
@@ -331,11 +332,64 @@ def _both(*tests):
     return lambda cab: all(t(cab) for t in tests)
 
 
+def _takes_shelves(side):
+    return lambda cab: (end_shelf_ends.condition_prop(cab.id_data, side)
+                        != _cond(side))
+
+
+def _end_shelves_fields(side):
+    """The settings of end shelves finishing this end. They are kept on
+    the shelves, which follow the cabinet for the rest of their size."""
+    def shelves(cab):
+        unit = end_shelf_ends.unit_on(cab.id_data, side)
+        return unit.end_shelves if unit is not None else None
+
+    def notes(_context, es):
+        unit = es.id_data
+        out = []
+        if end_shelf_ends.too_wide(unit):
+            out.append(end_shelf_ends.WIDTH_NOTE)
+        other = end_shelf_ends.runs_into(unit)
+        if other is not None:
+            out.append(f"The shelves run into {other.name}")
+        return out
+
+    def square_top(es):
+        return es.kind in ('WALL', 'TALL')
+
+    def field(kind, prop, label, when=None):
+        options = {'on': shelves}
+        if when is not None:
+            options['when'] = when
+        return (kind, prop, label, options)
+
+    return (
+        field('distance', 'shelf_width', "Shelf Width"),
+        ('notes', notes, None, {'on': shelves, 'owner': True}),
+        field('number', 'shelf_quantity', "Shelves"),
+        field('distance', 'corner_radius', "Corner Radius"),
+        field('enum', 'edge_profile', "Shelf Edge"),
+        field('distance', 'shelf_setback', "Shelf Setback", square_top),
+        field('bool', 'include_top_rail', "Top Rail", square_top),
+        field('distance', 'top_rail_height', "Top Rail Height",
+              lambda es: square_top(es) and es.include_top_rail),
+        field('bool', 'include_back', "Finished Back"),
+        field('bool', 'square_kick', "Square Toe Kick",
+              lambda es: (es.kind in ('BASE', 'TALL')
+                          and es.corner_radius > 0.0)),
+    )
+
+
 def end_fields(side, label):
     """The fields of one end, the condition labelled `label`."""
     keep = _covered(side)
+    takes = _takes_shelves(side)
     return (
-        ('enum', _cond(side), label, {'when': keep}),
+        ('enum', f'{side}_finished_end_choice', label,
+         {'when': _both(keep, takes)}),
+        ('enum', _cond(side), label,
+         {'when': _both(keep, lambda cab: not takes(cab))}),
+    ) + _end_shelves_fields(side) + (
         ('label', None, "Combined into the run behind",
          {'when': lambda cab: not keep(cab)}),
         ('distance', f'{side}_flush_x_amount', "Flush Amount",

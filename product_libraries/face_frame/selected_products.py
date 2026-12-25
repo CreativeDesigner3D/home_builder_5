@@ -329,6 +329,7 @@ def _end_shelves(root):
     options = (
         ('enum', 'rounded_side', "Open Side"),
         ('distance', 'corner_radius', "Corner Radius"),
+        ('enum', 'edge_profile', "Shelf Edge"),
         ('number', 'shelf_quantity', "Shelves"),
         ('bool', 'peninsula', "Peninsula", {'when': _base}),
         ('bool', 'include_back', "Finished Back",

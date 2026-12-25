@@ -789,9 +789,19 @@ def _pool_blocks(context, pool):
 def _field_blocks(context, fields, owner):
     """Blocks for a run of fields on one owner -- a form's group or a
     pool's active item. ``when`` applies to every kind, so a caption or
-    a row of commands can come and go with the values around it."""
+    a row of commands can come and go with the values around it. ``on``
+    turns the owner into the one a field is really on (settings kept on
+    something attached to it); the field is left out when that is None."""
     blocks = []
+    page_owner = owner
     for field in fields:
+        owner = page_owner
+        on = (field[3].get('on') if len(field) > 3
+              and isinstance(field[3], dict) else None)
+        if on is not None:
+            owner = on(page_owner)
+            if owner is None:
+                continue
         if not _field_shown(field, owner):
             continue
         if field[0] == 'gap':

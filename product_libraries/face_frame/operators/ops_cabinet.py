@@ -123,7 +123,9 @@ class hb_face_frame_OT_delete_cabinet(bpy.types.Operator):
             self.report({'WARNING'}, "No face frame cabinet selected")
             return {'CANCELLED'}
 
-        for root in roots:
+        # End shelves finishing a cabinet's end go with it.
+        from .. import end_shelf_ends
+        for root in end_shelf_ends.with_units(roots):
             hb_utils.delete_obj_and_children(root)
 
         self.report({'INFO'}, f"Deleted {len(roots)} cabinet(s)")

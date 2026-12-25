@@ -28,6 +28,7 @@ from bpy.props import (BoolProperty, BoolVectorProperty, EnumProperty,
 from .. import types_face_frame
 from .. import types_face_frame_corner
 from .. import cabinet_column
+from .. import end_shelf_ends
 from .. import vent_cutouts
 from .. import ui_face_frame
 from ....hb_types import GeoNodeCutpart, CabinetPartModifier
@@ -4272,8 +4273,11 @@ class hb_face_frame_OT_set_finished_end_condition(bpy.types.Operator):
             if fin_type == 'FINISHED':
                 layout.prop(cab, 'back_finished_rise', text="Arch Rise")
             return
-        layout.prop(cab, f'{key}_finished_end_condition',
+        layout.prop(cab, end_shelf_ends.condition_prop(root, key),
                     text=f"{self.side.title()} Finished End")
+        unit = end_shelf_ends.unit_on(root, key)
+        if unit is not None:
+            ui_face_frame.draw_end_shelves_condition(layout, unit)
         # FLUSH_X needs its strip width to be meaningful.
         if fin_type == 'FLUSH_X':
             layout.prop(cab, f'{key}_flush_x_amount', text="Flush Amount")
@@ -4621,8 +4625,13 @@ class hb_face_frame_OT_apply_finished_end_to_other_side(bpy.types.Operator):
         src = self.side.lower()
         dst = 'right' if src == 'left' else 'left'
         with types_face_frame.suspend_recalc():
+            unit = end_shelf_ends.unit_on(root, src)
+            if unit is None:
+                end_shelf_ends.detach(root, dst)
             for prop in _FIN_END_SIDE_PROPS:
                 setattr(cab, f'{dst}_{prop}', getattr(cab, f'{src}_{prop}'))
+        if unit is not None:
+            end_shelf_ends.attach(root, dst, source=unit)
         self.report(
             {'INFO'},
             f"Copied {src} finished end settings to {dst} side")
