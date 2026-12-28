@@ -25374,6 +25374,21 @@ def _resize_seated_wood_tops(root):
         top.rebuild()
 
 
+def _hold_seated_tops(cabinet, side, amount, covering=False):
+    """Keep that end of the wood tops seated on this cabinet where it is
+    while the cabinet's own end moves in by `amount` (out, negative).
+    With `covering`, only a top that already reaches that far past the
+    cabinet is held; the rest follow the cabinet."""
+    name = 'overhang_' + side
+    for child in list(cabinet.children):
+        if not child.get(WOOD_TOP_TAG):
+            continue
+        over = getattr(child.wood_top, name)
+        if covering and over + amount < -1e-5:
+            continue
+        setattr(child.wood_top, name, over + amount)
+
+
 def _reapply_selection_mode_highlights(root):
     """Re-apply face frame selection mode highlight to root and all its
     descendants. Called at the end of every recalc so newly created
@@ -25998,6 +26013,8 @@ def merge_cabinets(anchor, absorbed, side):
 
         # Total cabinet width preserved at sum of original widths.
         a_props.width = a_w + b_w
+        # A wood top already running over the absorbed cabinet stays put.
+        _hold_seated_tops(anchor, side.lower(), -b_w, covering=True)
 
         end_shelf_ends.hand_over(absorbed, side, anchor)
 
@@ -26098,6 +26115,7 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
     cls = WRAP_CLASS_REGISTRY.get(class_name, FaceFrameCabinet)
 
     with suspend_recalc():
+        old_width = cab_props.width
         captured_right = _capture_side_props(cab_props, 'RIGHT')
         mids_data = [(e.width, e.unlock, e.extend_up_amount,
                       e.extend_down_amount, _mid_stile_settings(e))
@@ -26301,6 +26319,9 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
                            + right_bay_total + right_mid_total
                            + new_props.right_stile_width
                            - right_shrink)
+
+        # A wood top stays the size it was, over both cabinets.
+        _hold_seated_tops(cabinet, 'right', old_width - cab_props.width)
 
         # Position new cabinet abutting original (using the now-final
         # original width). Step along the cabinet's rotated run vector,
