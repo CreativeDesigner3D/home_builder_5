@@ -8842,6 +8842,35 @@ class FaceFrameCabinet(GeoNodeCage):
                 top = z if top is None else max(top, z)
         return top
 
+    def _applied_molding_spans(self):
+        """Cabinet-local (bottom, top) of each molding other than base
+        molding run across this cabinet, or across one stacked over or
+        under it (a break molding belongs to the upper it hangs from and
+        laps the cabinet below)."""
+        from ...molding.ops import applied_molding_members
+        x0 = self.obj.location.x
+        x1 = x0 + self.obj.face_frame_cabinet.width
+        names = {self.obj.name}
+        parent = self.obj.parent
+        for other in (parent.children if parent is not None else ()):
+            if not other.get(TAG_CABINET_CAGE):
+                continue
+            ox = other.location.x
+            if (min(x1, ox + other.face_frame_cabinet.width) - max(x0, ox)
+                    > inch(1.0)):
+                names.add(other.name)
+        base = self.obj.matrix_world.translation.z
+        spans = {}
+        for scene in self.obj.users_scene:
+            for child in scene.objects:
+                if (child.name in spans
+                        or names.isdisjoint(applied_molding_members(child))):
+                    continue
+                mw = child.matrix_world
+                zs = [(mw @ Vector(c)).z - base for c in child.bound_box]
+                spans[child.name] = (min(zs), max(zs))
+        return list(spans.values())
+
     def _leg_molding_start(self, stile_z):
         """How far up a floor-standing leg stile (bottom at cabinet-local
         Z stile_z) its edge treatment starts: 0 (the floor) with no base
@@ -8991,7 +9020,7 @@ class FaceFrameCabinet(GeoNodeCage):
                 layout, self.obj, bay_index, z0, z1,
                 getattr(owner, f'{prefix}{end}_from'),
                 getattr(owner, f'{prefix}{end}'), molding_top,
-                stop=end == 'stop')
+                self._applied_molding_spans, stop=end == 'stop')
             for end in ('start', 'stop'))
 
     def _mid_stile_treatment_runs(self, layout, gap_index):

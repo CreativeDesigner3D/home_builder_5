@@ -5,8 +5,8 @@ one of the two bays beside it stops short of the other: past that bay's
 end the stile's edge is open to view, the way an end stile's is.
 
 A start or stop set by hand is a distance from a reference: the cabinet,
-the stile, base molding, or the openings and fronts of the bay beside
-the stile.
+the stile, base molding, molding applied across the cabinet, or the
+openings and fronts of the bay beside the stile.
 """
 
 from ...units import inch
@@ -26,9 +26,18 @@ FROM_ITEMS = [
      "or drawer front beside the stile"),
     ('FRONT_TOP', "Door Top", "Down from the top of the highest door or "
      "drawer front beside the stile"),
+    # Files store the position in this list: add new ones at the end.
+    ('APPLIED_TOP', "Applied Molding Top", "Up from the top of the lowest "
+     "molding applied across this stile (light rail, break molding, "
+     "crown), or from the stile's bottom without one"),
+    ('APPLIED_BOTTOM', "Applied Molding Bottom", "Down from the bottom of "
+     "the highest molding applied across this stile, or from the stile's "
+     "top without one"),
 ]
 # References measured down from.
-_DOWN = ('CABINET_TOP', 'OPENING_TOP', 'FRONT_TOP')
+_DOWN = ('CABINET_TOP', 'OPENING_TOP', 'FRONT_TOP', 'APPLIED_BOTTOM')
+# References that move with a molding.
+_MOLDING = ('BASE_MOLDING', 'APPLIED_TOP', 'APPLIED_BOTTOM')
 # A stop of 0 from one of these is the top of the stile.
 _FROM_BOTTOM = ('CABINET_BOTTOM', 'STILE_BOTTOM')
 _NO_FRONT = ('NONE', 'APPLIANCE')
@@ -69,16 +78,53 @@ def _bay_edge(layout, root, bay_index, fronts, top):
     return max(values) if top else min(values)
 
 
+def follows_molding(root):
+    """True when a start or stop set by hand on this cabinet is measured
+    from a molding, so the cabinet rebuilds when its moldings change."""
+    cab = root.face_frame_cabinet
+    owners = [(cab, 'ct_left_'), (cab, 'ct_right_')]
+    owners += [(ms, 'ct_') for ms in cab.mid_stile_widths]
+    return any(getattr(owner, f'{prefix}custom')
+               and (getattr(owner, f'{prefix}start_from') in _MOLDING
+                    or getattr(owner, f'{prefix}stop_from') in _MOLDING)
+               for owner, prefix in owners)
+
+
+def _applied_edge(spans, z0, z1, top):
+    """Top of the lowest (``top``) or bottom of the highest molding
+    lapping over a stile running z0..z1, or None. Moldings stacked
+    against each other count as one. One at the stile's far end, with
+    nothing of the stile left past it (a break molding at an upper's
+    foot, asked for the stop), is passed over."""
+    bands = []
+    for lo, hi in sorted(spans):
+        if bands and lo <= bands[-1][1] + inch(0.125):
+            bands[-1][1] = max(bands[-1][1], hi)
+        else:
+            bands.append([lo, hi])
+    touch = inch(0.03125)
+    bands = [b for b in bands if b[0] < z1 - touch and b[1] > z0 + touch]
+    if top:
+        return next((hi for _lo, hi in bands if hi < z1 - MIN_RUN), None)
+    return next((lo for lo, _hi in reversed(bands) if lo > z0 + MIN_RUN),
+                None)
+
+
 def height(layout, root, bay_index, z0, z1, ref, value, molding_top,
-           stop=False):
+           applied_spans, stop=False):
     """Cabinet-local Z of a start / stop ``value`` measured from ``ref``
     on a stile running z0..z1 beside ``bay_index``. ``molding_top`` is
-    called for the cabinet-local top of the base molding, or None."""
+    called for the cabinet-local top of the base molding, or None, and
+    ``applied_spans`` for the (bottom, top) of the other moldings."""
     if stop and ref in _FROM_BOTTOM and value == 0.0:
         return z1
     datum = {'CABINET_BOTTOM': 0.0, 'CABINET_TOP': layout.dim_z}.get(ref)
     if ref == 'BASE_MOLDING':
         datum = molding_top()
+    elif ref in ('APPLIED_TOP', 'APPLIED_BOTTOM'):
+        datum = _applied_edge(applied_spans(), z0, z1, ref == 'APPLIED_TOP')
+        if datum is None and ref == 'APPLIED_BOTTOM':
+            datum = z1
     elif ref in ('OPENING_BOTTOM', 'OPENING_TOP', 'FRONT_BOTTOM',
                  'FRONT_TOP'):
         datum = _bay_edge(layout, root, bay_index, ref.startswith('FRONT'),

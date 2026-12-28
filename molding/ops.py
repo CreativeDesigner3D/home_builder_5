@@ -34,6 +34,36 @@ def base_molding_members(obj):
     return str(names).split(',') if names else []
 
 
+# Properties naming the cabinets a crown, light rail or trim sweep built
+# elsewhere runs along. Add-ons that build their own append theirs.
+APPLIED_MEMBER_KEYS = ['hb_applied_molding_members']
+
+
+def applied_molding_members(obj):
+    """Names of the cabinets a molding other than base molding runs
+    along, empty for any other object."""
+    names = next((obj[k] for k in APPLIED_MEMBER_KEYS if obj.get(k)), None)
+    if not names and obj.get(MOLDING_TAG) and obj.get(MOLDING_TYPE) != 'BASE':
+        names = obj.get(MOLDING_MEMBERS)
+    return str(names).split(',') if names else []
+
+
+def refresh_followers(scene):
+    """Rebuild the cabinets whose edge treatment is measured from a
+    molding, after the room's moldings changed."""
+    from ..product_libraries.face_frame import edge_treatment
+    from ..product_libraries.face_frame import types_face_frame as tff
+    roots = [o for o in scene.objects
+             if o.get(tff.TAG_CABINET_CAGE)
+             and edge_treatment.follows_molding(o)]
+    if not roots:
+        return
+    # The sweeps just built are measured where they stand.
+    bpy.context.view_layer.update()
+    for root in roots:
+        tff.recalculate_face_frame_cabinet(root)
+
+
 def _refresh_leg_stiles(names):
     """Rebuild the named cabinets with a stile standing on the floor in
     place of a leg: its edge treatment starts above the base molding, so
@@ -672,6 +702,7 @@ def apply_scene_packages(scene):
     on_base |= {n for o in scene.objects for n in base_molding_members(o)}
     try:
         _refresh_leg_stiles(sorted(on_base))
+        refresh_followers(scene)
     except Exception as ex:  # pragma: no cover - defensive
         print(f"Home Builder molding: leg stiles not refreshed: {ex}")
     for hook in list(POST_APPLY_HOOKS):
