@@ -42,6 +42,11 @@ RABBET_WIDTH = inch(0.625)
 RABBET_DEPTH = inch(0.25)
 STRIP_WIDTH = inch(1.0)
 
+# Shiplap courses longer than a sheet are pieced, with the seams scattered.
+MAX_COURSE = inch(96.0)
+MIN_COURSE_PIECE = inch(16.0)
+SEAM_STAGGER = inch(6.0)
+
 # A board narrower than this at an edge is left on the one beside it.
 MIN_BOARD = inch(0.5)
 MIN_BACKER = inch(0.125)
@@ -191,6 +196,48 @@ def _shiplap_boards(span, width, upright):
     return pieces
 
 
+def _course_seams(run, courses):
+    """[seam positions along the run] for each course: none when a course
+    is one board, else scattered, no two in neighboring courses lining up.
+    The same size of face always gets the same seams."""
+    import math
+    import random
+    if run <= MAX_COURSE + _EPS:
+        return [[] for _ in range(courses)]
+    count = max(math.ceil(run / MAX_COURSE - _EPS), 2)
+    if count * MAX_COURSE - run < 2.0 * SEAM_STAGGER:
+        # Nearly full sheets leave the seams nowhere to go.
+        count += 1
+    rng = random.Random(round(run / inch(0.0625)))
+
+    def cuts():
+        out, at = [], 0.0
+        for left in range(count - 1, 0, -1):
+            low = max(at + MIN_COURSE_PIECE, run - left * MAX_COURSE)
+            high = min(at + MAX_COURSE, run - left * MIN_COURSE_PIECE)
+            at = low + (high - low) * rng.random()
+            out.append(at)
+        return out
+
+    def clear(seams, others):
+        return min((abs(a - b) for a in seams for b in others),
+                   default=run)
+
+    out = []
+    for _i in range(courses):
+        near = [s for seams in out[-2:] for s in seams]
+        best = None
+        for _try in range(40):
+            seams = cuts()
+            gap = clear(seams, near)
+            if best is None or gap > best[0]:
+                best = (gap, seams)
+            if gap >= SEAM_STAGGER:
+                break
+        out.append(best[1])
+    return out
+
+
 # ---- Building ---------------------------------------------------------------
 
 def _pieces_of(root, face):
@@ -210,11 +257,11 @@ def remove(root, face):
         _delete(obj)
 
 
-def _write_mesh(obj, loop, run, upright, place):
+def _write_mesh(obj, loop, start, end, upright, place):
     import bmesh
     bm = bmesh.new()
     rings = []
-    for along in (0.0, run):
+    for along in (start, end):
         rings.append([bm.verts.new(place(u, y, along) if upright
                                    else place(along, y, u))
                       for u, y in loop])
@@ -264,8 +311,15 @@ def build(root, face, cond, width, height, place, material='SOLID',
     names = {BOARD: ("Shiplap Board" if cond == 'SHIPLAP'
                      else "Beadboard Board"),
              SHEET: "MDF Beadboard", STRIP: "Shiplap Strip"}
+    seams = [[] for _ in pieces]
+    if cond == 'SHIPLAP' and not upright:
+        courses = sum(1 for p in pieces if p[0] == BOARD)
+        seams[:courses] = _course_seams(run, courses)
+    pieces = [piece + span for piece, cuts in zip(pieces, seams)
+              for span in zip([0.0] + cuts, cuts + [run])]
     have = _pieces_of(root, face)
-    for i, (kind, loop, across, thickness, stock) in enumerate(pieces):
+    for i, (kind, loop, across, thickness, stock,
+            start, end) in enumerate(pieces):
         obj = have.pop(i, None)
         if obj is None:
             obj = hb_utils.new_object(names[kind],
@@ -281,9 +335,9 @@ def build(root, face, cond, width, height, place, material='SOLID',
             obj.name = names[kind]
         obj['IS_FINISHED'] = kind != STRIP
         obj['MENU_ID'] = root.get('MENU_ID', '')
-        stamp(obj, kind, stock, run, across, thickness)
+        stamp(obj, kind, stock, end - start, across, thickness)
         obj.location = (0.0, 0.0, 0.0)
-        _write_mesh(obj, loop, run, upright, place)
+        _write_mesh(obj, loop, start, end, upright, place)
         if surface is not None and not obj.get('hb_paint_material'):
             if not obj.data.materials:
                 obj.data.materials.append(surface)
