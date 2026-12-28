@@ -671,7 +671,14 @@ def update_front_shape(self, context):
     table = _DRAWER_PANEL_ITEMS if _front_is_drawer(self) else _DOOR_PANEL_ITEMS
     items = table.get((self.front_series, self.front_shape), [])
     if items:
-        _set_enum_safe(self, "front_panel", items[0][0])
+        # The panel stays when the new shape offers it. The enum stores a
+        # position in the old shape's list, so the name is what carries.
+        had = self.panel_picked
+        offered = {i[0] for i in items}
+        _set_enum_safe(self, "front_panel",
+                       had if had in offered else items[0][0])
+        # Set after the panel: picking one clears the note.
+        self.panel_replaced = had if had and had not in offered else ""
     # Shape-width series (Konza): the shape IS the member width, so the
     # construction fields must re-derive on a shape change too.
     _apply_series_frame_to_door_style(self)
@@ -796,6 +803,8 @@ def update_front_panel(self, context):
     """Panel chosen -> re-derive the frame construction from the series, push
     to assigned fronts, and re-apply materials so a Prep-for-Glass panel
     renders as glass immediately (and switching away restores the finish)."""
+    self.panel_picked = self.front_panel
+    self.panel_replaced = ""
     _sync_grain_to_panel(self)
     _apply_series_frame_to_door_style(self)
     _refresh_auto_front_style_name(self)
@@ -6198,6 +6207,11 @@ class Face_Frame_Door_Style(PropertyGroup):
         items=get_front_panel_items,
         update=update_front_panel,
     )  # type: ignore
+    # The panel by name: the enum holds a position in the shape's list, which
+    # means another panel once the shape has changed.
+    panel_picked: StringProperty(default="", options={'HIDDEN'})  # type: ignore
+    # The panel a shape or series change had to drop, until one is picked.
+    panel_replaced: StringProperty(default="", options={'HIDDEN'})  # type: ignore
 
     # ---- Construction type ----
     door_type: EnumProperty(
@@ -7639,6 +7653,9 @@ class Face_Frame_Door_Style(PropertyGroup):
         col.prop(self, "front_series", text="Series")
         col.prop(self, "front_shape", text="Shape")
         col.prop(self, "front_panel", text="Panel")
+        if self.panel_replaced:
+            col.label(text="Panel changed: %s is not offered here"
+                      % self.panel_replaced, icon='INFO')
 
         grain_row = box.row()
         # MDF panels have no grain; still editable if an older file left
@@ -17939,7 +17956,9 @@ def _seed_style_rename_anchors(_dummy):
     """On file load, seed each style's rename_anchor from its current name
     (cabinet styles and both front-style pools). Files saved before
     rename-propagation existed have empty anchors; without this seed their
-    first rename could not re-tag assigned cabinets / fronts."""
+    first rename could not re-tag assigned cabinets / fronts. The front
+    styles' panel_picked is seeded the same way, so the first shape change
+    keeps the panel."""
     for scene in bpy.data.scenes:
         ff = getattr(scene, 'hb_face_frame', None)
         if ff is None:
@@ -17948,6 +17967,8 @@ def _seed_style_rename_anchors(_dummy):
             for style in getattr(ff, pool, ()):
                 if not style.rename_anchor:
                     style.rename_anchor = style.name
+                if pool != 'cabinet_styles' and not style.panel_picked:
+                    style.panel_picked = style.front_panel
 
 
 def register():
