@@ -99,8 +99,8 @@ SUSAN_OPTIONS = {
 def susan_diameter(style, cabinet_type, width, corner_type='PIE_CUT'):
     """Nominal tray diameter (inches) for a susan set in a corner cabinet
     ``width`` (meters) wide, before any fit check. Upper sets come in one
-    size, and so do the pole sets with full-round trays for a diagonal
-    base; the other base sets step up at a 34" cabinet."""
+    size, and so do the revolving sets; the other base sets step up at a
+    34" cabinet, full-round trays the same as kidney ones."""
     w = width / inch(1.0)
     if cabinet_type == 'UPPER':
         return UPPER_DIAMETER
@@ -108,8 +108,6 @@ def susan_diameter(style, cabinet_type, width, corner_type='PIE_CUT'):
         return 28.0
     if style in ('SUPER', 'NOT_SO_LAZY'):
         return 32.0 if w >= 34.0 - 1e-6 else 28.0
-    if corner_type == 'DIAGONAL':
-        return 28.0
     return 28.0 if w >= 34.0 - 1e-6 else 24.0
 
 
@@ -207,14 +205,16 @@ def _pie_center(R, x_lo, y_lo, fx, fy, outer_x, outer_y, clip):
     return cx, cy, fx - cx, fy - cy
 
 
-def _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y, clip):
+def _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y, clip,
+                     reach=0.0):
     """Center for a full-round tray in a diagonal cabinet: slid out along
     the corner bisector to the middle of the room between the back walls
     and the face frame. ``line`` is (nx, ny, d): n . p <= d keeps a
-    point behind the frame (y depth-positive)."""
+    point behind the frame (y depth-positive). ``reach`` is how far the
+    tray may run on into the door opening past that line."""
     nx, ny, d = line
     bx, by = x_lo + R, y_lo + R
-    slack = d - (nx * bx + ny * by) - R
+    slack = d + reach - (nx * bx + ny * by) - R
     if slack < 0.0:
         return None
     k_hi = slack / (nx + ny)
@@ -231,7 +231,9 @@ def _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y, clip):
             k_hi = (slack + WALL_CLEAR) / (nx + ny)
             if k_lo > k_hi + inch(0.01):
                 return None
-    k = (k_lo + k_hi) / 2.0
+    # Middle of the room, short of the arms' outer sides.
+    k = min((k_lo + k_hi) / 2.0, max(k_lo, min(outer_x - R - bx,
+                                               outer_y - R - by)))
     cx, cy = bx + k, by + k
     if cx + R > outer_x or cy + R > outer_y:
         return None
@@ -257,7 +259,7 @@ def susan_layout(cab_props, corner_type, cabinet_type, l_scribe=0.0,
     if clip > 0.0:
         clip += t
 
-    def place(R, clear):
+    def place(R, clear, reach=0.0):
         """Tray center and notch offsets with ``clear`` left round the
         tray, or None when it does not fit."""
         x_lo, y_lo = l_scribe + t + clear, r_scribe + t + clear
@@ -276,7 +278,8 @@ def susan_layout(cab_props, corner_type, cabinet_type, l_scribe=0.0,
         if nx * ax + ny * ay < 0.0:
             nx, ny = -nx, -ny
         line = (nx, ny, nx * ax + ny * ay - fft - clear)
-        return _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y, clip)
+        return _diagonal_center(R, x_lo, y_lo, line, outer_x, outer_y, clip,
+                                reach)
 
     trays = None
     if cabinet_type == 'UPPER':
@@ -284,11 +287,15 @@ def susan_layout(cab_props, corner_type, cabinet_type, l_scribe=0.0,
     D = susan_diameter(style, cabinet_type, width, corner_type)
     # The sets are stock sizes: the size the cabinet takes runs tight
     # before a smaller one is drawn.
-    clears = (WALL_CLEAR, TIGHT_CLEAR)
+    clears = [(WALL_CLEAR, 0.0), (TIGHT_CLEAR, 0.0)]
+    if corner_type == 'DIAGONAL' and cabinet_type == 'UPPER':
+        # A full-round tray in a wall corner runs on into the door
+        # opening, between the stiles, up to the back of the door.
+        clears.append((TIGHT_CLEAR, fft))
     while D * inch(1.0) >= MIN_DIAMETER - 1e-6:
         R = D * inch(1.0) / 2.0
-        for clear in clears:
-            fit = place(R, clear)
+        for clear, reach in clears:
+            fit = place(R, clear, reach)
             if fit is not None:
                 cx, cy, sx, sy = fit
                 return {'style': style, 'finish': finish, 'notch': notch,
