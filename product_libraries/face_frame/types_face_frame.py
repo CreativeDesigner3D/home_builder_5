@@ -12783,6 +12783,7 @@ class FaceFrameCabinet(GeoNodeCage):
                 hb_utils.set_gn_input(mod, node_input.identifier, value)
         mod.show_viewport = active
         mod.show_render = active
+        return (kick, setback) if active else None
 
     # =====================================================================
     # Per-bay finish liner panels (left / right / top / back)
@@ -13335,7 +13336,7 @@ class FaceFrameCabinet(GeoNodeCage):
         strip.data.update()
 
     # =====================================================================
-    # Applied textured panels (BEADBOARD / SHIPLAP, 1/4 carved parts)
+    # Applied textured panels (BEADBOARD / SHIPLAP / V_GROOVE)
     # =====================================================================
 
     @staticmethod
@@ -13473,16 +13474,19 @@ class FaceFrameCabinet(GeoNodeCage):
     def _reconcile_textured_panels(self, layout):
         """Spawn / resize / remove BEADBOARD or SHIPLAP applied panels.
 
-        One reconciler covers all three sides. One 1/4 part per side -
-        same overall position as a PANELED applied panel (LEFT / RIGHT)
-        or FINISHED back (BACK), without the face frame structure. The
-        part's driven cutpart carries L/W/T; the visible geometry is a
-        static carved mesh (see _textured_panel_mesh).
+        One reconciler covers all three sides. One part per side - same
+        overall position as a PANELED applied panel (LEFT / RIGHT) or
+        FINISHED back (BACK), without the face frame structure. V-groove
+        and MDF beadboard are a 1/4 skin: the part's driven cutpart
+        carries L/W/T and the visible geometry is a static carved mesh
+        (see _textured_panel_mesh). Solid beadboard and shiplap are
+        boards on a backer (applied_boards.py): the part is the backer.
 
         Resize-in-place when the role is unchanged. Condition flips
         between BEADBOARD <-> SHIPLAP rebuild the part since the role
         changes.
         """
+        from . import applied_boards, half_wall_faces
         cab = self.obj.face_frame_cabinet
         side_specs = (
             ('LEFT',  cab.left_finished_end_condition),
@@ -13500,6 +13504,10 @@ class FaceFrameCabinet(GeoNodeCage):
             desired_role = TEXTURED_PANEL_ROLES.get(condition)
             part_obj = existing.get(side)
 
+            built_up = applied_boards.on_cabinet(cab, condition)
+            if not built_up:
+                applied_boards.remove(self.obj, side)
+
             if desired_role is None:
                 if part_obj is not None:
                     bpy.data.objects.remove(part_obj, do_unlink=True)
@@ -13512,10 +13520,14 @@ class FaceFrameCabinet(GeoNodeCage):
                 bpy.data.objects.remove(part_obj, do_unlink=True)
                 part_obj = None
 
-            # Side skins are 1/4 stock; the BACK skin follows the
-            # cabinet's finished back thickness (1/4 unless unlocked).
+            # Everything outside the carcass: the skin, or the boards and
+            # their backer. The BACK follows the cabinet's finished back
+            # thickness when that is unlocked.
             thickness = (solver.finished_back_thickness(cab, condition)
-                         if side == 'BACK' else inch(0.25))
+                         if side == 'BACK'
+                         else applied_boards.cabinet_thickness(cab, condition))
+            boards = (applied_boards.face_thickness(condition)
+                      if built_up else 0.0)
 
             # LEFT / RIGHT skins track the carcass side panel's vertical
             # extent (side_bottom_z runs to the floor for NOTCH / FLUSH
@@ -13606,33 +13618,67 @@ class FaceFrameCabinet(GeoNodeCage):
             else:
                 part = GeoNodeCutpart(part_obj)
 
-            part_obj.location = location
             part_obj.rotation_euler.z = rot_z
             part.set_input('Length',    length)
             part.set_input('Width',     width)
-            part.set_input('Thickness', thickness)
+            part.set_input('Thickness', thickness - boards)
+            # A backer sits behind its boards, in from the outer face.
+            inward = {'LEFT': (1.0, 0.0), 'RIGHT': (-1.0, 0.0),
+                      'BACK': (0.0, -1.0)}[side]
+            c, s = math.cos(rot_z), math.sin(rot_z)
+            part_obj.location = (
+                location[0] + boards * (inward[0] * c - inward[1] * s),
+                location[1] + boards * (inward[0] * s + inward[1] * c),
+                location[2])
             try:
                 pitch = float(cab.shiplap_board_width) * 0.0254
             except (ValueError, AttributeError):
                 pitch = TEXTURED_SHIPLAP_PITCH
-            self._textured_panel_mesh(part_obj, length, width, thickness,
-                                      condition, mirror_z,
-                                      shiplap_pitch=pitch,
-                                      shiplap_vertical=_shiplap_vertical(cab),
-                                      v_groove_spacing=_v_groove_spacing(cab),
-                                      beadboard_spacing=_cabinet_beadboard_spacing(cab))
+            if built_up:
+                half_wall_faces._flat(part_obj)
+                applied_boards.stamp(part_obj, applied_boards.BACKER,
+                                     "Plywood", width, length,
+                                     thickness - boards)
+            else:
+                applied_boards.clear_stamp(part_obj)
+                self._textured_panel_mesh(
+                    part_obj, length, width, thickness, condition, mirror_z,
+                    shiplap_pitch=pitch,
+                    shiplap_vertical=_shiplap_vertical(cab),
+                    v_groove_spacing=_v_groove_spacing(cab),
+                    beadboard_spacing=_cabinet_beadboard_spacing(cab))
             # Toe-kick corner notch (the CPM runs on the static mesh
-            # since the cutpart GN is hidden). BACK skins never notch.
+            # when the cutpart GN is hidden). BACK skins never notch.
+            front = rear = None
             if side in ('LEFT', 'RIGHT'):
                 bay_index = 0 if side == 'LEFT' else layout.bay_count - 1
-                self._drive_flush_x_notch(part_obj, layout, side,
-                                          bay_index, thickness)
+                front = self._drive_flush_x_notch(part_obj, layout, side,
+                                                  bay_index, thickness - boards)
                 # Back corner for a rear-inset kick: the skin shares the
                 # carcass side's orientation and floor-standing rules.
                 rear = self._applied_end_rear_kick_notch(layout, side)
                 self._drive_rear_kick_notch(
                     part_obj, layout, bay_index,
-                    rear[1] if rear else 0.0, thickness)
+                    rear[1] if rear else 0.0, thickness - boards)
+            if built_up:
+                # Across the face as it is looked at from outside: a left
+                # end runs back to front, a right end front to back.
+                left = side == 'LEFT'
+                notches = []
+                for notch, at_low in ((front, not left), (rear, left)):
+                    if notch:
+                        top, depth = notch
+                        notches.append((depth, 0.0, top) if at_low
+                                       else (width - depth, width, top))
+                applied_boards.build(
+                    self.obj, side, condition, width, length,
+                    (lambda x, y, z: (z, -x, -y)) if left
+                    else (lambda x, y, z, w=width: (z, x - w, y)),
+                    wide=cab.beadboard_pattern == 'WIDE',
+                    shiplap_width=pitch, upright=_shiplap_vertical(cab),
+                    surface=half_wall_faces._surface(part_obj),
+                    notches=notches,
+                    like=(location, (rot_x, rot_y, rot_z)))
 
     # =====================================================================
     # Helpers - rail reconciliation + bay cage update
@@ -20904,6 +20950,9 @@ class LegProductFaceFrameCabinet(FaceFrameCabinet):
             r_scribe=cab.right_scribe,
             l_flush_x_th=cab.left_flush_x_thickness,
             r_flush_x_th=cab.right_flush_x_thickness,
+            # A leg's textured end is a carved skin.
+            l_tex_th=inch(0.25),
+            r_tex_th=inch(0.25),
             # Legs are never angled, but the miter / splay passes the
             # reconcile always runs (even for cleanup on UNFINISHED
             # sides) gate on these fields, so they must be present.
@@ -26223,6 +26272,9 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
             'include_thin_finished_bottom',
             'include_thick_finished_bottom', 'include_blocking',
             'back_finished_end_condition', 'back_exposure', 'back_finish_end_auto',
+            'beadboard_pattern', 'beadboard_material', 'shiplap_board_width',
+            'shiplap_direction', 'v_groove_spacing',
+            'applied_backer_thickness',
             'corner_type', 'exterior_option', 'revolving_pull_side',
             'interior_option',
             'tray_compartment',

@@ -380,6 +380,8 @@ def _measured_kick_setback(cage, ffc):
 # V_GROOVE).
 _APPLIED_PANEL_SIDE = 'hb_applied_to_cabinet_side'
 _TEXTURED_PANEL_SIDE = 'hb_textured_panel_side'
+# The boards standing on a textured back's backer.
+_BOARD_FACE = 'hb_applied_board_face'
 
 
 def _back_cover_boxes(obj):
@@ -395,7 +397,8 @@ def _back_cover_boxes(obj):
             local = [V((x, y, z)) for x in (0.0, w) for y in (-d, 0.0)
                      for z in (0.0, h)]
         elif (child.get('hb_part_role') == 'FINISHED_BACK'
-              or child.get(_TEXTURED_PANEL_SIDE) == 'BACK'):
+              or child.get(_TEXTURED_PANEL_SIDE) == 'BACK'
+              or child.get(_BOARD_FACE) == 'BACK'):
             local = [V(c) for c in child.bound_box]
         else:
             continue

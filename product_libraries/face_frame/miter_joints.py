@@ -703,7 +703,9 @@ def _on_recalc(root):
 # ---------------------------------------------------------------------------
 
 def _miterable(obj):
+    # A backer mitered alone would leave the boards on it square.
     return (obj is not None and obj.get('hb_part_role') in ALLOWED_ROLES
+            and not obj.get('hb_board_kind')
             and types_face_frame.find_cabinet_root(obj) is not None)
 
 

@@ -438,9 +438,19 @@ def end_fields(side, label):
          {'when': _texture(side, 'BEADBOARD')}),
         ('enum', 'beadboard_material', "Beadboard Stock",
          {'when': _texture(side, 'BEADBOARD')}),
+        ('distance', 'applied_backer_thickness', "Backer Thickness",
+         {'when': _boards(side)}),
         ('distance', 'v_groove_spacing', "V-Groove Spacing",
          {'when': _texture(side, 'V_GROOVE')}),
     )
+
+
+def _boards(side):
+    """The end or back is built from boards on a backer."""
+    from . import applied_boards
+    return lambda cab: (not cab.id_data.get('IS_LEG_PRODUCT')
+                        and applied_boards.on_cabinet(
+                            cab, getattr(cab, side + '_finished_end_condition')))
 
 
 def _back_finished(cab):
@@ -456,7 +466,7 @@ def _standard_back_stock(cab):
     from . import selected_card, solver_face_frame
     return selected_card._dist(
         solver_face_frame.standard_finished_back_thickness(
-            cab.back_finished_end_condition))
+            cab, cab.back_finished_end_condition))
 
 
 def back_fields(label):
@@ -489,6 +499,9 @@ def back_fields(label):
          {'when': _texture('back', 'BEADBOARD')}),
         ('enum', 'beadboard_material', "Beadboard Stock",
          {'when': _texture('back', 'BEADBOARD')}),
+        ('distance', 'applied_backer_thickness', "Backer Thickness",
+         {'when': lambda cab: (_boards('back')(cab)
+                               and not cab.unlock_finished_back_thickness)}),
         ('distance', 'v_groove_spacing', "V-Groove Spacing",
          {'when': _texture('back', 'V_GROOVE')}),
     )

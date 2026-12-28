@@ -7988,7 +7988,7 @@ def _update_unlock_finished_back_thickness(self, context):
                 'FINISHED', 'BEADBOARD', 'SHIPLAP', 'V_GROOVE')):
         from . import solver_face_frame as solver
         value = solver.standard_finished_back_thickness(
-            self.back_finished_end_condition)
+            self, self.back_finished_end_condition)
         if abs(value - self.finished_back_thickness) > 1e-9:
             self.finished_back_thickness = value  # recalculates
             return
@@ -10444,6 +10444,16 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         update=_update_cabinet_dim,
     )  # type: ignore
 
+    # The plywood behind beadboard or shiplap boards on an end or back.
+    applied_backer_thickness: FloatProperty(
+        name="Backer Thickness",
+        description="The backer behind beadboard or shiplap ends and backs. "
+                    "0 uses the standard: 1/2\" for beadboard, 3/4\" for "
+                    "shiplap",
+        default=0.0, min=0.0, soft_max=units.inch(1.5), unit='LENGTH',
+        precision=4, update=_update_cabinet_dim,
+    )  # type: ignore
+
     # Shiplap course width for SHIPLAP finished ends (all shiplap sides
     # of this cabinet share it). Same 4 / 5 / 6 ladder as the wood-hood
     # shiplap board width.
@@ -11219,8 +11229,8 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default=False, update=_update_unlock_back_thickness,
     )  # type: ignore
     # Applied finished back thickness. Locked, a FINISHED back is a 3/4
-    # panel and a beadboard / shiplap / v-groove back a 1/4 skin; once
-    # unlocked, this value is used for whichever of them is built. The
+    # panel, a v-groove back a 1/4 skin and a beadboard / shiplap back its
+    # boards and backer; once unlocked, this value is used for whichever of them is built. The
     # applied back is layered behind the carcass back, so it only adds
     # to the cabinet's overall depth - the box is unchanged.
     unlock_finished_back_thickness: BoolProperty(

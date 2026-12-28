@@ -3,7 +3,8 @@
 Solid beadboard is tongue and groove boards on a backer, shiplap is
 rabbeted boards with a strip behind each gap on a backer, and MDF
 beadboard is one grooved sheet on a backer. Used by the faces that stand
-on their own: a loose back and the finished faces of a half wall.
+on their own, a loose back and the finished faces of a half wall, and by the
+finished ends and back of a cabinet.
 
 A face is worked out in its own space: x across it (left to right as it is
 looked at), z up, and y into the stock from the face. The caller's
@@ -75,6 +76,28 @@ def backer_thickness(cond, typed=0.0):
 
 def total_thickness(cond, material='SOLID', typed_backer=0.0):
     return face_thickness(cond, material) + backer_thickness(cond, typed_backer)
+
+
+# ---- On a cabinet -----------------------------------------------------------
+# A grooved skin straight on the cabinet: v-groove, and MDF beadboard, which
+# is not made up as a full back or end.
+SKIN_THICKNESS = inch(0.25)
+
+
+def on_cabinet(cab, cond):
+    """True when a cabinet's end or back of this type is built from boards
+    on a backer."""
+    return is_built_up(cond) and not (
+        cond == 'BEADBOARD'
+        and getattr(cab, 'beadboard_material', 'SOLID') == 'MDF')
+
+
+def cabinet_thickness(cab, cond):
+    """What a textured end or back adds outside the cabinet."""
+    if not on_cabinet(cab, cond):
+        return SKIN_THICKNESS
+    return total_thickness(
+        cond, typed_backer=getattr(cab, 'applied_backer_thickness', 0.0))
 
 
 # ---- Sections ---------------------------------------------------------------
@@ -257,20 +280,110 @@ def remove(root, face):
         _delete(obj)
 
 
-def _write_mesh(obj, loop, start, end, upright, place):
+def _cut_corner(bm, inner, outer, top, upright):
+    """Take the corner below ``top`` and from ``outer`` in to ``inner`` out
+    of one piece, still in its (u, y, along) space."""
+    import bmesh
+    from mathutils import Vector
+    # The axes across the face and up it.
+    ax, az = (0, 2) if upright else (2, 0)
+    for axis, at in ((ax, inner), (az, top)):
+        co, no = Vector((0.0, 0.0, 0.0)), Vector((0.0, 0.0, 0.0))
+        co[axis], no[axis] = at, 1.0
+        bmesh.ops.bisect_plane(
+            bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+            dist=1e-7, plane_co=co, plane_no=no)
+    # Open past the outer edge, so the end of the piece goes too.
+    lo, hi = (inner, inner + 1e3) if outer > inner else (inner - 1e3, inner)
+    gone = []
+    for face in bm.faces:
+        c = face.calc_center_median()
+        if lo < c[ax] < hi and c[az] < top:
+            gone.append(face)
+    if not gone:
+        return
+    bmesh.ops.delete(bm, geom=gone, context='FACES')
+    # The two cut faces meet in a line that nothing draws yet.
+    corner = sorted((v for v in bm.verts
+                     if abs(v.co[ax] - inner) < 1e-6
+                     and abs(v.co[az] - top) < 1e-6),
+                    key=lambda v: v.co.y)
+    for a, b in zip(corner[::2], corner[1::2]):
+        if bm.edges.get((a, b)) is None:
+            bm.edges.new((a, b))
+    for axis, at in ((ax, inner), (az, top)):
+        edges = [e for e in bm.edges if len(e.link_faces) < 2
+                 and all(abs(v.co[axis] - at) < 1e-6 for v in e.verts)]
+        if edges:
+            bmesh.ops.edgeloop_fill(bm, edges=edges)
+
+
+def _notched(loop, start, end, upright, notches):
+    """(start, end, corner cuts) of a piece on a face with corners cut out
+    of its bottom, or None when nothing of it is left. A notch is (inner x,
+    outer x, top)."""
+    low, high = min(p[0] for p in loop), max(p[0] for p in loop)
+    cuts = []
+    for inner, outer, top in notches:
+        x0, x1 = min(inner, outer), max(inner, outer)
+        if upright:
+            if start >= top - _EPS or high <= x0 + _EPS or low >= x1 - _EPS:
+                continue
+            if low >= x0 - _EPS and high <= x1 + _EPS:
+                start = top
+            else:
+                cuts.append((inner, outer, top))
+        else:
+            if low >= top - _EPS or end <= x0 + _EPS or start >= x1 - _EPS:
+                continue
+            if high <= top + _EPS:
+                if inner > outer:
+                    start = max(start, inner)
+                else:
+                    end = min(end, inner)
+            elif start >= x0 - _EPS and end <= x1 + _EPS:
+                # All of this length is over the notch: rip it to height.
+                cuts.append((end + 1.0 if inner > outer else start - 1.0,
+                             outer, top))
+            else:
+                cuts.append((inner, outer, top))
+    if end - start <= _EPS:
+        return None
+    return start, end, cuts
+
+
+def _write_mesh(obj, loop, start, end, upright, place, cuts=()):
     import bmesh
     bm = bmesh.new()
     rings = []
     for along in (start, end):
-        rings.append([bm.verts.new(place(u, y, along) if upright
-                                   else place(along, y, u))
-                      for u, y in loop])
+        rings.append([bm.verts.new((u, y, along)) for u, y in loop])
     bm.faces.new(rings[0])
     bm.faces.new(list(reversed(rings[1])))
     n = len(loop)
     for i in range(n):
         j = (i + 1) % n
         bm.faces.new((rings[0][i], rings[0][j], rings[1][j], rings[1][i]))
+    if cuts:
+        # The ends are grooved outlines, which only split cleanly in
+        # triangles.
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    for inner, outer, top in cuts:
+        # A cut right on a step of the profile has no face to end in: move
+        # it a hair off.
+        while any(abs(u - (inner if upright else top)) < 1e-5
+                  for u, _y in loop):
+            if upright:
+                inner += 2e-5
+            else:
+                top += 2e-5
+        _cut_corner(bm, inner, outer, top, upright)
+    if cuts:
+        bmesh.ops.dissolve_limit(bm, angle_limit=1e-3, verts=bm.verts[:],
+                                 edges=bm.edges[:])
+    for vert in bm.verts:
+        u, y, along = vert.co
+        vert.co = place(u, y, along) if upright else place(along, y, u)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     obj.data.clear_geometry()
     bm.to_mesh(obj.data)
@@ -293,10 +406,14 @@ def clear_stamp(obj):
 
 
 def build(root, face, cond, width, height, place, material='SOLID',
-          wide=False, shiplap_width=inch(6.0), upright=False, surface=None):
+          wide=False, shiplap_width=inch(6.0), upright=False, surface=None,
+          notches=(), like=None):
     """Make or reshape the pieces in front of the backer. ``place`` maps
     (x, y, z) on the face to the product's space; ``surface`` is the
-    material the pieces show, None to leave theirs alone."""
+    material the pieces show, None to leave theirs alone. ``notches`` are
+    corners cut out of the bottom of the face, each (inner x, outer x, top).
+    ``like`` is a (location, rotation) the pieces are set down at, with
+    ``place`` mapping into that space instead of the product's."""
     if width <= _EPS or height <= _EPS:
         remove(root, face)
         return
@@ -317,9 +434,19 @@ def build(root, face, cond, width, height, place, material='SOLID',
         seams[:courses] = _course_seams(run, courses)
     pieces = [piece + span for piece, cuts in zip(pieces, seams)
               for span in zip([0.0] + cuts, cuts + [run])]
+    if notches:
+        kept = []
+        for piece in pieces:
+            left = _notched(piece[1], piece[5], piece[6], upright, notches)
+            if left is not None:
+                kept.append(piece[:5] + left)
+        pieces = kept
+    else:
+        pieces = [piece + ((),) for piece in pieces]
+    location, rotation = like or ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     have = _pieces_of(root, face)
     for i, (kind, loop, across, thickness, stock,
-            start, end) in enumerate(pieces):
+            start, end, cuts) in enumerate(pieces):
         obj = have.pop(i, None)
         if obj is None:
             obj = hb_utils.new_object(names[kind],
@@ -336,8 +463,9 @@ def build(root, face, cond, width, height, place, material='SOLID',
         obj['IS_FINISHED'] = kind != STRIP
         obj['MENU_ID'] = root.get('MENU_ID', '')
         stamp(obj, kind, stock, end - start, across, thickness)
-        obj.location = (0.0, 0.0, 0.0)
-        _write_mesh(obj, loop, start, end, upright, place)
+        obj.location = location
+        obj.rotation_euler = rotation
+        _write_mesh(obj, loop, start, end, upright, place, cuts)
         if surface is not None and not obj.get('hb_paint_material'):
             if not obj.data.materials:
                 obj.data.materials.append(surface)

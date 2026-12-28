@@ -181,9 +181,6 @@ _COVER_BUILDUP = {
     'FALSE_FF':   (units.inch(0.75), 0.0),
     'WORKING_FF': (units.inch(0.75), 0.0),
     'PANELED':    (units.inch(0.75), None),
-    'BEADBOARD':  (units.inch(0.25), None),
-    'SHIPLAP':    (units.inch(0.25), None),
-    'V_GROOVE':   (units.inch(0.25), None),
 }
 
 
@@ -346,9 +343,12 @@ def _far_end_kick(other, other_side):
 def _cover_buildup(other, other_side):
     """(setback, side thickness or None) the covered run takes from the
     far run's finished end. See _COVER_BUILDUP."""
-    cond = getattr(other.face_frame_cabinet,
-                   f'{other_side.lower()}_finished_end_condition',
+    cab = other.face_frame_cabinet
+    cond = getattr(cab, f'{other_side.lower()}_finished_end_condition',
                    'UNFINISHED')
+    if cond in ('BEADBOARD', 'SHIPLAP', 'V_GROOVE'):
+        from . import applied_boards
+        return applied_boards.cabinet_thickness(cab, cond), None
     return _COVER_BUILDUP.get(cond, (0.0, None))
 
 

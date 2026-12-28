@@ -32,6 +32,7 @@ from . import shelf_nosing
 from ..common import bun_foot
 from . import bar_storage
 from . import accessory_models
+from . import applied_boards
 from . import corner_accessory_models
 
 
@@ -294,6 +295,10 @@ class FaceFrameLayout:
         self.r_fin_end = cab.right_finished_end_condition
         self.l_flush_x_th = cab.left_flush_x_thickness
         self.r_flush_x_th = cab.right_flush_x_thickness
+        # What a textured end stands proud of the side: a skin, or its
+        # boards and their backer.
+        self.l_tex_th = applied_boards.cabinet_thickness(cab, self.l_fin_end)
+        self.r_tex_th = applied_boards.cabinet_thickness(cab, self.r_fin_end)
         self.b_fin_end = cab.back_finished_end_condition
         self.top_scribe = cab.top_scribe
         self.division_thickness = cab.division_thickness
@@ -658,13 +663,13 @@ def left_scribe_offset(layout):
         return 0.0
     if layout.l_fin_end in ('PANELED', 'FALSE_FF', 'WORKING_FF'):
         return inch(0.75)
-    # Applied panels (FLUSH_X strip + 1/4 textured beadboard / shiplap)
-    # sit in a scribe gap their own thickness so they tuck flush against
+    # Applied panels (FLUSH_X strip, textured beadboard / shiplap /
+    # v-groove) sit in a scribe gap their own thickness so they tuck flush against
     # the side. The flush-X strip's thickness is per side.
     if layout.l_fin_end == 'FLUSH_X':
         return layout.l_flush_x_th
     if layout.l_fin_end in ('BEADBOARD', 'SHIPLAP', 'V_GROOVE'):
-        return inch(0.25)
+        return layout.l_tex_th
     return layout.l_scribe
 
 
@@ -701,7 +706,7 @@ def right_scribe_offset(layout):
     if layout.r_fin_end == 'FLUSH_X':
         return layout.r_flush_x_th
     if layout.r_fin_end in ('BEADBOARD', 'SHIPLAP', 'V_GROOVE'):
-        return inch(0.25)
+        return layout.r_tex_th
     return layout.r_scribe
 
 
@@ -737,17 +742,16 @@ def back_thickness(layout):
 
 
 # Stock an applied back is built from when its thickness is left locked:
-# a FINISHED back is a 3/4 panel, a textured (beadboard / shiplap /
-# v-groove) back a 1/4 skin.
+# a FINISHED back is a 3/4 panel, a v-groove back a 1/4 skin, and
+# beadboard or shiplap is its boards and their backer.
 FINISHED_BACK_THICKNESS = inch(0.75)
-TEXTURED_BACK_THICKNESS = inch(0.25)
 
 
-def standard_finished_back_thickness(condition):
+def standard_finished_back_thickness(cab, condition):
     """Locked thickness of the applied back built for `condition`."""
     if condition == 'FINISHED':
         return FINISHED_BACK_THICKNESS
-    return TEXTURED_BACK_THICKNESS
+    return applied_boards.cabinet_thickness(cab, condition)
 
 
 def finished_back_thickness(cab, condition):
@@ -755,8 +759,13 @@ def finished_back_thickness(cab, condition):
     behind the carcass back. The cabinet's finished_back_thickness when
     unlocked, else the standard stock for the condition."""
     if getattr(cab, 'unlock_finished_back_thickness', False):
+        if applied_boards.on_cabinet(cab, condition):
+            # The boards are fixed stock, so it is the backer that gives.
+            return max(cab.finished_back_thickness,
+                       applied_boards.face_thickness(condition)
+                       + applied_boards.MIN_BACKER)
         return cab.finished_back_thickness
-    return standard_finished_back_thickness(condition)
+    return standard_finished_back_thickness(cab, condition)
 
 
 def standard_back_thickness(cab):
@@ -1436,7 +1445,6 @@ FLOATING_KICK_TYPES = ('FLOATING',) + LOOSE_KICK_TYPES
 _BACK_COVER_THICKNESS = {
     'FINISHED': inch(0.75), 'PANELED': inch(0.75),
     'FALSE_FF': inch(0.75), 'WORKING_FF': inch(0.75),
-    'BEADBOARD': inch(0.25), 'SHIPLAP': inch(0.25), 'V_GROOVE': inch(0.25),
 }
 
 
@@ -1465,8 +1473,12 @@ def rear_kick_face_y(layout, bay_index):
     kick is applied behind it."""
     bay = layout.bays[bay_index]
     back_y = -layout.dim_y + bay['depth']
-    cover = _BACK_COVER_THICKNESS.get(bay_back_condition(layout, bay_index),
-                                      0.0)
+    condition = bay_back_condition(layout, bay_index)
+    if condition in ('BEADBOARD', 'SHIPLAP', 'V_GROOVE'):
+        cover = finished_back_thickness(
+            layout._cabinet_obj.face_frame_cabinet, condition)
+    else:
+        cover = _BACK_COVER_THICKNESS.get(condition, 0.0)
     return back_y + cover - layout.kick_inset_back
 
 

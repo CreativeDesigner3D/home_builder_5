@@ -4194,6 +4194,11 @@ def _draw_shiplap_options(layout, cab, fin_type):
     side carrying that texture shares them), same rows the Finished
     Ends panel shows, so the right-click dialog is a complete edit of
     the condition without a trip to the cabinet UI."""
+    from .. import applied_boards
+    if (applied_boards.on_cabinet(cab, fin_type)
+            and not cab.id_data.get('IS_LEG_PRODUCT')):
+        layout.prop(cab, 'applied_backer_thickness',
+                    text="Backer Thickness (0 = Standard)")
     if fin_type == 'BEADBOARD':
         layout.prop(cab, 'beadboard_pattern', text="Beadboard Pattern")
         layout.prop(cab, 'beadboard_material', text="Beadboard Material")

@@ -2780,7 +2780,8 @@ def draw_finished_ends(layout, cab_props):
                             + units.unit_to_string(
                                 bpy.context.scene.unit_settings,
                                 solver_face_frame
-                                .standard_finished_back_thickness(fin_type)))
+                                .standard_finished_back_thickness(cab_props,
+                                                                  fin_type)))
             trow.prop(cab_props, 'unlock_finished_back_thickness', text="",
                       icon='UNLOCKED' if unlocked else 'LOCKED')
 
@@ -2810,6 +2811,16 @@ def draw_finished_ends(layout, cab_props):
                        cab_props.back_finished_end_condition):
         col.prop(cab_props, 'beadboard_pattern', text="Beadboard Pattern")
         col.prop(cab_props, 'beadboard_material', text="Beadboard Material")
+
+    # The backer behind either one's boards.
+    from . import applied_boards
+    if not cab_props.id_data.get('IS_LEG_PRODUCT') and any(
+            applied_boards.on_cabinet(cab_props, cond) for cond in (
+                cab_props.left_finished_end_condition,
+                cab_props.right_finished_end_condition,
+                cab_props.back_finished_end_condition)):
+        col.prop(cab_props, 'applied_backer_thickness',
+                 text="Backer Thickness (0 = Standard)")
 
     # V-groove spacing, for a shop cutting them at something other than
     # the standard sheet layout. Cabinet-wide like the shiplap settings.
