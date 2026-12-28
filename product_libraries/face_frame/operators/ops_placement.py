@@ -4870,6 +4870,7 @@ class hb_face_frame_OT_place_cabinet(bpy.types.Operator,
         # finish type updated; doing it here means the placed cabinet
         # is already in its final visual state by the time the user
         # sees it.
+        exposure.mark_leg_floor_auto(selection_target)
         exposure.recalc_with_neighbors(selection_target)
 
         # Auto-pick a leg product's finish from its placed position:

@@ -1462,6 +1462,7 @@ def recalc_cabinet_exposure(cab_obj):
     # beside a dishwasher carrying a '4\" FLUSH FIN' note nothing
     # could clear. Skip the stamp; legs keep their neighbor role.
     if cab_obj.get('IS_LEG_PRODUCT'):
+        sync_leg_floor(cab_obj)
         # Its finish kick still follows a kick it mitres with at a
         # corner, which may have just moved or appeared.
         if leg_kick_corner_stale(cab_obj):
@@ -1552,6 +1553,55 @@ def _find_immediate_face_frame_neighbors_of_point(obj, target_x):
         if abs(xspan[1] - target_x) <= EPS or abs(xspan[0] - target_x) <= EPS:
             hits.append(sib)
     return hits
+
+
+# ID-prop on a leg whose Stile to Floor follows where it stands. New legs
+# get it when they are placed; it goes the moment the user sets Stile to
+# Floor, and a leg without it is never changed.
+LEG_FLOOR_AUTO_KEY = 'hb_leg_floor_auto'
+_leg_floor_syncing = False
+
+
+def leg_stands_at_island(leg_obj):
+    """True for a leg away from the walls: neither on one nor with an end
+    against one."""
+    node = leg_obj.parent
+    while node is not None:
+        if node.get('IS_WALL_BP'):
+            return False
+        node = node.parent
+    return not (_end_face_on_wall(leg_obj, 'left')
+                or _end_face_on_wall(leg_obj, 'right'))
+
+
+def mark_leg_floor_auto(leg_obj):
+    """Let a newly placed leg's Stile to Floor follow where it stands.
+    Desk support legs have no toe kick and stay out."""
+    from . import support_leg
+    if leg_obj.get('IS_LEG_PRODUCT') and not support_leg.kind(leg_obj):
+        leg_obj[LEG_FLOOR_AUTO_KEY] = True
+
+
+def leg_floor_set(leg_obj):
+    """Stile to Floor was written: by the user unless a sync is running."""
+    if not _leg_floor_syncing and LEG_FLOOR_AUTO_KEY in leg_obj:
+        del leg_obj[LEG_FLOOR_AUTO_KEY]
+
+
+def sync_leg_floor(leg_obj):
+    """Stile to Floor at an island, a recessed toe kick at a wall, on a leg
+    that still follows where it stands."""
+    global _leg_floor_syncing
+    if not leg_obj.get(LEG_FLOOR_AUTO_KEY):
+        return
+    want = leg_stands_at_island(leg_obj)
+    if leg_obj.leg_product.is_column == want:
+        return
+    _leg_floor_syncing = True
+    try:
+        leg_obj.leg_product.is_column = want
+    finally:
+        _leg_floor_syncing = False
 
 
 def auto_leg_finish_type(leg_obj):

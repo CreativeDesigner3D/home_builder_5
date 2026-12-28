@@ -16684,6 +16684,14 @@ def _set_leg_thickness(self, value):
     self.id_data.face_frame_cabinet.width = support_leg.THICKNESSES[value]
 
 
+def _update_leg_stile_to_floor(self, context):
+    """Stile to Floor set on a leg. Set by hand it is the user's from
+    then on; only a leg still following where it stands keeps the mark."""
+    from . import exposure
+    exposure.leg_floor_set(self.id_data)
+    _update_cabinet_dim(self, context)
+
+
 class Face_Frame_Leg_Props(PropertyGroup):
     """Options for the Leg Product (a slim face-frame post / filler).
 
@@ -16788,8 +16796,10 @@ class Face_Frame_Leg_Props(PropertyGroup):
     )  # type: ignore
     is_column: BoolProperty(
         name="Stile to Floor", default=False,
-        description="No toe kick: the stile runs down to the floor",
-        update=_update_cabinet_dim,
+        description="No toe kick: the stile runs down to the floor. A new "
+                    "leg starts with it on away from the walls (an island) "
+                    "and off on a wall, until you set it yourself",
+        update=_update_leg_stile_to_floor,
     )  # type: ignore
     # Collapsible-section toggles for the Leg Properties dialog. UI
     # state only (no recalc); rarely-touched sections default closed
