@@ -821,7 +821,9 @@ def _cabinet_fields(root, cab):
                  {'when': _casters_adjust}),
                 ('distance', 'toe_kick_height', "Reveal to Floor",
                  {'when': _casters_adjust}),
-                ('value', _caster_blocking, "Blocking", {'when': _casters_adjust}),
+                ('value', _caster_blocking, "Blocking", {'when': _casters_on}),
+                ('pick', _caster_reveals, "Use a Stock Thickness",
+                 {'when': _caster_blocking_odd}),
                 ('distance', 'bun_foot_offset_front', "Caster Inset Front", {'when': _casters_on}),
                 ('distance', 'bun_foot_offset_back', "Caster Inset Back", {'when': _casters_on}),
                 ('distance', 'bun_foot_offset_left', "Caster Inset Left", {'when': _casters_on}),
@@ -1010,12 +1012,20 @@ def _casters_adjust(cab):
 
 
 def _caster_blocking(cab):
-    # Read off the board as built.
-    from ... import hb_types
-    for child in cab.id_data.children:
-        if child.get('hb_part_role') == types_face_frame.PART_ROLE_CASTER_BLOCKING:
-            return _dist(hb_types.GeoNodeCutpart(child).get_input('Thickness'))
-    return "None"
+    # Read off the boards as built.
+    from . import caster_blocking
+    return caster_blocking.text(cab.id_data)
+
+
+def _caster_blocking_odd(cab):
+    from . import caster_blocking
+    return _casters_adjust(cab) and bool(caster_blocking.reveals(cab.id_data))
+
+
+def _caster_reveals(context):
+    from . import caster_blocking
+    root = types_face_frame.find_cabinet_root(context.active_object)
+    return caster_blocking.reveal_choices(root) if root is not None else ()
 
 
 def _kick_no_casters(cab):

@@ -366,6 +366,13 @@ def draw_construction(layout, cab_props):
                 else:
                     col.prop(cab_props, 'toe_kick_height',
                              text="Caster Height")
+                from . import caster_blocking
+                root = cab_props.id_data
+                col.label(text="Blocking: " + caster_blocking.text(root))
+                for label, idname, options in caster_blocking.reveal_choices(root):
+                    op = col.operator(idname, text=label)
+                    for key, value in options.items():
+                        setattr(op, key, value)
                 sub = col.column(align=True)
                 sub.label(text="Caster Insets")
                 sub.prop(cab_props, 'bun_foot_offset_front', text="Front")

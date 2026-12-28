@@ -2569,29 +2569,56 @@ def caster_plate_z(layout):
     return layout.tkh
 
 
+def caster_swing(layout):
+    """Room each caster needs to turn inside the cabinet: 0 where the
+    rail, ends and back stop above its wheel, which turns under them."""
+    if (not layout.casters
+            or layout.tkh >= bun_foot.wheel_top(layout.casters) - 1e-6):
+        return 0.0
+    return bun_foot.caster_swing(layout.casters)
+
+
+def caster_room_short(layout):
+    """(width, depth) the cabinet is short of the room its four casters
+    need to turn; zeros when they all can."""
+    need = 4.0 * caster_swing(layout)
+    if need <= 0.0 or not layout.bun_foot_corners:
+        return 0.0, 0.0
+    wide = carcass_inner_right_x(layout) - carcass_inner_left_x(layout)
+    deep = layout.dim_y - layout.fft
+    return max(need - wide, 0.0), max(need - deep, 0.0)
+
+
 def caster_blocking(layout):
-    """Boards between the carcass bottom and the caster plates: one
-    across the front behind the face frame, one across the back. [] when
-    the plates meet the bottom, or without casters."""
+    """Boards between the carcass bottom and the caster plates: across
+    the front behind the face frame and across the back, in layers of
+    stock plywood. Both are the same depth, a whole inch that covers the
+    plates unless the cabinet is too shallow for it. [] when the plates
+    meet the bottom, or without casters."""
     if not layout.casters or not layout.bun_foot_corners:
         return []
     z0, z1 = caster_plate_z(layout), _bottom_underside_z(layout)
     if z1 - z0 < 1e-4:
         return []
     x0, x1 = carcass_inner_left_x(layout), carcass_inner_right_x(layout)
-    past = CASTER_INSET
     front = bun_foot_placement(layout, 'FRONT_LEFT')
     back = bun_foot_placement(layout, 'BACK_LEFT')
-    d = layout.bun_foot_depth
     y_front = -layout.dim_y + layout.fft
-    y_back = min(0.0, back['y'] + d + past)
+    reach = max(front['y'] + layout.bun_foot_depth - y_front, -back['y'])
+    inch = 0.0254
+    depth = max(bun_foot.blocking_depth(layout.casters),
+                math.ceil(reach / inch - 1e-3) * inch)
+    depth = min(depth, -y_front / 2.0)
+    layers = bun_foot.stock_layers(z1 - z0) or (z1 - z0,)
     out = []
-    for key, low, high in (
-            ('FRONT', y_front, max(front['y'] + d + past, y_front)),
-            ('BACK', back['y'] - past, y_back)):
-        out.append({'key': key, 'x': x0, 'y': low, 'z': z0,
-                    'length': x1 - x0, 'width': high - low,
-                    'thickness': z1 - z0})
+    for key, low in (('FRONT', y_front), ('BACK', -depth)):
+        z = z0
+        for i, thickness in enumerate(layers):
+            out.append({'key': key if i == 0 else '%s %d' % (key, i + 1),
+                        'x': x0, 'y': low, 'z': z,
+                        'length': x1 - x0, 'width': depth,
+                        'thickness': thickness})
+            z += thickness
     return out
 
 
@@ -2629,6 +2656,18 @@ def bun_foot_placement(layout, corner):
             x = min(x, carcass_inner_right_x(layout) - w)
         if front:
             y = max(y, -layout.dim_y + layout.fft + gap)
+        swing = caster_swing(layout)
+        if swing > 0.0:
+            # The rail, ends and back come down past the wheel: far enough
+            # in to turn clear of them, as far as the cabinet has room.
+            x0, x1 = carcass_inner_left_x(layout), carcass_inner_right_x(layout)
+            y0 = -layout.dim_y + layout.fft
+            off_x = max(min(swing, (x1 - x0) / 2.0 - w / 2.0), w / 2.0)
+            off_y = max(min(swing, -y0 / 2.0 - d / 2.0), d / 2.0)
+            x = (max(x, x0 + off_x - w / 2.0) if left
+                 else min(x, x1 - off_x - w / 2.0))
+            y = (max(y, y0 + off_y - d / 2.0) if front
+                 else min(y, -off_y - d / 2.0))
     return {
         'x': x, 'y': y, 'z': 0.0,
         'height': height,

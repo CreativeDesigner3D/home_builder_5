@@ -8431,6 +8431,28 @@ class hb_face_frame_OT_loose_back_prompts(bpy.types.Operator):
         ui_face_frame.draw_loose_back(self.layout, root)
 
 
+class hb_face_frame_OT_set_caster_reveal(bpy.types.Operator):
+    """Set the reveal under the bottom rail to one that leaves a stock
+    plywood thickness for the blocking above the casters"""
+    bl_idname = "hb_face_frame.set_caster_reveal"
+    bl_label = "Set Caster Reveal"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    reveal: bpy.props.FloatProperty(
+        name="Reveal to Floor", unit='LENGTH', precision=4,
+        min=0.0)  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        return root is not None and root.face_frame_cabinet.caster_type != 'NONE'
+
+    def execute(self, context):
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        root.face_frame_cabinet.toe_kick_height = self.reveal
+        return {'FINISHED'}
+
+
 class hb_face_frame_OT_convert_curved_leg(bpy.types.Operator):
     """Rebuild a leg that has the older curve switch on as a Curved Desk
     Leg, where it stands and at its height and depth."""
@@ -9906,6 +9928,7 @@ classes = (
     hb_face_frame_OT_cabinet_prompts,
     hb_face_frame_OT_leg_product_prompts,
     hb_face_frame_OT_loose_back_prompts,
+    hb_face_frame_OT_set_caster_reveal,
     hb_face_frame_OT_convert_curved_leg,
     hb_face_frame_OT_floating_shelf_prompts,
     hb_face_frame_OT_valance_prompts,

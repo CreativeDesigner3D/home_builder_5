@@ -140,17 +140,20 @@ DEFAULT_STYLE = 'NOUVEAU'
 # overall height floor to the underside of the cabinet, mounting plate
 # footprint (width along the cabinet front, depth front to back), wheel
 # diameter and tread width. ``lock`` adds the brake pedal at the front;
-# ``leveler`` adds the padded leveling foot beside the wheel.
+# ``leveler`` adds the padded leveling foot beside the wheel. ``swing`` is
+# the room the wheel needs around the middle of the plate to turn all the
+# way round (it trails 5/8" behind the pivot), ``blocking`` the depth of
+# the boards the plate is screwed to.
 CASTERS = {
     'LOCKING': {
         'name': "Standard Locking", 'height': 3.875,
         'plate': (1.6875, 1.6875), 'wheel': 2.875, 'tread': 1.0,
-        'lock': True, 'leveler': False,
+        'lock': True, 'leveler': False, 'swing': 2.15625, 'blocking': 3.0,
     },
     'NON_LOCKING': {
         'name': "Standard Non-Locking", 'height': 3.875,
         'plate': (1.6875, 1.6875), 'wheel': 2.875, 'tread': 1.0,
-        'lock': False, 'leveler': False,
+        'lock': False, 'leveler': False, 'swing': 2.15625, 'blocking': 3.0,
         # Set higher or lower on the cabinet by the blocking above it,
         # behind a bottom rail that comes down to the reveal asked for.
         'adjusts': True,
@@ -161,8 +164,12 @@ CASTERS = {
         'name': "Heavy Duty (HDC)", 'height': 3.625,
         'plate': (3.375, 3.9375), 'wheel': 2.0, 'tread': 1.25,
         'lock': False, 'leveler': True, 'wheel_lift': 0.375,
+        'blocking': 5.0,
     },
 }
+# Blocking is layers of 1/4", 1/2" and 3/4" plywood.
+BLOCKING_STEP = inch(0.25)
+BLOCKING_STOCK_STEPS = 3
 CASTER_TAG = 'HB_CASTER'
 
 
@@ -174,6 +181,32 @@ def caster_adjusts(style_key):
     """True for a caster whose bottom rail and reveal to the floor are
     set on the cabinet, its own height staying what it is."""
     return bool(CASTERS.get(style_key, {}).get('adjusts'))
+
+
+def caster_swing(style_key):
+    """Room a caster needs around the middle of its plate to turn, or 0
+    for one that isn't checked."""
+    return inch(CASTERS.get(style_key, {}).get('swing', 0.0))
+
+
+def wheel_top(style_key):
+    c = CASTERS[style_key]
+    return inch(c['wheel'] + c.get('wheel_lift', 0.0))
+
+
+def blocking_depth(style_key):
+    return inch(CASTERS[style_key]['blocking'])
+
+
+def stock_layers(thickness):
+    """The plywood, thickest first, that adds up to ``thickness`` in the
+    fewest pieces; () when none does."""
+    steps = int(round(thickness / BLOCKING_STEP))
+    if steps < 1 or abs(steps * BLOCKING_STEP - thickness) > inch(1.0 / 64.0):
+        return ()
+    count = -(-steps // BLOCKING_STOCK_STEPS)
+    whole, extra = divmod(steps, count)
+    return tuple((whole + (i < extra)) * BLOCKING_STEP for i in range(count))
 
 
 def caster_items():
