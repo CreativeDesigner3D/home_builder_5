@@ -782,7 +782,36 @@ def _build_can_storage_wood(bm, w, d, h, params):
     for i, z in enumerate(tops):
         nxt = levels[i] if i < len(levels) else top
         _side_rails(bm, x0, x1, y0, y1, z, min(rail_h, nxt - z - inch(0.5)))
+    if params.get('spice_rack') and top - tops[-1] > inch(3.5):
+        # Stepped rack standing on the top adjustable shelf.
+        z = tops[-1]
+        mid = (x0 + x1) / 2.0
+        ya, yb = y0 + inch(0.5), y1 - inch(0.5)
+        step = z + inch(2.0)
+        _box(bm, mid, x1 - inch(0.5), ya, yb, step, step + inch(0.375))
+        _box(bm, mid, mid + inch(0.375), ya, yb, z, step)
+        for y in (ya, yb - inch(0.375)):
+            _box(bm, x0 + inch(0.5), x1 - inch(0.5), y, y + inch(0.375),
+                 z, step)
     return True
+
+
+def _hair_station(bm, x0, x1, y0, y1, z0, z1):
+    """Hair tool rack across the top of a pull-out: a maple tray with a
+    black top and three cylinders hanging through it."""
+    radii = (inch(1.1875), inch(1.1875), inch(1.4375))
+    r_max = min((x1 - x0) / 2.0 - inch(0.375), inch(1.6))
+    deck = z1 - inch(2.0)
+    _box(bm, x0, x1, y0, y1, deck, deck + inch(0.5))
+    _box(bm, x0 + inch(0.1), x1 - inch(0.1), y0 + inch(0.1), y1 - inch(0.1),
+         deck + inch(0.5), deck + inch(0.56), MI_BLACK)
+    for y in (y0, y1 - inch(0.5)):
+        _box(bm, x0, x1, y, y + inch(0.5), deck, z1)
+    for i, r in enumerate(radii):
+        r = min(r, r_max)
+        y = y0 + (y1 - y0) * (i + 1) / (len(radii) + 1)
+        _round_bin(bm, (x0 + x1) / 2.0, y, r, max(z0, deck - inch(5.5)),
+                   deck + inch(0.62))
 
 
 def _wire_basket(bm, x0, x1, y0, y1, z, height, pitch=inch(1.0),
@@ -835,7 +864,13 @@ def _open_steel_frame(bm, w, d, h):
 def _build_can_storage_wire(bm, w, d, h, params):
     x0, x1, y0, y1, floor, top = _open_steel_frame(bm, w, d, h)
     n = max(1, int(_p(params, 'baskets', 2)))
+    n += int(params.get('extra_baskets', 0))
     bh = inch(2.15)
+    if params.get('hair_rack'):
+        _hair_station(bm, inch(0.5), w - inch(0.5), y0 + inch(0.25),
+                      y1 - inch(0.25), floor + inch(3.0), top)
+        # The baskets stay clear of the tools hanging from the rack.
+        top -= inch(3.0)
     inset = min(inch(0.8), w * 0.12)
     z_first = floor + inch(0.15)
     z_last = max(z_first, top - bh - inch(7.75))
@@ -1240,6 +1275,8 @@ _BUILDERS.update(_units.BUILDERS)
 EXTRA_MATERIALS = {m: _units.EXTRA_MATERIALS for m in _units.MODELS}
 # The knife pull-out's rod blocks and cutting mats use those slots too.
 EXTRA_MATERIALS['knife_pullout'] = _units.EXTRA_MATERIALS
+# So does the black top of the hair tool rack.
+EXTRA_MATERIALS['can_storage_wire'] = _units.EXTRA_MATERIALS
 
 # Board, door-mounted and roll-out units live in their own module; their
 # model names join this module's so lookups and descriptors cover them.

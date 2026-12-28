@@ -282,6 +282,16 @@ def _wire_frame(bm, x0, x1, y0, y1, z0, height, posts=True):
         _bar(bm, (x, y1, z0), (x, y1, zt))
 
 
+def _tubs(bm, spots, floor, height, params):
+    """The containers standing on the deck. A compost container takes the
+    place of the last one."""
+    for i, (cx, cy, sw, sd) in enumerate(spots):
+        compost = params.get('compost') and i == len(spots) - 1
+        _tub(bm, cx, cy, floor, sw, sd,
+             height * 0.85 if compost else height,
+             MI_GREEN if compost else MI_GRAY)
+
+
 def _build_trash_pullout(bm, w, d, h, params):
     style = params.get('style', 'deck')
     count = max(1, int(_p(params, 'bins', 1)))
@@ -309,8 +319,9 @@ def _build_trash_pullout(bm, w, d, h, params):
         floor = base + ROD / 2
         spots = _lay_out(x0 + inch(0.3), x1 - inch(0.3), y0 + inch(0.3),
                          y1 - inch(0.3), (bw, bd), count, layout)
-        for cx, cy, sw, sd in spots:
-            _tub(bm, cx, cy, floor, sw, sd, min(bh, h - floor), MI_GRAY)
+        _tubs(bm, spots, floor, min(bh, h - floor), params)
+        if params.get('lid'):
+            _bin_lid(bm, spots, floor + min(bh, h - floor))
         return True
     if style == 'top_deck':
         # Deck at the top on side-mount slides; the bins hang through.
@@ -338,8 +349,7 @@ def _build_trash_pullout(bm, w, d, h, params):
     x0, x1, y0, y1, floor = _deck_box(bm, w, d, side_h, front_h)
     spots = _lay_out(x0 + inch(0.25), x1 - inch(0.25), y0 + inch(0.25),
                      y1 - inch(0.25), (bw, bd), count, layout)
-    for cx, cy, sw, sd in spots:
-        _tub(bm, cx, cy, floor, sw, sd, min(bh, h - floor), MI_GRAY)
+    _tubs(bm, spots, floor, min(bh, h - floor), params)
     if params.get('lid'):
         _bin_lid(bm, spots, floor + min(bh, h - floor))
     return True

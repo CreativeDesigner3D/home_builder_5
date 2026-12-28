@@ -1200,7 +1200,55 @@ def _rack(m, x0, x1, y0, y1, z0, z1, spacing, rails, first=None,
                       axis='X')
 
 
+def _build_door_basket(m, w, d, h, params):
+    """A deep wire basket on a frame fixed to the door."""
+    bh = min(inch(4.0), h)
+    t = inch(0.3)
+    for x in (inch(0.25), w - inch(0.25)):
+        m.rod(x, x, t, t, 0.0, min(h, inch(12.0)), t)
+    for z in (inch(0.2), bh * 0.55, bh):
+        for y in (t, d - t):
+            m.rod(0.0, w, y, y, z, z, t)
+        for x in (0.0, w):
+            m.rod(x, x, t, d - t, z, z, t)
+    for x in (0.0, w):
+        for y in (t, d - t):
+            m.rod(x, x, y, y, inch(0.2), bh, t)
+    n = max(2, int(w / inch(1.25)))
+    for i in range(1, n):
+        x = w * i / n
+        m.rod(x, x, t, d - t, inch(0.2), inch(0.2), inch(0.15))
+
+
+def _build_door_towel_rack(m, w, d, h, params):
+    """Wood caddy on the door: an upright roll over a lower shelf."""
+    t = inch(0.5)
+    w0 = max((w - inch(12.5)) / 2.0, 0.0)
+    x0, x1 = w0, w - w0
+    top = min(h, inch(18.0))
+    shelf = min(inch(5.0), top * 0.3)
+    m.box(x0 + t, x1 - t, 0.0, inch(0.25), 0.0, top, MAPLE)
+    for x in (x0, x1 - t):
+        m.prism([(0.0, 0.0), (d, 0.0), (d, shelf + inch(3.0)),
+                 (d * 0.45, shelf + inch(6.0)), (d * 0.45, top),
+                 (0.0, top)], 'X', x, x + t, MAPLE)
+    for z in (0.0, shelf):
+        m.box(x0 + t, x1 - t, inch(0.25), d, z, z + t, MAPLE)
+    m.box(x0 + t, x1 - t, d - t, d, t, inch(2.0), MAPLE)
+    cx, cy = (x0 + x1) / 2.0, d / 2.0
+    roll = min(inch(2.75), d / 2.0 - inch(0.4))
+    m.cyl(cx, cy, roll, shelf + t, min(shelf + t + inch(11.0), top), WHITE,
+          seg=24)
+    m.cyl(cx, cy, inch(0.5), shelf + t,
+          min(shelf + t + inch(12.0), top), MAPLE)
+
+
 def _build_door_rack(m, w, d, h, params):
+    form = {'basket': _build_door_basket,
+            'towel': _build_door_towel_rack}.get(params.get('form'))
+    if form is not None:
+        form(m, w, d, h, params)
+        return
     rd = min(inch(_f(params, 'rack_depth', 3.75)), d)
     _rack(m, 0.0, w, 0.0, rd, 0.0, h,
           inch(_f(params, 'spacing', 5.5)),
