@@ -828,15 +828,22 @@ def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
     front_t = faces.thickness(root, faces.FRONT, sk)
     back_t = faces.thickness(root, faces.BACK, sk)
 
+    # Its finished faces run edge to edge over the ends; an unfinished
+    # one stops between them.
+    front_x = 0.0 if faces.covers_ends(root, faces.FRONT) else mt
+    back_x = 0.0 if faces.covers_ends(root, faces.BACK) else mt
+    end_y = 0.0 if back_x else -back_t
+    end_w = dim_y + end_y - (0.0 if front_x else front_t)
+
     part = parts.get('HALF_WALL_LEFT_END')
     if part is not None:
-        _set_part(part, (0.0, 0.0, 0.0),
-                  length=dim_z, width=dim_y, thickness=mt)
+        _set_part(part, (0.0, end_y, 0.0),
+                  length=dim_z, width=end_w, thickness=mt)
 
     part = parts.get('HALF_WALL_RIGHT_END')
     if part is not None:
-        _set_part(part, (dim_x, 0.0, 0.0),
-                  length=dim_z, width=dim_y, thickness=mt)
+        _set_part(part, (dim_x, end_y, 0.0),
+                  length=dim_z, width=end_w, thickness=mt)
 
     # Top and bottom plates: only older walls have them. A new wall's
     # studs stand the full height between the skins.
@@ -854,16 +861,16 @@ def _solve_half_wall(root, parts, dim_x, dim_y, dim_z):
 
     part = parts.get('HALF_WALL_FRONT_SKIN')
     if part is not None:
-        _set_part(part, (mt, -dim_y, 0.0),
-                  length=dim_x - mt * 2.0, width=dim_z, thickness=sk)
-        faces.build(root, faces.FRONT, part, mt, dim_x - mt * 2.0,
+        _set_part(part, (front_x, -dim_y, 0.0),
+                  length=dim_x - front_x * 2.0, width=dim_z, thickness=sk)
+        faces.build(root, faces.FRONT, part, front_x, dim_x - front_x * 2.0,
                     dim_y, dim_z, sk)
 
     part = parts.get('HALF_WALL_BACK_SKIN')
     if part is not None:
-        _set_part(part, (mt, 0.0, 0.0),
-                  length=dim_x - mt * 2.0, width=dim_z, thickness=sk)
-        faces.build(root, faces.BACK, part, mt, dim_x - mt * 2.0,
+        _set_part(part, (back_x, 0.0, 0.0),
+                  length=dim_x - back_x * 2.0, width=dim_z, thickness=sk)
+        faces.build(root, faces.BACK, part, back_x, dim_x - back_x * 2.0,
                     dim_y, dim_z, sk)
 
     part = parts.get('HALF_WALL_STUD')

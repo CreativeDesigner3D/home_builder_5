@@ -89,6 +89,11 @@ def finished(root, face):
     return bool(root.get(key, default))
 
 
+def covers_ends(root, face):
+    """True when the face runs edge to edge, over the end panels."""
+    return has_conditions(root) and finished(root, face)
+
+
 def condition(root, face):
     """The condition the face is built to: FINISHED (flat) when it is
     unfinished or the half wall has none."""
