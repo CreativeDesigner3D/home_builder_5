@@ -4094,7 +4094,7 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                                  'LEG_CURVED_PANEL',
                                  'LEG_FOOT_MOULDING',
                                  'HUTCH_LEG_FOOT',
-                                 'LOOSE_BACK_PANEL',
+                                 'LOOSE_BACK_PANEL', 'APPLIED_BOARD',
                                  # End shelves kick: a board bent
                                  # round the shelves' radius.
                                  'END_SHELF_KICK',
@@ -16669,6 +16669,16 @@ class Face_Frame_Loose_Back_Props(PropertyGroup):
         description="The face of the back: flat, or carved like a "
                     "cabinet's textured finished back",
         items=loose_back.CONDITION_ITEMS, default='FINISHED',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+
+    backer_thickness: FloatProperty(
+        name="Backer Thickness",
+        description="The backer behind beadboard or shiplap. It follows the "
+                    "type until it is changed; 0 goes back to the standard",
+        unit='LENGTH', precision=4, min=0.0, soft_max=units.inch(1.5),
+        get=lambda self: loose_back.backer(self.id_data),
+        set=lambda self, value: loose_back.set_backer(self.id_data, value),
         update=_update_cabinet_dim,
     )  # type: ignore
 

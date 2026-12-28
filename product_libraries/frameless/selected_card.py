@@ -1659,7 +1659,7 @@ def front_blocks(context, front):
 # A half wall's face conditions, with the finish they belong to.
 _FACE_KEYS = ('Front Condition', 'Back Condition', 'Beadboard Pattern',
               'Beadboard Material', 'Shiplap Width', 'Shiplap Direction',
-              'V-Groove Spacing')
+              'V-Groove Spacing', 'Backer Thickness')
 
 _OPTION_GROUPS = (
     ("Legs", lambda key: 'Leg' in key),

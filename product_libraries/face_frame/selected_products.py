@@ -443,10 +443,14 @@ def _loose_back(root):
     options = (('enum', 'condition', "Condition"),)
     if loose_back.behind(root) is not None:
         options += (('distance', 'distance_behind', "Behind Cabinets"),)
-    return ("Loose Back", 'cab_parts',
-            (('distance', 'width', "Width"),
-             ('distance', 'height', "Height"),
-             ('distance', 'depth', "Thickness")),
+    size = (('distance', 'width', "Width"),
+            ('distance', 'height', "Height"))
+    if loose_back.is_built_up(root):
+        # The boards and the backer add up to the thickness.
+        options += (('distance', 'backer_thickness', "Backer Thickness"),)
+    else:
+        size += (('distance', 'depth', "Thickness"),)
+    return ("Loose Back", 'cab_parts', size,
             root.loose_back, options)
 
 

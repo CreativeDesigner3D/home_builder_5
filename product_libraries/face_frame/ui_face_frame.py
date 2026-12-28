@@ -1235,7 +1235,13 @@ def draw_loose_back(layout, root):
     col = layout.column(align=True)
     col.prop(cab, 'width', text="Width")
     col.prop(cab, 'height', text="Height")
-    col.prop(cab, 'depth', text="Thickness")
+    if loose_back.is_built_up(root):
+        # The boards and the backer add up to it.
+        row = col.row(align=True)
+        row.enabled = False
+        row.prop(cab, 'depth', text="Thickness")
+    else:
+        col.prop(cab, 'depth', text="Thickness")
     if loose_back.behind(root) is not None:
         layout.prop(root.loose_back, 'distance_behind',
                     text="Behind Cabinets")
@@ -1249,6 +1255,9 @@ def draw_loose_back(layout, root):
         layout.prop(cab, 'shiplap_direction', text="Shiplap Direction")
     elif cond == 'V_GROOVE':
         layout.prop(cab, 'v_groove_spacing', text="V-Groove Spacing")
+    if loose_back.is_built_up(root):
+        layout.prop(root.loose_back, 'backer_thickness',
+                    text="Backer Thickness")
 
 
 def _is_leg_product(obj):

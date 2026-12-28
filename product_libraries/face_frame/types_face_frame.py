@@ -21363,27 +21363,37 @@ class LooseBackFaceFrameCabinet(PanelFaceFrameCabinet):
 
     @hb_utils.with_children_index
     def recalculate(self):
-        from . import loose_back
+        from . import applied_boards, loose_back
         cab = self.obj.face_frame_cabinet
+        loose_back.fit_thickness(self.obj)
         depth = max(cab.depth, loose_back.MIN_THICKNESS)
         if cab.depth < depth - 1e-6:
             cab.depth = depth
         self.set_input('Dim X', cab.width)
         self.set_input('Dim Y', depth)
         self.set_input('Dim Z', cab.height)
+        cond = loose_back.condition(self.obj)
+        built_up = applied_boards.is_built_up(cond)
+        rear = loose_back.shows_rear(self.obj)
         part = _finished_mesh_part(
             self.obj, loose_back.ROLE, 'Loose Back Panel',
-            *loose_back.slab_mesh(cab.width, depth, cab.height),
+            *(loose_back.backer_mesh(self.obj, cab.width, depth, cab.height,
+                                     rear) if built_up
+              else loose_back.slab_mesh(cab.width, depth, cab.height)),
             'HOME_BUILDER_MT_face_frame_loose_back_commands')
-        cond = loose_back.condition(self.obj)
-        if cond in loose_back.TEXTURED:
+        if built_up:
+            loose_back.build_boards(self.obj, part, cab.width, depth,
+                                    cab.height, rear)
+        else:
+            applied_boards.remove(self.obj, True)
+            applied_boards.clear_stamp(part)
+        if cond in loose_back.TEXTURED and not built_up:
             loose_back.carve(part, cab, cond, cab.width, depth, cab.height,
-                             rear=loose_back.shows_rear(self.obj))
+                             rear=rear)
         part[loose_back.CONDITION_KEY] = cond
         if cond == 'PANELED':
             part.hide_viewport = True
             part.hide_render = True
-            rear = loose_back.shows_rear(self.obj)
             loose_back.build_paneled(
                 self.obj, cab.width, depth, cab.height,
                 location=(cab.width, -depth, 0.0) if rear else (0.0, 0.0, 0.0),

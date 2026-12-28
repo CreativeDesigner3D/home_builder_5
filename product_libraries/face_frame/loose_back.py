@@ -11,6 +11,7 @@ import math
 
 from ... import hb_utils
 from ...units import inch
+from . import applied_boards
 
 TAG = 'IS_LOOSE_BACK'
 ROLE = 'LOOSE_BACK_PANEL'
@@ -27,7 +28,9 @@ ANGLE_TOL = math.radians(1.0)
 # What the face of the back is: flat, or carved like a cabinet's textured
 # finished back. The texture settings (shiplap width and direction,
 # beadboard pattern and stock, v-groove spacing) are the same fields a
-# cabinet uses, kept on the back's own cabinet properties.
+# cabinet uses, kept on the back's own cabinet properties. Beadboard and
+# shiplap are built from their boards on a backer (applied_boards.py), and
+# the thickness follows from those.
 CONDITION_ITEMS = [
     ('FINISHED', "Finished", "A flat finished panel"),
     ('BEADBOARD', "Beadboard", "Vertical quirk-bead grooves"),
@@ -42,6 +45,14 @@ PANELED_MEMBER = 'hb_loose_back_member'
 # Stamped on the panel so drawings and lists can read the condition
 # without the property group.
 CONDITION_KEY = 'hb_loose_back_condition'
+
+
+# The backer thickness set by hand; missing follows the type.
+BACKER_KEY = 'hb_loose_back_backer'
+# The thickness to go back to when the face stops being built from boards.
+FLAT_DEPTH_KEY = 'hb_loose_back_flat_depth'
+# The thickness its boards last gave it.
+BUILT_DEPTH_KEY = 'hb_loose_back_built_depth'
 
 
 def is_loose_back(obj):
@@ -60,6 +71,88 @@ def slab_mesh(width, depth, height):
 def condition(root):
     props = getattr(root, 'loose_back', None)
     return getattr(props, 'condition', 'FINISHED') if props else 'FINISHED'
+
+
+def is_built_up(root):
+    return applied_boards.is_built_up(condition(root))
+
+
+def backer(root):
+    """The backer's thickness as the back is set now."""
+    return applied_boards.backer_thickness(
+        condition(root), float(root.get(BACKER_KEY, 0.0)))
+
+
+def set_backer(root, value):
+    standard = applied_boards.standard_backer(condition(root))
+    if value <= 0.0 or abs(value - standard) < 1e-5:
+        if BACKER_KEY in root:
+            del root[BACKER_KEY]
+    else:
+        root[BACKER_KEY] = max(value, applied_boards.MIN_BACKER)
+
+
+def fit_thickness(root):
+    """Hold a face built from boards to the thickness they add up to, and
+    give the back its own thickness again when it stops being one. The
+    side toward the cabinets stays where it is."""
+    from . import types_face_frame as tff
+    cab = root.face_frame_cabinet
+    was = float(root.get(BUILT_DEPTH_KEY, cab.depth))
+    rear = shows_rear(root)
+    if is_built_up(root):
+        depth = applied_boards.total_thickness(
+            condition(root), cab.beadboard_material,
+            float(root.get(BACKER_KEY, 0.0)))
+        if FLAT_DEPTH_KEY not in root:
+            root[FLAT_DEPTH_KEY] = cab.depth
+        root[BUILT_DEPTH_KEY] = depth
+    elif FLAT_DEPTH_KEY in root:
+        depth = float(root[FLAT_DEPTH_KEY])
+        del root[FLAT_DEPTH_KEY]
+        if BUILT_DEPTH_KEY in root:
+            del root[BUILT_DEPTH_KEY]
+    else:
+        return
+    change = depth - was
+    if rear and abs(change) > 1e-6:
+        # Its cabinets are on the -Y side: grow the other way.
+        from mathutils import Vector
+        root.location += (root.matrix_basis.to_3x3()
+                          @ Vector((0.0, change, 0.0)))
+    if abs(cab.depth - depth) > 1e-6:
+        with tff.suspend_recalc():
+            cab.depth = depth
+
+
+def build_boards(root, panel, width, depth, height, rear):
+    """The boards of a beadboard or shiplap back. ``panel`` is already the
+    backer (see backer_mesh)."""
+    cab = root.face_frame_cabinet
+    cond = condition(root)
+
+    def place(x, y, z):
+        return ((width - x, -y, z) if rear else (x, y - depth, z))
+
+    applied_boards.build(
+        root, True, cond, width, height, place,
+        material=cab.beadboard_material,
+        wide=cab.beadboard_pattern == 'WIDE',
+        shiplap_width=inch(float(cab.shiplap_board_width)),
+        upright=cab.shiplap_direction == 'VERTICAL',
+        surface=panel.data.materials[0] if panel.data.materials else None)
+    thick = backer(root)
+    applied_boards.stamp(panel, applied_boards.BACKER, "Plywood",
+                         width, height, thick)
+
+
+def backer_mesh(root, width, depth, height, rear):
+    """(verts, faces) of the backer, behind the boards."""
+    thick = min(backer(root), depth)
+    verts, faces = slab_mesh(width, thick, height)
+    if rear:
+        verts = [(x, y - (depth - thick), z) for x, y, z in verts]
+    return verts, faces
 
 
 def shows_rear(root):
