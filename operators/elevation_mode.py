@@ -2230,6 +2230,17 @@ _annotation_sources = []
 _annotation_cache = {}
 
 
+# Notes an add-on keeps elsewhere (a text typed on a drawing page): a TEXT
+# primitive with an 'edit' id is opened by a double-click, through
+# fn(context, id), which returns True when it took it.
+_note_editor = None
+
+
+def set_note_editor(fn):
+    global _note_editor
+    _note_editor = fn
+
+
 def register_annotation_source(fn):
     if fn not in _annotation_sources:
         _annotation_sources.append(fn)
@@ -8451,6 +8462,59 @@ class home_builder_OT_elevation_hover(bpy.types.Operator):
         return {'PASS_THROUGH'}
 
 
+def _editable_note_at(context, mx, my):
+    """The 'edit' id of the note lettered at a region point, or None."""
+    wall = active_wall(context)
+    if wall is None:
+        return None
+    F, Fi, _length, _height = _frame(wall)
+    _dims, extra = _layout(context, context.region, context.region_data)
+    if extra is None:
+        return None
+    s = _s()
+    p = 4 * s
+    for pr, (x, y, w, h) in _note_boxes(context.scene, wall, Fi,
+                                        extra['sx'], extra['sy'], s):
+        if pr.get('edit') and x - p <= mx <= x + w + p \
+                and y - p <= my <= y + h + p:
+            return pr['edit']
+    return None
+
+
+class home_builder_OT_elevation_double_click(bpy.types.Operator):
+    """Edit the note that was double-clicked"""
+    bl_idname = "home_builder.elevation_double_click"
+    bl_label = "Edit Note"
+    bl_options = {'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        return (context.region is not None
+                and context.region.type == 'WINDOW' and is_active(context)
+                and _edit is None and _adding is None and _noting is None)
+
+    def invoke(self, context, event):
+        mx, my = event.mouse_region_x, event.mouse_region_y
+        try:
+            from . import viewport_hud
+            if viewport_hud.click_hits_widget(context, context.area, mx, my):
+                return {'PASS_THROUGH'}
+        except Exception:
+            pass
+        if _hit(context, mx, my) is not None:
+            return {'PASS_THROUGH'}
+        if _picture is not None:
+            # A picture of the page: nothing under it to select or edit.
+            self.report({'INFO'}, "This page is shown as a picture. Open it "
+                                  "from the drawings list to edit its text")
+            return {'FINISHED'}
+        note = _editable_note_at(context, mx, my)
+        if note is not None and _note_editor is not None \
+                and _note_editor(context, note):
+            return {'FINISHED'}
+        return {'PASS_THROUGH'}
+
+
 class home_builder_OT_elevation_click(bpy.types.Operator):
     """A press on the elevation bar or an editable value; anything else
     passes through to selection and tools."""
@@ -9570,6 +9634,7 @@ classes = (
     home_builder_OT_elevation_pan,
     home_builder_OT_elevation_hover,
     home_builder_OT_elevation_click,
+    home_builder_OT_elevation_double_click,
     home_builder_OT_elevation_edit_dim,
     home_builder_OT_elevation_drag_height,
     home_builder_OT_elevation_drag_card,
@@ -9593,6 +9658,8 @@ def _register_keymaps():
     for idname, key, value, kw in (
             (home_builder_OT_elevation_click.bl_idname, 'LEFTMOUSE', 'PRESS',
              {'any': True, 'head': True}),
+            (home_builder_OT_elevation_double_click.bl_idname, 'LEFTMOUSE',
+             'DOUBLE_CLICK', {'head': True}),
             (home_builder_OT_elevation_hover.bl_idname, 'MOUSEMOVE', 'ANY',
              {'any': True, 'head': True}),
             (home_builder_OT_exit_elevation.bl_idname, 'ESC', 'PRESS', {}),
