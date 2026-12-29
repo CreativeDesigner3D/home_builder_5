@@ -120,7 +120,12 @@ class home_builder_obstacles_OT_place_obstacle(bpy.types.Operator, hb_placement.
 
     # In a house the tool starts again after each one (tool_session)
     RELAUNCH = True
-    
+
+    # The obstacle this one repeats (Duplicate Obstacle): its name and
+    # Block Placement come along with the size the settings already hold.
+    copy_from: bpy.props.StringProperty(
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
     # Obstacle object being placed
     obstacle_obj = None
     
@@ -347,6 +352,10 @@ class home_builder_obstacles_OT_place_obstacle(bpy.types.Operator, hb_placement.
         self.obstacle_obj['OBSTACLE_ANCHOR_Z'] = self.anchor_z
         self.obstacle_obj['MENU_ID'] = 'HOME_BUILDER_MT_obstacle_commands'
         
+        source = bpy.data.objects.get(self.copy_from) if self.copy_from else None
+        if source is not None and source.get('IS_OBSTACLE'):
+            copy_obstacle_details(source, self.obstacle_obj)
+
         # Set color
         color = get_obstacle_color(hb_obs.obstacle_type)
         self.obstacle_obj.color = color
@@ -675,6 +684,60 @@ class home_builder_obstacles_OT_delete_obstacle(bpy.types.Operator):
         name = obj.name
         bpy.data.objects.remove(obj, do_unlink=True)
         self.report({'INFO'}, f"Deleted: {name}")
+        return {'FINISHED'}
+
+
+# =============================================================================
+# DUPLICATE OBSTACLE
+# =============================================================================
+
+def copy_obstacle_details(source, obj):
+    """Give obj the source's name, extra name lines and Block Placement.
+    Blender numbers the second object of a name; drawings leave the
+    number off."""
+    if source.get(OBSTACLE_NAME_BLANK):
+        obj[OBSTACLE_NAME_BLANK] = True
+    else:
+        obj.name = source.name
+    for key in OBSTACLE_NAME_LINES + (OBSTACLE_BLOCKS_TAG,):
+        if source.get(key):
+            obj[key] = source[key]
+
+
+def load_obstacle_settings(hb_obs, source):
+    """Set the Place Obstacle settings to an obstacle as it stands: type,
+    size, anchor and height. Its type first, which resets the others."""
+    state = obstacle_state(source)
+    if hb_obs.obstacle_type != state.obstacle_type:
+        hb_obs.obstacle_type = state.obstacle_type
+    hb_obs.obstacle_width = state.width
+    hb_obs.obstacle_height = state.height
+    hb_obs.obstacle_depth = state.depth
+    hb_obs.obstacle_anchor_x = state.anchor_x
+    hb_obs.obstacle_anchor_z = state.anchor_z
+    if _obstacle_wall(source) is not None:
+        hb_obs.obstacle_height_from_floor = state.from_floor
+
+
+class home_builder_obstacles_OT_duplicate_obstacle(bpy.types.Operator):
+    bl_idname = "home_builder_obstacles.duplicate_obstacle"
+    bl_label = "Duplicate Obstacle"
+    bl_description = ("Place another obstacle with the same name, size and "
+                      "height as the selected one")
+    bl_options = {'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.active_object and context.active_object.get('IS_OBSTACLE')
+
+    def invoke(self, context, event):
+        return self.execute(context)
+
+    def execute(self, context):
+        source = context.active_object
+        load_obstacle_settings(context.scene.hb_obstacles, source)
+        bpy.ops.home_builder_obstacles.place_obstacle(
+            'INVOKE_DEFAULT', copy_from=source.name)
         return {'FINISHED'}
 
 
@@ -1271,6 +1334,7 @@ classes = (
     home_builder_obstacles_OT_place_obstacle,
     home_builder_obstacles_OT_pick_obstacle,
     home_builder_obstacles_OT_delete_obstacle,
+    home_builder_obstacles_OT_duplicate_obstacle,
     home_builder_obstacles_OT_select_obstacles,
     home_builder_obstacles_OT_select_obstacle,
     home_builder_obstacles_OT_edit_obstacle,

@@ -154,6 +154,8 @@ class HOME_BUILDER_MT_obstacle_commands(bpy.types.Menu):
         layout = self.layout
         layout.operator("home_builder_obstacles.edit_obstacle",
                         text="Obstacle Properties", icon='WINDOW')
+        layout.operator("home_builder_obstacles.duplicate_obstacle",
+                        text="Duplicate Obstacle", icon='DUPLICATE')
         layout.separator()
         layout.operator("home_builder_obstacles.delete_obstacle",
                         text="Delete Obstacle", icon='X')

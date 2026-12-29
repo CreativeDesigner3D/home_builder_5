@@ -147,7 +147,8 @@ OBSTACLE_FIELDS = (
         ('choices', 'anchor_z', "Height To", {'cols': 2, 'when': _on_wall}),
         ('distance', 'from_floor', "From Floor", {'when': _on_wall}),
         ('bool', 'blocks_placement', "Block Placement", {'when': _on_wall}),
-        ('actions', (("Delete", "home_builder_obstacles.delete_obstacle"),), ""),
+        ('actions', (("Duplicate", "home_builder_obstacles.duplicate_obstacle"),
+                     ("Delete", "home_builder_obstacles.delete_obstacle")), ""),
     )}),
 )
 
