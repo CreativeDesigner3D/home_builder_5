@@ -5921,7 +5921,8 @@ def style_inset_panel(panel_obj, door_style):
     # back by its width) and the panel stays flat at the opening size.
     on_members = lr is not None and _inset_frame_root(panel_obj) is not None
     if on_members:
-        ws = max(u for u, v in ls)
+        ws = (0.0 if secs['inner_scope'] == 'RAILS'
+              else max(u for u, v in ls))
         wr = max(u for u, v in lr)
         cell.update(x0=g - ws, x1=width - g + ws,
                     z0=g - wr, z1=length - g + wr)
@@ -5945,7 +5946,7 @@ def style_inset_panel(panel_obj, door_style):
                       (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
     if lr is not None:
         door_builder._emit_strip_rings(verts, faces, slots, cell, frame_th,
-                                       lr, ls)
+                                       lr, ls, scope=secs['inner_scope'])
     me = panel_obj.data
     me.clear_geometry()
     me.from_pydata(verts, [], faces)
@@ -6707,7 +6708,8 @@ class Face_Frame_Door_Style(PropertyGroup):
         # series carve the opening's horizontal and vertical edges
         # with different cutters (SERIES_PROFILES inside_rail /
         # inside_stile). Hand-picked profiles apply to all sides.
-        rail_sec = stile_sec = back_sec = None
+        rail_sec = stile_sec = back_sec = back_rail_sec = None
+        inner_scope = 'ALL'
         # A style that follows its series takes the series' own section;
         # the named profiles stand in for a series without one.
         section_lib = _series_section_lib(self)
@@ -6716,6 +6718,14 @@ class Face_Frame_Door_Style(PropertyGroup):
                 self.front_series, front_thickness, _strip_floor)
             back_sec = section_lib.back_loop(
                 self.front_series, front_thickness)
+            if section_lib.rails_differ(self.front_series):
+                rail_sec = section_lib.sticking_loop(
+                    self.front_series, front_thickness, _strip_floor,
+                    rail=True)
+                back_rail_sec = section_lib.back_loop(
+                    self.front_series, front_thickness, rail=True)
+                if inner_sec is None:
+                    inner_scope = 'RAILS'
         if member_sec is not None:
             # The member profile carries the whole face; the other
             # sweeps don't apply.
@@ -6815,7 +6825,8 @@ class Face_Frame_Door_Style(PropertyGroup):
                     applied_section=applied_sec,
                     applied_scope=applied_scope,
                     panel_grooves=panel_grv, mullion=mull,
-                    back_section=back_sec)
+                    back_section=back_sec, back_rail_section=back_rail_sec,
+                    inner_scope=inner_scope)
 
     def _apply_slab_front(self, front_obj, front_length=None,
                           front_width=None, front_thickness=None):

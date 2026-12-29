@@ -2016,7 +2016,8 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
                     applied_section=None, applied_scope='ALL',
                     panel_grooves=None, mullion=None, shape=None,
                     glass_rows=None, round_top=None, open_center=False,
-                    back_section=None):
+                    back_section=None, back_rail_section=None,
+                    inner_scope='ALL'):
     """Replace ``mesh``'s geometry with the door built as static boxes
     in front-cutpart local space: the door height runs along +X from
     the bottom edge at x=0, the width along -Y (a front cutpart with
@@ -2033,7 +2034,9 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
     corners like a real applied molding, via inner_section (or
     inner_rail_section / inner_stile_section for series that run
     different strips on rails and stiles); ``back_section`` is the part
-    of the same edge behind the panel. MITERED doors pass
+    of the same edge behind the panel (``back_rail_section`` on the
+    rails when theirs differs). ``inner_scope`` 'RAILS' leaves the
+    stiles square. MITERED doors pass
     member_section instead and build through build_frame_geometry.
     With ``panel_section`` (door_profiles.panel_profile_section) panels
     build as raised panels instead, falling back to the flat box per
@@ -2088,7 +2091,8 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
         applied_scope=applied_scope, panel_grooves=panel_grooves,
         mullion=mullion, shape=shape, glass_rows=glass_rows,
         round_top=round_top, open_center=open_center,
-        back_section=back_section)
+        back_section=back_section, back_rail_section=back_rail_section,
+        inner_scope=inner_scope)
     mesh.clear_geometry()
     mesh.from_pydata(verts, [], faces)
     # Slots first: clearing materials drops the material_index layer.
@@ -2202,7 +2206,8 @@ def build_door_geometry(info, width, height, thickness,
                         applied_section=None, applied_scope='ALL',
                         panel_grooves=None, mullion=None, shape=None,
                         glass_rows=None, round_top=None, open_center=False,
-                        back_section=None):
+                        back_section=None, back_rail_section=None,
+                        inner_scope='ALL'):
     """The door build_door_mesh makes, as plain (verts, faces, slots)
     lists in the same space -- for a mesh, or a picture of the door
     (door_picture)."""
@@ -2229,7 +2234,9 @@ def build_door_geometry(info, width, height, thickness,
         _lr = inner_rail_section or inner_section or inner_stile_section
         _ls = inner_stile_section or inner_section or inner_rail_section
         parts = _sticking_within_members(
-            parts, max(u for u, v in _ls), max(u for u, v in _lr))
+            parts, (0.0 if inner_scope == 'RAILS'
+                    else max(u for u, v in _ls)),
+            max(u for u, v in _lr))
     if glass_rows and info.get('door_type') != 'SLAB':
         parts = _apply_glass_rows(parts, thickness, glass_rows)
     # Round top (quarter / half circle): the arc owns the door's whole
@@ -2383,11 +2390,12 @@ def build_door_geometry(info, width, height, thickness,
         lr = inner_rail_section or inner_section or inner_stile_section
         ls = inner_stile_section or inner_section or inner_rail_section
         for part in cells:
-            for rail, stile in ((lr, ls), (back_section, back_section)):
+            for rail, stile in ((lr, ls), (back_rail_section or back_section,
+                                           back_section or back_rail_section)):
                 if rail is None:
                     continue
                 _emit_strip_rings(verts, faces, face_slots, part, thickness,
-                                  rail, stile,
+                                  rail, stile, scope=inner_scope,
                                   top_pts=shaped_top.get(id(part)),
                                   bottom_pts=shaped_bottom.get(id(part)))
     # Applied decorative molding: another loop around each opening,

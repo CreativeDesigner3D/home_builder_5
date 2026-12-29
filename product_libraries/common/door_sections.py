@@ -243,6 +243,7 @@ _APPLIED_CLOVER = (
 
 # ---- Series ----------------------------------------------------------
 # run      profile cut into the member (five-piece doors)
+# rail     the rails' profile, when it is not the stiles' run
 # member   the whole member face, outer back corner first (mitered doors)
 # faces    parts of a member's face that take up a change of width, in
 #          the order tried
@@ -286,8 +287,8 @@ SECTIONS = {
     'Marketplace': {'run': _WIDE_SLOPE},
     'Melville': {'member': _MEMBER_MELVILLE, 'faces': ((-2.5, -0.9),)},
     'Metro': {'run': _STEP},
-    'Montana': {'run': _CHAMFER, 'raise': _RAISE_BEVEL},
-    'Montauk': {'run': _PLAIN},
+    'Montana': {'run': _CHAMFER, 'rail': _COVE, 'raise': _RAISE_BEVEL},
+    'Montauk': {'run': _PLAIN, 'rail': _WIDE_SLOPE},
     'Nantucket': _member(_MEMBER_NANTUCKET, (-2.52, -0.97)),
     'Providence': _member(_MEMBER_PROVIDENCE, (-2.617, -0.717)),
     'Shaker': {'run': _PLAIN},
@@ -442,9 +443,19 @@ def _wall(spec):
     return spec.get('groove', _GROOVE)
 
 
-def _run_width(spec):
-    """How far a five-piece series' profile cuts into its member."""
-    return max((-u for u, _v in spec.get('run', ())), default=0.0)
+def _run(spec, rail=False):
+    return (spec.get('rail') if rail else None) or spec.get('run', ())
+
+
+def _run_width(spec, rail=False):
+    """How far a five-piece series' profile cuts into its stiles, or its
+    rails."""
+    return max((-u for u, _v in _run(spec, rail)), default=0.0)
+
+
+def rails_differ(series):
+    """True when the series' rails have a profile of their own."""
+    return 'rail' in SECTIONS[series]
 
 
 def _loop(points):
@@ -459,16 +470,17 @@ def _loop(points):
     return out[::-1] if area < 0.0 else out
 
 
-def sticking_loop(series, thickness, panel_front=None):
+def sticking_loop(series, thickness, panel_front=None, rail=False):
     """The member's profiled front inner edge, in front of the panel, or
     None for a series with a square one. ``panel_front`` is the face of
-    a flat panel, None to stop at the groove."""
+    a flat panel, None to stop at the groove. ``rail`` gives the rails'
+    edge, the stiles' otherwise."""
     spec = SECTIONS[series]
-    w = _run_width(spec)
+    w = _run_width(spec, rail)
     if w <= 0.0:
         return None
     ku, kv = _scales(thickness)
-    pts = [((u + w) * ku, v * kv) for u, v in spec['run']]
+    pts = [((u + w) * ku, v * kv) for u, v in _run(spec, rail)]
     floor = _wall(spec)[0] * kv
     if panel_front is not None:
         floor = min(panel_front, thickness)
@@ -476,11 +488,11 @@ def sticking_loop(series, thickness, panel_front=None):
     return _loop(pts + [(pts[-1][0], floor), (0.0, floor)])
 
 
-def back_loop(series, thickness):
+def back_loop(series, thickness, rail=False):
     """The member's inner edge behind the panel, or None for a series
     whose member stops square at the opening."""
     spec = SECTIONS[series]
-    w = _run_width(spec)
+    w = _run_width(spec, rail)
     if w <= 0.0:
         return None
     ku, kv = _scales(thickness)
