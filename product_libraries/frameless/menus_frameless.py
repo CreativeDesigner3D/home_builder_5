@@ -44,6 +44,11 @@ def _draw_bottom_finish(layout, side, label):
     for ident, name, _desc in ops_finished_ends.FINISHED_BOTTOM_PANELS:
         layout.operator("hb_frameless.set_finished_bottom_panel",
                         text=name).panel = ident
+    _draw_light_valance(layout)
+
+
+def _draw_light_valance(layout):
+    from .operators import ops_finished_ends
     on = ops_finished_ends.light_valance_on(bpy.context)
     layout.operator("hb_frameless.toggle_light_valance",
                     text="3/4\" Light Valance",
@@ -90,6 +95,9 @@ class HOME_BUILDER_MT_finish_condition(bpy.types.Menu):
         if ops_finished_ends.finished_bottom_cabinets(context):
             layout.separator()
             _draw_bottom_finish(layout, 'BOTTOM', "Bottom:")
+        elif ops_finished_ends.light_valance_cabinets(context):
+            layout.separator()
+            _draw_light_valance(layout)
 
 
 def _draw_pipe_chase(layout, context):
@@ -141,6 +149,9 @@ class HOME_BUILDER_MT_carcass_part_commands(bpy.types.Menu):
                                           or (side == 'BOTTOM' and obj.parent is not None
                                               and exposure.takes_auto_bottom(
                                                   obj.parent))))
+            if (side == 'BOTTOM'
+                    and ops_finished_ends.takes_light_valance(obj.parent)):
+                _draw_light_valance(layout)
             layout.separator()
         layout.operator("hb_frameless.cabinet_prompts", text="Cabinet Prompts")
         layout.operator("hb_frameless.finish_interior", text="Finish Interior")

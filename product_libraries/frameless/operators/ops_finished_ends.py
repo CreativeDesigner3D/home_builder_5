@@ -604,6 +604,27 @@ def finished_bottom_cabinets(context):
     return cabinets
 
 
+def takes_light_valance(cabinet_obj):
+    """An upper cabinet, straight or corner."""
+    return (cabinet_obj is not None
+            and bool(cabinet_obj.get('IS_FRAMELESS_CABINET_CAGE'))
+            and solver_frameless.carcass_kind(cabinet_obj)
+            in ('UPPER', 'CORNER_UPPER'))
+
+
+def light_valance_cabinets(context):
+    """The selected cabinets a light valance goes under."""
+    objs = list(context.selected_objects)
+    if context.object is not None and context.object not in objs:
+        objs.append(context.object)
+    cabinets = []
+    for obj in objs:
+        cabinet = hb_utils.get_cabinet_bp(obj)
+        if takes_light_valance(cabinet) and cabinet not in cabinets:
+            cabinets.append(cabinet)
+    return cabinets
+
+
 def _cabinet_style(cabinet_obj):
     styles = hb_project.get_main_scene().hb_frameless.cabinet_styles
     if not len(styles):
@@ -757,7 +778,7 @@ class hb_frameless_OT_set_finished_bottom_panel(bpy.types.Operator):
 
 def light_valance_on(context):
     """Every selected upper has a light valance."""
-    cabinets = finished_bottom_cabinets(context)
+    cabinets = light_valance_cabinets(context)
     return bool(cabinets) and all(
         bool(c.get(solver_frameless.LV_KEY, False)) for c in cabinets)
 
@@ -777,7 +798,7 @@ class hb_frameless_OT_toggle_light_valance(bpy.types.Operator):
         return context.object is not None and hb_utils.get_cabinet_bp(context.object) is not None
 
     def execute(self, context):
-        cabinets = finished_bottom_cabinets(context)
+        cabinets = light_valance_cabinets(context)
         if not cabinets:
             self.report({'WARNING'}, "Select an upper cabinet")
             return {'CANCELLED'}

@@ -551,6 +551,13 @@ def _upper_box(owner):
             and solver_frameless.carcass_kind(obj) == 'UPPER')
 
 
+def _valance_box(owner):
+    """An upper that can carry a light valance, corners included."""
+    from . import solver_frameless
+    return solver_frameless.carcass_kind(owner.id_data) in (
+        'UPPER', 'CORNER_UPPER')
+
+
 def _fb_on(owner):
     from . import solver_frameless
     return _upper_box(owner) and bool(
@@ -559,7 +566,7 @@ def _fb_on(owner):
 
 def _lv_on(owner):
     from . import solver_frameless
-    return _upper_box(owner) and bool(
+    return _valance_box(owner) and bool(
         owner.id_data.get(solver_frameless.LV_KEY))
 
 
@@ -702,7 +709,7 @@ def _ends_fields():
         ('distance', 'fb_led_width', "Route Width", {'when': _fb_led}),
         ('distance', 'fb_led_depth', "Route Depth", {'when': _fb_led}),
         ('distance', 'fb_led_inset', "Route From Front", {'when': _fb_led}),
-        ('bool', 'light_valance', "Light Valance", {'when': _upper_box}),
+        ('bool', 'light_valance', "Light Valance", {'when': _valance_box}),
         ('distance', 'lv_depth', "Valance Depth", {'when': _lv_on}),
         ('bool', 'lv_doors_cover', "Doors Cover Valance", {'when': _lv_on}),
     ))
@@ -2424,7 +2431,7 @@ def _carcass_fields(side, cabinet):
             ('distance', 'fb_led_width', "Route Width", {'when': _fb_led}),
             ('distance', 'fb_led_depth', "Route Depth", {'when': _fb_led}),
             ('distance', 'fb_led_inset', "Route From Front", {'when': _fb_led}),
-            ('bool', 'light_valance', "Light Valance", {'when': _upper_box}),
+            ('bool', 'light_valance', "Light Valance", {'when': _valance_box}),
             ('distance', 'lv_depth', "Valance Depth", {'when': _lv_on}),
             ('bool', 'lv_doors_cover', "Doors Cover Valance", {'when': _lv_on}),
         )

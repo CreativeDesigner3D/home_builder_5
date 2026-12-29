@@ -19,6 +19,7 @@ Shared helpers here are also used by the product solvers in
 """
 
 import bpy
+import copy
 import math
 import re
 import traceback
@@ -1033,8 +1034,7 @@ LV_DEPTH_DEFAULT = inch(2.5)
 def light_valance_thickness(root):
     """Thickness of the light valance under an upper cabinet, 0 with
     none."""
-    if (root is None or carcass_kind(root) != 'UPPER'
-            or root.get('IS_CORNER_CABINET')):
+    if root is None or carcass_kind(root) not in ('UPPER', 'CORNER_UPPER'):
         return 0.0
     return LV_THICKNESS if bool(prompt(root, LV_KEY, False)) else 0.0
 
@@ -1109,11 +1109,73 @@ def _finished_bottom_max_length(root):
 # with keys of their own so the two runs never mix.
 LV_OWNER_KEY = 'hb_light_valance_owner'     # on a hidden valance
 LV_RUN_KEY = 'hb_light_valance_run'         # on a cabinet: who it shares with
+LV_LEFT_RUN_KEY = 'hb_light_valance_left_run'    # the same, a corner's left wing
 
 _FB_RUN = {'role': 'FINISHED_BOTTOM', 'key': FINISHED_BOTTOM_KEY,
            'owner': FB_OWNER_KEY, 'run': FB_RUN_KEY, 'led': True}
 _LV_RUN = {'role': 'LIGHT_VALANCE', 'key': LV_KEY,
            'owner': LV_OWNER_KEY, 'run': LV_RUN_KEY, 'led': False}
+# A pie-cut corner has a valance on each wing: the right wing's is the
+# LIGHT_VALANCE, the left wing's runs with the cabinets on the other wall.
+_LV_LEFT_RUN = dict(_LV_RUN, role='LIGHT_VALANCE_LEFT', run=LV_LEFT_RUN_KEY)
+
+
+def _corner_valance_entries(root):
+    """A pie-cut corner's two valances as they join their neighbours'.
+    Each reads as a straight cabinet standing on its wing's wall. A
+    diagonal corner's runs along its angled face and stays its own."""
+    t = light_valance_thickness(root)
+    if (t <= 0.0 or root.get('CORNER_TYPE') != 'PIECUT'
+            or not is_solved_cabinet(root)):
+        return []
+    parts = carcass_parts(root)
+    cage = GeoNodeCage(root)
+    kind = carcass_kind(root)
+    dims = (cage.get_input('Dim X'), cage.get_input('Dim Y'),
+            cage.get_input('Dim Z'))
+    dim_x, dim_y, _z = box_dims(root, kind, dims, applied_end_insets(
+        root, parts, kind, dims[0], dims[1]))
+    world = _live_world(root)
+    rot = world.to_3x3()
+    entries = []
+    for spec, along, back in ((_LV_RUN, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                              (_LV_LEFT_RUN, (0.0, 1.0, 0.0), (-1.0, 0.0, 0.0))):
+        panel = parts.get(spec['role'])
+        if panel is None:
+            continue
+        left = spec is _LV_LEFT_RUN
+        loc, length, width = _corner_valance_strip(
+            root, parts, dim_x, dim_y, left)
+        entries.append({
+            'root': root, 'panel': panel, 'kind': spec, 't': t,
+            'dim_y': float(prompt(root, 'Left Depth' if left else 'Right Depth',
+                                  dim_y)),
+            'width': width,
+            'start': loc[1] + dim_y if left else loc[0], 'length': length,
+            'origin': world @ Vector((0.0, -dim_y if left else 0.0, 0.0)),
+            'x': (rot @ Vector(along)).normalized(),
+            'y': (rot @ Vector(back)).normalized(),
+            'led': None,
+            'material': tuple(s.material.name if s.material else ''
+                              for s in panel.material_slots),
+        })
+    return entries
+
+
+def _run_entries(root, kind):
+    """Every panel (or valance) of a cabinet that can join a run."""
+    if root is None:
+        return []
+    if carcass_kind(root) == 'CORNER_UPPER':
+        return _corner_valance_entries(root) if kind is _LV_RUN else []
+    entry = _run_entry(root, kind)
+    return [entry] if entry is not None else []
+
+
+def _run_keys(kind):
+    """Where a cabinet keeps who it shares with, for ``kind``."""
+    return ((LV_RUN_KEY, LV_LEFT_RUN_KEY) if kind is _LV_RUN
+            else (kind['run'],))
 
 
 def _run_entry(root, kind):
@@ -1170,10 +1232,6 @@ def _run_entry(root, kind):
     }
 
 
-def _finished_bottom_entry(root):
-    return _run_entry(root, _FB_RUN)
-
-
 def _finished_bottoms_join(a, b):
     """Two panels (or valances) are one piece of material in one line."""
     if abs(a['t'] - b['t']) > 1e-6 or abs(a['dim_y'] - b['dim_y']) > _FB_TOL:
@@ -1192,18 +1250,18 @@ def _finished_bottom_chain(entry):
     """The panels touching end to end in a line with ``entry``'s, left to
     right, its own included."""
     root = entry['root']
-    kind = entry['kind']
+    kind = _FB_RUN if entry['kind'] is _FB_RUN else _LV_RUN
     line = [(entry['start'], entry)]
     for scene in root.users_scene[:1]:
         for obj in scene.objects:
             if (obj is root or not obj.get('IS_FRAMELESS_CABINET_CAGE')
                     or not obj.get(kind['key'])):
                 continue
-            other = _run_entry(obj, kind)
-            if other is None or not _finished_bottoms_join(entry, other):
-                continue
-            along = (other['origin'] - entry['origin']).dot(entry['x'])
-            line.append((along + other['start'], other))
+            for other in _run_entries(obj, kind):
+                if not _finished_bottoms_join(entry, other):
+                    continue
+                along = (other['origin'] - entry['origin']).dot(entry['x'])
+                line.append((along + other['start'], other))
     line.sort(key=lambda item: item[0])
     at = next(i for i, item in enumerate(line) if item[1] is entry)
     first = last = at
@@ -1245,29 +1303,33 @@ def _apply_finished_bottom_chain(chain):
             entry['panel'].hide_viewport = entry['panel'].hide_render = True
             entry['panel'][kind['owner']] = owner['root'].name
     for entry in chain:
+        run = entry['kind']['run']
         if len(chain) > 1:
-            entry['root'][kind['run']] = names
-        elif kind['run'] in entry['root']:
-            del entry['root'][kind['run']]
+            entry['root'][run] = names
+        elif run in entry['root']:
+            del entry['root'][run]
 
 
 def _refresh_finished_bottom_run(root, kind=_FB_RUN):
     """Join ``root``'s applied bottom (or light valance) to its
     neighbours' as they stand now, and put right the cabinets it shared
     one with before."""
-    before = [name for name in str(root.get(kind['run'], '')).split('\n')
+    before = [name for key in _run_keys(kind)
+              for name in str(root.get(key, '')).split('\n')
               if name and name != root.name]
-    entry = _run_entry(root, kind)
-    chain = _finished_bottom_chain(entry) if entry is not None else []
-    _apply_finished_bottom_chain(chain)
-    if entry is None and kind['run'] in root:
-        del root[kind['run']]
-    now = {e['root'].name for e in chain}
+    now, used = set(), set()
+    for entry in _run_entries(root, kind):
+        chain = _finished_bottom_chain(entry)
+        _apply_finished_bottom_chain(chain)
+        now.update(e['root'].name for e in chain)
+        used.add(entry['kind']['run'])
+    for key in _run_keys(kind):
+        if key not in used and key in root:
+            del root[key]
     for name in before:
         if name in now:
             continue
-        other = _run_entry(bpy.data.objects.get(name), kind)
-        if other is not None:
+        for other in _run_entries(bpy.data.objects.get(name), kind):
             _apply_finished_bottom_chain(_finished_bottom_chain(other))
 
 
@@ -1279,45 +1341,111 @@ def refresh_finished_bottoms(scene):
     for kind in (_FB_RUN, _LV_RUN):
         done = set()
         for obj in list(scene.objects):
-            if (obj.name in done or not obj.get('IS_FRAMELESS_CABINET_CAGE')
+            if (not obj.get('IS_FRAMELESS_CABINET_CAGE')
                     or not obj.get(kind['key'])):
                 continue
-            entry = _run_entry(obj, kind)
-            if entry is None:
-                continue
-            chain = _finished_bottom_chain(entry)
-            _apply_finished_bottom_chain(chain)
-            done.update(e['root'].name for e in chain)
-            count += 1
+            for entry in _run_entries(obj, kind):
+                if entry['panel'].name in done:
+                    continue
+                chain = _finished_bottom_chain(entry)
+                _apply_finished_bottom_chain(chain)
+                done.update(e['panel'].name for e in chain)
+                count += 1
     return count
+
+
+def _valance_part(root, parts, wanted, role='LIGHT_VALANCE'):
+    """The valance strip with ``role``, made when ``wanted`` and taken
+    away when not."""
+    part = parts.get(role)
+    if not wanted:
+        if part is not None:
+            parts.pop(role)
+            bpy.data.objects.remove(part, do_unlink=True)
+        return None
+    if part is None:
+        from . import types_frameless
+        # Built from the front back like the applied panel, so its long
+        # edges are the front and the back.
+        part = types_frameless.Cabinet(root)._add_carcass_part(
+            'Light Valance', role, finish=(False, True)).obj
+        parts[role] = part
+        _paint_like_cabinet(root, part)
+        from . import finish_cues
+        finish_cues.mark_part(part)
+    return part
 
 
 def _solve_light_valance(root, parts, dim_x, dim_y):
     """The valance strip under the front of the cabinet, full width,
     at the very bottom (any applied panel sits on top of it)."""
     t = light_valance_thickness(root)
-    part = parts.get('LIGHT_VALANCE')
-    if t <= 0.0:
-        if part is not None:
-            parts.pop('LIGHT_VALANCE')
-            bpy.data.objects.remove(part, do_unlink=True)
-        return
+    part = _valance_part(root, parts, t > 0.0)
     if part is None:
-        from . import types_frameless
-        # Built from the front back like the applied panel, so its long
-        # edges are the front and the back.
-        part = types_frameless.Cabinet(root)._add_carcass_part(
-            'Light Valance', 'LIGHT_VALANCE', finish=(False, True)).obj
-        parts['LIGHT_VALANCE'] = part
-        _paint_like_cabinet(root, part)
-        from . import finish_cues
-        finish_cues.mark_part(part)
+        return
     depth = float(prompt(root, LV_DEPTH_KEY, LV_DEPTH_DEFAULT))
     depth = min(max(depth, inch(0.25)), dim_y)
     # Between the finished sides that come down to capture it.
     left, right = light_valance_end_drops(root, parts)
     set_part(part, (left, -dim_y, 0.0), length=max(dim_x - left - right, 0.0),
              width=depth, thickness=t)
+
+
+def _corner_valance_strip(root, parts, dim_x, dim_y, left_wing):
+    """``(location, length, width)`` of a pie-cut corner's valance on one
+    wing. Each runs from the wing's end right through the inside corner,
+    so the two cross there and can be mitred or butted on site."""
+    ld = float(prompt(root, 'Left Depth', dim_y))
+    rd = float(prompt(root, 'Right Depth', dim_y))
+    depth = float(prompt(root, LV_DEPTH_KEY, LV_DEPTH_DEFAULT))
+    depth = min(max(depth, inch(0.25)), ld, rd)
+    left, right = light_valance_end_drops(root, parts)
+    if left_wing:
+        return ((ld, -dim_y + left, 0.0),
+                max(dim_y - left - rd + depth, 0.0), depth)
+    return ((ld - depth, -rd, 0.0), max(dim_x - right - ld + depth, 0.0), depth)
+
+
+def _solve_corner_light_valance(root, parts, dim_x, dim_y):
+    """A corner upper's valance: a strip on each wing of a pie cut, one
+    along the angled face of a diagonal."""
+    t = light_valance_thickness(root)
+    pie_cut = root.get('CORNER_TYPE') == 'PIECUT'
+    main = _valance_part(root, parts, t > 0.0)
+    left = _valance_part(root, parts, t > 0.0 and pie_cut,
+                         'LIGHT_VALANCE_LEFT')
+    if main is None:
+        return
+    if pie_cut:
+        for part, on_left in ((main, False), (left, True)):
+            loc, length, width = _corner_valance_strip(
+                root, parts, dim_x, dim_y, on_left)
+            part.rotation_euler = (0.0, 0.0,
+                                   math.radians(90.0) if on_left else 0.0)
+            set_part(part, loc, length=length, width=width, thickness=t)
+        return
+    frame = _diagonal_frame(root, dim_x, dim_y)
+    if frame is None:
+        return
+    (ax, ay), u, _n, face = frame
+    depth = float(prompt(root, LV_DEPTH_KEY, LV_DEPTH_DEFAULT))
+    depth = min(max(depth, inch(0.25)), dim_y)
+    # Between the finished sides that come down to capture it, measured
+    # along the angled face.
+    drop_l, drop_r = light_valance_end_drops(root, parts)
+    start = drop_l / u[1] if abs(u[1]) > 1e-6 else 0.0
+    end = face - (drop_r / u[0] if abs(u[0]) > 1e-6 else 0.0)
+    main.rotation_euler = (0.0, 0.0, math.atan2(u[1], u[0]))
+    set_part(main, (ax + u[0] * start, ay + u[1] * start, 0.0),
+             length=max(end - start, 0.0), width=depth, thickness=t)
+
+
+def _refresh_corner_valance_run(root):
+    if LV_KEY in root or any(key in root for key in _run_keys(_LV_RUN)):
+        try:
+            _refresh_finished_bottom_run(root, _LV_RUN)
+        except Exception:
+            traceback.print_exc()
 
 
 def _solve_finished_bottom(root, parts, p, dim_x, dim_y, dim_z):
@@ -1454,7 +1582,8 @@ def _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z):
         return board - float(prompt(root, reveal_key, reveal_default))
 
     top = overlay('Half Overlay Top', 'Top Reveal', inch(0.0625), p.tt)
-    bottom = overlay('Half Overlay Bottom', 'Bottom Reveal', 0.0, p.bt)
+    bottom = (overlay('Half Overlay Bottom', 'Bottom Reveal', 0.0, p.bt)
+              + _corner_valance_cover(root, inset))
     outer = overlay('Half Overlay Outer', 'Outer Reveal', inch(0.0625), p.lt)
     outer_r = overlay('Half Overlay Outer', 'Outer Reveal', inch(0.0625), p.rt)
 
@@ -1605,7 +1734,8 @@ def _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z):
     gap = float(prompt(root, 'Door to Cabinet Gap', inch(0.125)))
     reveal = float(prompt(root, 'Outer Reveal', inch(0.0625)))
     top = p.tt - float(prompt(root, 'Top Reveal', inch(0.0625)))
-    bottom = p.bt - float(prompt(root, 'Bottom Reveal', 0.0))
+    bottom = (p.bt - float(prompt(root, 'Bottom Reveal', 0.0))
+              + _corner_valance_cover(root))
     bottom_t = 0.0 if p.rb else p.bt
     z = tkh + bottom_t - bottom
     length = dim_z - tkh - bottom_t - p.tt + top + bottom
@@ -2107,20 +2237,32 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
     rd = float(prompt(root, 'Right Depth', dim_y))
 
     lt, rt, bt, tt = p.lt, p.rt, p.bt, p.tt
+    # The box stands on a light valance; finished sides come down past
+    # it to capture the ends.
+    lv = light_valance_thickness(root)
+    drops = light_valance_end_drops(root, parts)
+    if lv > 0.0:
+        # Everything below that measures from the box's floor goes by
+        # the toe kick height, which an upper has none of.
+        p = copy.copy(p)
+        p.tkh = lv
+    z_left, z_right = (0.0 if drop > 0.0 else lv for drop in drops)
 
     part = parts.get('LEFT_SIDE')
     if part is not None:
-        set_part(part, (0.0, -dim_y, 0.0), length=dim_z, width=ld, thickness=lt)
+        set_part(part, (0.0, -dim_y, z_left), length=dim_z - z_left, width=ld,
+                 thickness=lt)
 
     part = parts.get('RIGHT_SIDE')
     if part is not None:
-        set_part(part, (dim_x, 0.0, 0.0), length=dim_z, width=rd, thickness=rt)
+        set_part(part, (dim_x, 0.0, z_right), length=dim_z - z_right, width=rd,
+                 thickness=rt)
 
-    _set_corner_backs(parts, p, dim_x, dim_y, bt, dim_z - tt)
+    _set_corner_backs(parts, p, dim_x, dim_y, lv + bt, dim_z - tt)
 
     part = parts.get('BOTTOM')
     if part is not None:
-        set_part(part, (0.0, 0.0, 0.0), length=dim_x - rt, width=dim_y - lt,
+        set_part(part, (0.0, 0.0, lv), length=dim_x - rt, width=dim_y - lt,
                  thickness=bt)
 
     part = parts.get('TOP')
@@ -2130,14 +2272,24 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
 
     _solve_corner_shape(root, parts, p, dim_x, dim_y, dim_z)
     _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z)
-    _solve_pie_cut_shelves(root, p, dim_x, dim_y, bt, dim_z - tt)
+    _solve_pie_cut_shelves(root, p, dim_x, dim_y, lv + bt, dim_z - tt)
     if root.get('CORNER_TYPE') == 'DIAGONAL':
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
         _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
-    _solve_pie_cut_bay(root, parts, p, dim_x, dim_y, bt, dim_z - tt)
+    _solve_pie_cut_bay(root, parts, p, dim_x, dim_y, lv + bt, dim_z - tt)
     _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
+    _solve_corner_light_valance(root, parts, dim_x, dim_y)
+    _refresh_corner_valance_run(root)
+
+
+def _corner_valance_cover(root, inset=False):
+    """How far a corner upper's own doors reach below the box to cover
+    its light valance (doors in a bay go by finished_bottom_door_drop)."""
+    if inset or not bool(root.get(LV_DOORS_COVER_KEY, True)):
+        return 0.0
+    return light_valance_thickness(root)
 
 
 # Adjustable shelves in a pie-cut corner: how many, and the tag on the

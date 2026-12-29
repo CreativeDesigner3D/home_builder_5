@@ -152,6 +152,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
         return (not obj.get('IS_CORNER_CABINET')
                 and solver_frameless.carcass_kind(obj) == 'UPPER')
 
+    def _takes_valance(self):
+        return solver_frameless.carcass_kind(self.cabinet.obj) in (
+            'UPPER', 'CORNER_UPPER')
+
     def _appliance_opening_size(self):
         return types_frameless.appliance_opening_size(self.cabinet.obj)
 
@@ -359,8 +363,8 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
             obj[solver_frameless.FB_LED_WIDTH_KEY] = self.fb_led_width
             obj[solver_frameless.FB_LED_DEPTH_KEY] = self.fb_led_depth
             obj[solver_frameless.FB_LED_INSET_KEY] = self.fb_led_inset
-        if self._is_upper() and (self.light_valance
-                                 or solver_frameless.LV_KEY in obj):
+        if self._takes_valance() and (self.light_valance
+                                      or solver_frameless.LV_KEY in obj):
             obj[solver_frameless.LV_KEY] = self.light_valance
             obj[solver_frameless.LV_DEPTH_KEY] = self.lv_depth
             if (not self.lv_doors_cover
@@ -464,9 +468,10 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                 row.label(text="Right Depth:")
                 row.prop(self, 'front_right_depth', text="")
 
-        if self._is_upper():
+        if self._takes_valance():
             box = layout.box()
             col = box.column(align=True)
+        if self._is_upper():
             row = col.row(align=True)
             row.label(text="Finished Bottom:")
             row.prop(self, 'finished_bottom', text="")
@@ -481,6 +486,7 @@ class hb_frameless_OT_cabinet_prompts(bpy.types.Operator):
                         row.label(text=label)
                         row.prop(self, prop, text="")
             col.separator()
+        if self._takes_valance():
             col.prop(self, 'light_valance')
             if self.light_valance:
                 row = col.row(align=True)

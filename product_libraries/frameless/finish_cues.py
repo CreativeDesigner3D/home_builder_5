@@ -36,7 +36,7 @@ CUE_SIDES = ('LEFT', 'RIGHT', 'BACK', 'LEFT_BACK', 'RIGHT_BACK', 'TOP',
 
 # Finish parts hung under the box: an applied bottom panel and a light
 # valance are always finished.
-CUE_ROLES = ('FINISHED_BOTTOM', 'LIGHT_VALANCE')
+CUE_ROLES = ('FINISHED_BOTTOM', 'LIGHT_VALANCE', 'LIGHT_VALANCE_LEFT')
 
 # Carcass boards that are fixed in place: the top stretchers.
 FIXED_ROLES = ('FRONT_STRETCHER', 'BACK_STRETCHER')
