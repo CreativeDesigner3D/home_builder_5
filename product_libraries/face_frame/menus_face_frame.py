@@ -1279,6 +1279,17 @@ class HOME_BUILDER_MT_face_frame_floating_shelf_commands(bpy.types.Menu):
         if root is not None and root.get(types_face_frame.SHELF_GROUP_TAG):
             layout.operator("hb_face_frame.unlink_floating_shelf",
                             text="Unlink From Group", icon='UNLINKED')
+        if root is not None and root.get('IS_FLOATING_SHELF'):
+            from . import shelf_turn
+            for side, text in (('LEFT', "Turn Corner Left"),
+                               ('RIGHT', "Turn Corner Right")):
+                if shelf_turn.partner(root, side) is None:
+                    layout.operator("hb_face_frame.turn_shelf_corner",
+                                    text=text).side = side
+            if (shelf_turn.returns(root)
+                    or shelf_turn.made_for(root)[0] is not None):
+                layout.operator("hb_face_frame.turn_shelf_corner",
+                                text="Straight Shelf").side = 'NONE'
         layout.operator("hb_face_frame.join_floating_shelf_corners",
                         text="Join Corner Shelves", icon='MOD_BEVEL')
         layout.separator()

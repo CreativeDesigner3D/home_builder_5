@@ -273,6 +273,35 @@ def _shelf_height_owner(root):
     return prop_proxy.owner(root, 'FF_SHELF_HEIGHT')
 
 
+def _turned(side):
+    from . import shelf_turn
+    return lambda owner: shelf_turn.partner(owner.id_data, side) is not None
+
+
+def _return_length(side):
+    from ...operators import prop_proxy
+    from . import shelf_turn
+    return prop_proxy.computed(
+        lambda o: shelf_turn.return_length(o, side),
+        lambda o, v: shelf_turn.set_return_length(o, side, v),
+        unit='LENGTH', precision=4, hard_min=0.0)
+
+
+def _shelf_turn():
+    from ...operators import prop_proxy
+    from . import shelf_turn
+    return prop_proxy.computed(
+        shelf_turn.turned, shelf_turn.set_turned, type='ENUM',
+        items=[('NONE', "None"), ('LEFT', "Left"), ('RIGHT', "Right"),
+               ('BOTH', "Both")])
+
+
+def _own_shelf(owner):
+    # A return is turned and straightened from the shelf it belongs to.
+    from . import shelf_turn
+    return shelf_turn.made_for(owner.id_data)[0] is None
+
+
 def _floating_shelf(root):
     from . import ui_face_frame
     size = (
@@ -310,6 +339,11 @@ def _floating_shelf(root):
     )
     extra = (_shelf_height_owner(root), (
         ('distance', 'height', ui_face_frame.floating_shelf_height_label(root)),
+        ('enum', 'turn', "Turn Corner", {'when': _own_shelf}),
+        ('distance', 'return_left', "Left Return Length",
+         {'when': _turned('LEFT')}),
+        ('distance', 'return_right', "Right Return Length",
+         {'when': _turned('RIGHT')}),
     ))
     return "Floating Shelf", 'cab_parts', size, root.floating_shelf, options, extra
 
@@ -866,6 +900,9 @@ def register():
             lambda o: float(o.location.z),
             lambda o, v: setattr(o.location, 'z', float(v)),
             unit='LENGTH', precision=4),
+        'turn': _shelf_turn(),
+        'return_left': _return_length('LEFT'),
+        'return_right': _return_length('RIGHT'),
     }, after=_update_shelf)
     _register_part_schemas()
     # Ahead of the cabinet page: a wood top or a door part may sit on a

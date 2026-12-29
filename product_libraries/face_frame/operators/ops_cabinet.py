@@ -124,8 +124,9 @@ class hb_face_frame_OT_delete_cabinet(bpy.types.Operator):
             return {'CANCELLED'}
 
         # End shelves finishing a cabinet's end go with it.
-        from .. import end_shelf_ends
-        for root in end_shelf_ends.with_units(roots):
+        # So does the return of a floating shelf that turns a corner.
+        from .. import end_shelf_ends, shelf_turn
+        for root in end_shelf_ends.with_units(shelf_turn.with_returns(roots)):
             hb_utils.delete_obj_and_children(root)
 
         self.report({'INFO'}, f"Deleted {len(roots)} cabinet(s)")
@@ -8812,6 +8813,44 @@ class hb_face_frame_OT_link_floating_shelves(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_face_frame_OT_turn_shelf_corner(bpy.types.Operator):
+    """Carry the floating shelf round a corner onto the next wall, or
+    make it straight again. Shelves linked in a stack turn together."""
+    bl_idname = "hb_face_frame.turn_shelf_corner"
+    bl_label = "Turn Corner"
+    bl_description = ("Run the shelf to the corner and round it onto the "
+                      "next wall, mitered through the corner")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    side: bpy.props.EnumProperty(
+        name="Side", items=[('NONE', "Straight", ""), ('LEFT', "Left", ""),
+                            ('RIGHT', "Right", "")],
+        default='RIGHT')  # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        return root is not None and bool(root.get('IS_FLOATING_SHELF'))
+
+    def execute(self, context):
+        from .. import shelf_turn
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        if self.side != 'NONE':
+            why = shelf_turn.turn(root, self.side)
+            if why:
+                self.report({'WARNING'}, why)
+                return {'CANCELLED'}
+            return {'FINISHED'}
+        shelf, _side = shelf_turn.made_for(root)
+        if shelf is not None:
+            # Its return was picked, and is about to go.
+            root = shelf
+            context.view_layer.objects.active = root
+            root.select_set(True)
+        shelf_turn.set_turned(root, 'NONE')
+        return {'FINISHED'}
+
+
 class hb_face_frame_OT_join_floating_shelf_corners(bpy.types.Operator):
     """Join the selected floating shelves to any shelf they meet at a
     square inside or outside corner, so each pair builds as one L
@@ -9951,6 +9990,7 @@ classes = (
     hb_face_frame_OT_duplicate_floating_shelf,
     hb_face_frame_OT_unlink_floating_shelf,
     hb_face_frame_OT_link_floating_shelves,
+    hb_face_frame_OT_turn_shelf_corner,
     hb_face_frame_OT_join_floating_shelf_corners,
     hb_face_frame_OT_adjust_floating_shelves,
     hb_face_frame_OT_bay_prompts,
