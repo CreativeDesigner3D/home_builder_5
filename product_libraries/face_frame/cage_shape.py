@@ -17,7 +17,8 @@ cabinet's nominal size. Edges within 1/4" of the box land on it, the
 stretch of a blind corner that has no face frame counts as if it did, and
 narrow strips (a stile over the scribe, a division between bays) fold
 into their neighbour; a cabinet whose shape is its box keeps the live
-modifier box.
+modifier box. So does a corner cabinet: it turns, which slices along the
+width can't describe, and its box carries its own cut for the front.
 
 The reshape runs on a timer after the recalc, once the parts it reads
 have been evaluated, and over every cabinet when a file opens. Blender
@@ -225,7 +226,8 @@ def shape_sections(root):
     """The cabinet's outline as X sections [(x0, x1, (y0, y1, z0, z1))]
     in the root's local frame, or None when it is the cabinet box."""
     cab = getattr(root, 'face_frame_cabinet', None)
-    if cab is None or cab.cabinet_type == 'PANEL':
+    if (cab is None or cab.cabinet_type == 'PANEL'
+            or cab.corner_type != 'NONE'):
         return None
     (cab_lo, cab_hi), parts, frame = _boxes(root)
     raw = _absorb_slivers(_sections(parts))
