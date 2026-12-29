@@ -98,14 +98,22 @@ class home_builder_OT_toggle_pullout_option(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _offered(entries, picked):
+    """The options to list: one no longer available only while it is
+    picked, so it can be taken off."""
+    return [e for e in entries
+            if not e.get('discontinued') or e.get('code') in picked]
+
+
 def draw(layout, opening, code=None):
     """The unit's options as checkboxes, in a dialog. ``code`` is the unit
     a dialog has picked, when it may not be on the opening yet."""
     props = opening.face_frame_opening
-    entries = available(code or props.pullout_accessory_code)
+    picked = {e.get('code') for e in chosen(props, code)}
+    entries = _offered(available(code or props.pullout_accessory_code),
+                       picked)
     if not entries:
         return
-    picked = {e.get('code') for e in chosen(props, code)}
     col = layout.column(align=True)
     col.label(text="Options")
     for entry in entries:
@@ -124,10 +132,10 @@ def draw(layout, opening, code=None):
 def blocks(opening):
     """The same checkboxes, for the inspector's pages."""
     props = opening.face_frame_opening
-    entries = available(props.pullout_accessory_code)
+    name, picked = opening.name, {e.get('code') for e in chosen(props)}
+    entries = _offered(available(props.pullout_accessory_code), picked)
     if not entries:
         return []
-    name, picked = opening.name, {e.get('code') for e in chosen(props)}
 
     def is_on(ident):
         def check(_context):
