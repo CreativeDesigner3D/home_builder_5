@@ -498,6 +498,9 @@ _CUSTOM_DEFAULTS = {
     'panel_top_rail_width': inch(2.5),
     'panel_bottom_rail_width': inch(2.5),
     'panel_count': 2,               # bays across; mid stiles = count - 1
+    # Relative widths of the bays' openings, left to right, as a ratio
+    # string like the door grid's below. Blank = equal bays.
+    'bay_width_ratios': "",
     'bay_fronts': (),               # per-bay front kind (see _BAY_FRONT_KINDS)
     'left_end_panel': False,        # paneled end replacing the left side
     'right_end_panel': False,       # paneled end replacing the right side
@@ -534,6 +537,32 @@ def _bay_front_list(opts, n):
     fronts = [f if f in _BAY_FRONT_KINDS else 'PANEL'
               for f in list(opts.get('bay_fronts') or [])]
     return (fronts + ['PANEL'] * n)[:n]
+
+
+def _bay_shares(opts, n):
+    """(start, share) of each of ``n`` bays: its part of the width left
+    for the openings once the stiles are taken out, and the parts before
+    it, both 0..1. Equal unless the hood has bay width ratios."""
+    ratios = door_builder.parse_grid_ratios(opts.get('bay_width_ratios'))
+    if not ratios:
+        return [(j / n, 1.0 / n) for j in range(n)]
+    shares = door_builder._grid_fractions({'bays': ratios}, 'bays', n)
+    return [(sum(shares[:j]), shares[j]) for j in range(n)]
+
+
+def _bay_opening_widths(opts, width):
+    """The front frame's opening widths, left to right, on a hood
+    ``width`` wide (at the bottom of an angled front). None when the
+    stiles leave no room for them."""
+    sw = max(opts['panel_stile_width'], inch(0.5))
+    n = max(int(opts['panel_count']), 1)
+    # An angled front sits between the sides.
+    if opts['angle_front'] or opts['angle_sides']:
+        width -= 2.0 * HOOD_MATERIAL
+    room = width - (n + 1) * sw
+    if room <= 0.0:
+        return None
+    return [room * share for _start, share in _bay_shares(opts, n)]
 
 
 def _end_front_kind(opts, at_right):
@@ -1325,20 +1354,21 @@ def _front_face_frame(hood_obj, opts, band, rail_over_band=False):
         rl.set_input("Width", width)
 
     # Mid stiles between the rails, one less than the panel count. The
-    # openings share the width left after all the stiles: opening =
-    # (dim_x - stile stock) / n; mid stile j sits after opening j.
+    # openings share the width left after all the stiles (dim_x - stile
+    # stock) by their bay shares; mid stile j sits after opening j.
     stock = 2.0 * sw + (n - 1) * sw
+    shares = _bay_shares(opts, n)
     for j in range(1, n):
         ms = member("Hood Frame Mid Stile %d" % j)
         ms.driver_location('x', '(dim_x - %f) * %f + %f'
-                           % (stock, j / n, sw + (j - 1) * sw), [dim_x])
+                           % (stock, shares[j][0], sw + (j - 1) * sw), [dim_x])
         ms.obj.location.z = band + brw
         ms.set_input("Length", sw)
         ms.driver_input("Width", 'dim_z - %f' % (band + brw + trw), [dim_z])
 
-    # Bay fronts. Opening j runs x [x0_j, x0_j + ow] with
-    # ow = (dim_x - stock) / n and x0_j = (j+1)*sw + j*ow, and
-    # z [band + brw, dim_z - trw]. Every dimension is linear in the
+    # Bay fronts. Opening j runs x [x0_j, x0_j + ow_j] with
+    # ow_j = (dim_x - stock) * share_j and x0_j = (j+1)*sw plus the
+    # openings before it, and z [band + brw, dim_z - trw]. Every dimension is linear in the
     # cage dims, handled as (coef, offset) pairs against dim_x (x /
     # width) and dim_z (z / height) so door_builder's layout rects
     # compose straight into driver expressions and everything keeps
@@ -1386,8 +1416,9 @@ def _front_face_frame(hood_obj, opts, band, rail_over_band=False):
     for j, kind in enumerate(_bay_front_list(opts, n)):
         # Opening rect: x = oxa*dim_x + oxb, width = owa*dim_x + owb,
         # height = dim_z + ohb, bottom at oz0.
-        oxa, oxb = j / n, (j + 1) * sw - stock * (j / n)
-        owa, owb = 1.0 / n, -stock / n
+        start, share = shares[j]
+        oxa, oxb = start, (j + 1) * sw - stock * start
+        owa, owb = share, -stock * share
         oz0, ohb = band + brw, -frame_h
         if kind == 'PANEL':
             front_part("Hood Inset Panel %d" % (j + 1),
@@ -1715,10 +1746,11 @@ def _custom_sloped_frame(hood_obj, opts, prof, fz):
     prism("Hood Frame Rail T",
           lambda z: fx(z) + sw, lambda z: W - fx(z) - sw,
           ztr, z1)
+    shares = _bay_shares(opts, n)
     for j in range(1, n):
         def x0f(z, j=j):
             avail = (W - 2.0 * fx(z) - 2.0 * sw - (n - 1) * sw)
-            return fx(z) + sw + j * (avail / n) + (j - 1) * sw
+            return fx(z) + sw + shares[j][0] * avail + (j - 1) * sw
         prism("Hood Frame Mid Stile %d" % j,
               x0f, lambda z, x0f=x0f: x0f(z) + sw, zbr, ztr)
     return True
@@ -1917,12 +1949,19 @@ def _sloped_bay_fronts(hood_obj, opts, prof, fz):
              (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
         _mesh_part(hood_obj, name, v, f)
 
-    def opening_w(z):
-        # The frame sits between the sides (see _custom_sloped_frame).
-        return (W - 2.0 * (prof.x_in_at(z) + mt) - (n + 1) * sw) / n
+    shares = _bay_shares(opts, n)
+
+    def openings_w(z):
+        # All the openings together. The frame sits between the sides
+        # (see _custom_sloped_frame).
+        return W - 2.0 * (prof.x_in_at(z) + mt) - (n + 1) * sw
+
+    def opening_w(z, j):
+        return openings_w(z) * shares[j][1]
 
     def opening_left(z, j):
-        return prof.x_in_at(z) + mt + sw + j * (opening_w(z) + sw)
+        return (prof.x_in_at(z) + mt + (j + 1) * sw
+                + openings_w(z) * shares[j][0])
 
     for j, kind in enumerate(_bay_front_list(opts, n)):
         if kind == 'PANEL':
@@ -1930,7 +1969,7 @@ def _sloped_bay_fronts(hood_obj, opts, prof, fz):
             # straight hood / cabinet INSET_PANEL convention.
             prism("Hood Inset Panel %d" % (j + 1),
                   lambda z, j=j: opening_left(z, j),
-                  lambda z, j=j: opening_left(z, j) + opening_w(z),
+                  lambda z, j=j: opening_left(z, j) + opening_w(z, j),
                   s0, s1, mt - pt, mt)
             continue
         if kind == 'OVERLAY_DOOR':
@@ -1952,7 +1991,7 @@ def _sloped_bay_fronts(hood_obj, opts, prof, fz):
             # along the slope normal from the face-plane bottom-left
             # corner of the opening rect.
             z_a = prof.z_at(ds0)
-            w_d = opening_w(z_a) + dw
+            w_d = opening_w(z_a, j) + dw
             d_back = d_front + mt
             tilt = math.atan2(prof.dy, prof.span or 1.0)
             rot = (Matrix.Rotation(-tilt, 3, 'X')
@@ -1969,8 +2008,8 @@ def _sloped_bay_fronts(hood_obj, opts, prof, fz):
         def door_left(z, j=j, dl=dl):
             return opening_left(z, j) + dl
 
-        def door_w(z, dw=dw):
-            return opening_w(z) + dw
+        def door_w(z, j=j, dw=dw):
+            return opening_w(z, j) + dw
 
         # Too small for the style's frame (at the door's narrowest) -> slab.
         info = ds_info
@@ -2821,6 +2860,12 @@ class HOME_BUILDER_OT_wood_hood_prompts(bpy.types.Operator):
         name="Bays", min=1, max=10,
         default=_CUSTOM_DEFAULTS['panel_count'],
         description="Number of face frame bays across; mid stiles = bays - 1")  # type: ignore
+    bay_width_ratios: StringProperty(
+        name="Bay Widths",
+        description="Relative widths of the bays, left to right -- e.g. "
+                    "\"1 2 1\" makes the center opening twice as wide as "
+                    "the outside ones. Any positive numbers work; blank "
+                    "= equal bays")  # type: ignore
     # Per-bay front pickers (bay_front_1..bay_front_10; the first
     # panel_count are shown / used).
     for _j in range(1, 11):
@@ -2943,6 +2988,7 @@ class HOME_BUILDER_OT_wood_hood_prompts(bpy.types.Operator):
         self.panel_top_rail_width = opts['panel_top_rail_width']
         self.panel_bottom_rail_width = opts['panel_bottom_rail_width']
         self.panel_count = int(opts['panel_count'])
+        self.bay_width_ratios = str(opts.get('bay_width_ratios', ""))
         fronts = _bay_front_list(opts, 10)
         for j in range(10):
             setattr(self, 'bay_front_%d' % (j + 1), fronts[j])
@@ -3004,6 +3050,7 @@ class HOME_BUILDER_OT_wood_hood_prompts(bpy.types.Operator):
                 'panel_top_rail_width': self.panel_top_rail_width,
                 'panel_bottom_rail_width': self.panel_bottom_rail_width,
                 'panel_count': self.panel_count,
+                'bay_width_ratios': self.bay_width_ratios,
                 # All 10 slots persist so shrinking / regrowing the bay
                 # count doesn't forget per-bay picks.
                 'bay_fronts': [getattr(self, 'bay_front_%d' % (j + 1))
@@ -3168,6 +3215,16 @@ class HOME_BUILDER_OT_wood_hood_prompts(bpy.types.Operator):
         bays = col.column(align=True)
         bays.active = self.include_front_panel
         bays.prop(self, 'panel_count')
+        if self.panel_count > 1:
+            row = bays.row(align=True)
+            row.label(text="Bay Widths:")
+            row.prop(self, 'bay_width_ratios', text="")
+            widths = (_bay_opening_widths(self._opts_dict(), self.width)
+                      if self.bay_width_ratios.strip() else None)
+            if widths:
+                bays.label(text="Openings: " + ", ".join(
+                    '{:g}"'.format(round(meter_to_inch(v), 3))
+                    for v in widths))
         for j in range(self.panel_count):
             row = bays.row(align=True)
             row.label(text="Bay %d:" % (j + 1))
