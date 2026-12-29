@@ -3,8 +3,9 @@
 Each series is held the way the shop's section drawing shows it: the
 profile cut into the frame member, the groove in the member's inner edge,
 the panel seated in that groove, and any molding applied to the face.
-door_profiles.py carries the cutter shapes the 3D doors sweep; these are
-the finished sections, for anything that draws a door cut through.
+The 3D doors sweep them (the "Sweep sections" at the end) and a drawing
+of a door cut through takes them whole (section). door_profiles.py
+carries the cutter shapes a style with its own profile picks uses.
 
 All sizes are inches on 3/4" stock. Points are (u, v): u from the
 opening edge of the member, negative into the member and positive over
@@ -421,3 +422,138 @@ def section(series, width, raised=False, panel=None, edge=None, run=2.5):
     return {'frame': frame,
             'panel': panel_lines(groove, leave, shape, faces, run, shoulder),
             'applied': list(applied) if applied else None}
+
+
+# ---- Sweep sections for the 3D doors ---------------------------------
+# The same shapes the way door_builder sweeps them: meters, scaled to
+# the door's thickness, u running into the opening from the edge the
+# strips start at. A door's members stop short of the opening by the
+# profile's width and its cells grow by it, so that edge is the
+# opening edge less the profile width.
+
+_INCH = 0.0254
+
+
+def _scales(thickness):
+    return _INCH, thickness / STOCK
+
+
+def _wall(spec):
+    return spec.get('groove', _GROOVE)
+
+
+def _run_width(spec):
+    """How far a five-piece series' profile cuts into its member."""
+    return max((-u for u, _v in spec.get('run', ())), default=0.0)
+
+
+def _loop(points):
+    """Points without repeats, as a counter-clockwise closed loop."""
+    out = []
+    for p in points:
+        if not out or abs(p[0] - out[-1][0]) > 1e-9 \
+                or abs(p[1] - out[-1][1]) > 1e-9:
+            out.append(p)
+    area = sum(a[0] * b[1] - b[0] * a[1]
+               for a, b in zip(out, out[1:] + out[:1]))
+    return out[::-1] if area < 0.0 else out
+
+
+def sticking_loop(series, thickness, panel_front=None):
+    """The member's profiled front inner edge, in front of the panel, or
+    None for a series with a square one. ``panel_front`` is the face of
+    a flat panel, None to stop at the groove."""
+    spec = SECTIONS[series]
+    w = _run_width(spec)
+    if w <= 0.0:
+        return None
+    ku, kv = _scales(thickness)
+    pts = [((u + w) * ku, v * kv) for u, v in spec['run']]
+    floor = _wall(spec)[0] * kv
+    if panel_front is not None:
+        floor = min(panel_front, thickness)
+    pts = [(u, min(v, floor)) for u, v in pts]
+    return _loop(pts + [(pts[-1][0], floor), (0.0, floor)])
+
+
+def back_loop(series, thickness):
+    """The member's inner edge behind the panel, or None for a series
+    whose member stops square at the opening."""
+    spec = SECTIONS[series]
+    w = _run_width(spec)
+    if w <= 0.0:
+        return None
+    ku, kv = _scales(thickness)
+    pts = ([(-w, _wall(spec)[1])]
+           + list(spec.get('back') or [(0.0, _wall(spec)[1])])
+           + [(0.0, STOCK), (-w, STOCK)])
+    return _loop([((u + w) * ku, v * kv) for u, v in pts])
+
+
+def applied_loop(series, thickness):
+    """The molding on the member's face, or None."""
+    spec = SECTIONS[series]
+    if not spec.get('applied'):
+        return None
+    w = _run_width(spec)
+    ku = _scales(thickness)[0]
+    return _loop([((u + w) * ku, v * ku) for u, v in spec['applied']])
+
+
+def raised_field(series, thickness):
+    """(thickness, inset) of a raised panel: its field back from the door
+    face and its back at the groove's back wall. None for a series that
+    makes no raised panel."""
+    spec = SECTIONS[series]
+    if not spec.get('raise'):
+        return None
+    kv = _scales(thickness)[1]
+    inset = spec['raise'][-1][1]
+    return (_wall(spec)[1] - inset) * kv, inset * kv
+
+
+def raised_section(series, thickness, panel_front):
+    """Raised panel sweep, as door_profiles.panel_profile_section gives
+    it, or None. ``back`` is the panel's back behind its field, there
+    when the field sits where the section has it; a panel set further
+    back runs to the door's back, its raise squeezed to fit. ``clip``
+    lets a panel too small for the whole raise build with what fits."""
+    spec = SECTIONS[series]
+    if not spec.get('raise'):
+        return None
+    ku, kv = _scales(thickness)
+    w = _run_width(spec)
+    g0, g1, _depth = _wall(spec)
+    field = spec['raise'][-1][1]
+    pts = [((u + w) * ku, (v - field) * kv)
+           for u, v in reversed(spec['raise'])]
+    if pts[-1][0] > 1e-9:
+        pts.append((0.0, (g0 - field) * kv))
+    depth = max(v for _u, v in pts)
+    room = thickness - panel_front
+    out = dict(points=pts, field_u=pts[0][0], clip=True)
+    if abs(panel_front - field * kv) < 1e-6:
+        out['back'] = (g1 - field) * kv
+    elif depth > room > 0.0:
+        out['points'] = [(u, v * room / depth) for u, v in pts]
+    return out
+
+
+def member_sweep(series, thickness, width):
+    """A mitered series' whole member ``width`` inches wide, as
+    door_profiles.member_section gives it: u from the outer edge, both
+    ends at the door's back. None for a five-piece series."""
+    spec = SECTIONS[series]
+    if 'member' not in spec:
+        return None
+    ku, kv = _scales(thickness)
+    pts = _to_width(spec['member'], spec['faces'], width)
+    m = max(-u for u, _v in pts)
+    # The opening wall runs straight to the back: the groove is behind
+    # the panel's edge.
+    face = []
+    for u, v in pts:
+        face.append((u, v))
+        if u > -1e-6:
+            break
+    return [((u + m) * ku, v * kv) for u, v in face + [(0.0, STOCK)]]

@@ -811,6 +811,25 @@ def _emit_strip_rings(verts, faces, slots, part, thickness,
     return True
 
 
+# Flat left in the middle of a raised panel its raise had to be cut for.
+_RAISE_MIN_FIELD = inch(0.125)
+
+
+def _raise_to_fit(points, half):
+    """A raise (field end first) cut off where the cutters would meet in
+    a cell ``half`` its size from edge to center; unchanged when it
+    fits, or when hardly any of it would be left."""
+    limit = half - _RAISE_MIN_FIELD / 2.0
+    if points[0][0] <= limit or limit <= points[0][0] / 3.0:
+        return points
+    for i, (u, v) in enumerate(points):
+        if u <= limit:
+            u0, v0 = points[i - 1]
+            f = (limit - u0) / (u - u0)
+            return [(limit, v0 + (v - v0) * f)] + points[i:]
+    return points
+
+
 def _emit_raised_panel(verts, faces, slots, part, thickness, panel_section,
                        top_pts=None, bottom_pts=None):
     """Raised panel for one opening cell, appended to the caller's
@@ -818,20 +837,25 @@ def _emit_raised_panel(verts, faces, slots, part, thickness, panel_section,
     around the cell (field end first, u inward from the cell edge, v
     behind the field plane), a flat field plate, and a back plate
     flush with the door back like a flat panel. The field plane sits
-    at the part's y_inset. top_pts / bottom_pts run the raise along a
-    shaped (arched) edge -- the cathedral raised panel -- via the
+    at the part's y_inset. A section with its own ``back`` depth ends the
+    panel there instead of at the door back; one marked ``clip`` keeps
+    the part of the raise that fits a small cell. top_pts / bottom_pts
+    run the raise along a shaped (arched) edge -- the cathedral raised panel -- via the
     shared perimeter-station sweep. Returns False -- caller keeps the
     flat box -- when the cell is too small for the raise."""
     x0, x1 = part['x0'], part['x1']
     z0, z1 = part['z0'], part['z1']
-    fu = panel_section['field_u']
+    points = panel_section['points']
+    if panel_section.get('clip'):
+        points = _raise_to_fit(points, min(x1 - x0, z1 - z0) / 2.0)
+    fu = points[0][0]
     if min(x1 - x0, z1 - z0) <= 2.0 * fu + 1e-6:
         return False
     pf = part['y_inset']
-    back_v = thickness - pf
+    back_v = panel_section.get('back') or thickness - pf
     if back_v <= 1e-9:
         return False
-    sec = [(u, min(v, back_v)) for (u, v) in panel_section['points']]
+    sec = [(u, min(v, back_v)) for (u, v) in points]
     if sec[-1][1] < back_v - 1e-9:
         sec.append((sec[-1][0], back_v))
 
@@ -1991,7 +2015,8 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
                     inner_stile_section=None, member_section=None,
                     applied_section=None, applied_scope='ALL',
                     panel_grooves=None, mullion=None, shape=None,
-                    glass_rows=None, round_top=None, open_center=False):
+                    glass_rows=None, round_top=None, open_center=False,
+                    back_section=None):
     """Replace ``mesh``'s geometry with the door built as static boxes
     in front-cutpart local space: the door height runs along +X from
     the bottom edge at x=0, the width along -Y (a front cutpart with
@@ -2007,7 +2032,8 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
     sticking_strip) swept around each opening perimeter, mitred at the
     corners like a real applied molding, via inner_section (or
     inner_rail_section / inner_stile_section for series that run
-    different strips on rails and stiles). MITERED doors pass
+    different strips on rails and stiles); ``back_section`` is the part
+    of the same edge behind the panel. MITERED doors pass
     member_section instead and build through build_frame_geometry.
     With ``panel_section`` (door_profiles.panel_profile_section) panels
     build as raised panels instead, falling back to the flat box per
@@ -2061,7 +2087,8 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
         member_section=member_section, applied_section=applied_section,
         applied_scope=applied_scope, panel_grooves=panel_grooves,
         mullion=mullion, shape=shape, glass_rows=glass_rows,
-        round_top=round_top, open_center=open_center)
+        round_top=round_top, open_center=open_center,
+        back_section=back_section)
     mesh.clear_geometry()
     mesh.from_pydata(verts, [], faces)
     # Slots first: clearing materials drops the material_index layer.
@@ -2174,7 +2201,8 @@ def build_door_geometry(info, width, height, thickness,
                         inner_stile_section=None, member_section=None,
                         applied_section=None, applied_scope='ALL',
                         panel_grooves=None, mullion=None, shape=None,
-                        glass_rows=None, round_top=None, open_center=False):
+                        glass_rows=None, round_top=None, open_center=False,
+                        back_section=None):
     """The door build_door_mesh makes, as plain (verts, faces, slots)
     lists in the same space -- for a mesh, or a picture of the door
     (door_picture)."""
@@ -2355,10 +2383,13 @@ def build_door_geometry(info, width, height, thickness,
         lr = inner_rail_section or inner_section or inner_stile_section
         ls = inner_stile_section or inner_section or inner_rail_section
         for part in cells:
-            _emit_strip_rings(verts, faces, face_slots, part, thickness,
-                              lr, ls,
-                              top_pts=shaped_top.get(id(part)),
-                              bottom_pts=shaped_bottom.get(id(part)))
+            for rail, stile in ((lr, ls), (back_section, back_section)):
+                if rail is None:
+                    continue
+                _emit_strip_rings(verts, faces, face_slots, part, thickness,
+                                  rail, stile,
+                                  top_pts=shaped_top.get(id(part)),
+                                  bottom_pts=shaped_bottom.get(id(part)))
     # Applied decorative molding: another loop around each opening,
     # seated proud on the door face (door_profiles.applied_strip).
     if (not mitered and info.get('door_type') != 'SLAB'

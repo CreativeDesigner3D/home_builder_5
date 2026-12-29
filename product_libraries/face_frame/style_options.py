@@ -5549,6 +5549,10 @@ RECESSED_PANEL = {'thickness': 0.25, 'back_inset': 0.125}
 # Konza: 5/8" veneered-MDF core panel flush with the door back (1/8"
 # face reveal on the 3/4" mitered frame -- catalog p104 section).
 SERIES_RECESSED = {'Konza': {'thickness': 0.625, 'back_inset': 0.0},
+                   # Bristol: the panel sits 1/8" behind the frame's
+                   # face; glass keeps the standard place.
+                   'Bristol': {'back_inset': 0.375,
+                               'glass': dict(RECESSED_PANEL)},
                    # Skyline: 1/2" panel 1/8" behind the border's face;
                    # a glass pane (and the speaker cloth, on the same
                    # frame) sits in the rabbet against the lip, 1/8"

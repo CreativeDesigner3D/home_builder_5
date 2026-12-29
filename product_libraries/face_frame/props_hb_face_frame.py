@@ -6200,6 +6200,18 @@ def _door_rail_for_front(style, front_obj):
     return ds.rail_width
 
 
+def _series_section_lib(style):
+    """door_sections when this door style is built from its series' own
+    section: the series has one and the style's profiles follow the
+    series. None when the style picks its own profiles."""
+    from ..common import door_sections
+    if getattr(style, 'unlock_profiles', False):
+        return None
+    if not door_sections.has_section(getattr(style, 'front_series', '')):
+        return None
+    return door_sections
+
+
 class Face_Frame_Door_Style(PropertyGroup):
     """Door / drawer-front construction style. Lives in a single
     Face_Frame_Scene_Props.door_styles collection; cabinet styles reference
@@ -6576,6 +6588,16 @@ class Face_Frame_Door_Style(PropertyGroup):
         # wider one rabbeted for glass).
         _mname = _sprof.get('member_by_panel', {}).get(
             (getattr(self, 'front_panel', '') or '').strip(), _mname)
+        section_lib = _series_section_lib(self)
+        if section_lib is not None:
+            width = style_options.mitered_member_width(
+                self.front_series, getattr(self, 'front_shape', None),
+                getattr(self, 'front_panel', None))
+            sec = (section_lib.member_sweep(
+                self.front_series, front_thickness, width)
+                if width else None)
+            if sec is not None:
+                return sec
         try:
             sec = door_profiles.member_section(
                 door_profiles.load_profile('MITERED', _mname),
@@ -6619,6 +6641,13 @@ class Face_Frame_Door_Style(PropertyGroup):
             eff_panel_inset = max(
                 front_thickness - units.inch(_p_th_in + rp['back_inset']),
                 0.0)
+        else:
+            section_lib = _series_section_lib(self)
+            field = (section_lib.raised_field(self.front_series,
+                                              front_thickness)
+                     if section_lib is not None else None)
+            if field is not None:
+                eff_panel_th, eff_panel_inset = field
         return pkind, eff_panel_th, eff_panel_inset
 
     def resolve_mesh_sections(self, front_thickness, eff_panel_inset,
@@ -6678,12 +6707,20 @@ class Face_Frame_Door_Style(PropertyGroup):
         # series carve the opening's horizontal and vertical edges
         # with different cutters (SERIES_PROFILES inside_rail /
         # inside_stile). Hand-picked profiles apply to all sides.
-        rail_sec = stile_sec = None
+        rail_sec = stile_sec = back_sec = None
+        # A style that follows its series takes the series' own section;
+        # the named profiles stand in for a series without one.
+        section_lib = _series_section_lib(self)
+        if section_lib is not None:
+            inner_sec = section_lib.sticking_loop(
+                self.front_series, front_thickness, _strip_floor)
+            back_sec = section_lib.back_loop(
+                self.front_series, front_thickness)
         if member_sec is not None:
             # The member profile carries the whole face; the other
             # sweeps don't apply.
-            outer_sec = inner_sec = None
-        if not _unlocked and member_sec is None:
+            outer_sec = inner_sec = back_sec = None
+        if not _unlocked and member_sec is None and section_lib is None:
             sprof = style_options.profiles_for_series(self.front_series)
             for key, cur in (('inside_rail', 'rail'),
                              ('inside_stile', 'stile')):
@@ -6709,6 +6746,10 @@ class Face_Frame_Door_Style(PropertyGroup):
                     pr, front_thickness - max(eff_panel_inset, 0.0))
         except Exception:
             panel_sec = None
+        if section_lib is not None and pkind['kind'] == 'RAISED':
+            panel_sec = (section_lib.raised_section(
+                self.front_series, front_thickness,
+                max(eff_panel_inset, 0.0)) or panel_sec)
         # Applied decorative molding (series-driven): OUT moldings
         # seat proud on the door face, IN moldings on the recessed
         # panel inside the opening; scope RAILS runs top / bottom
@@ -6727,6 +6768,9 @@ class Face_Frame_Door_Style(PropertyGroup):
                         panel_front=eff_panel_inset)
                 except Exception:
                     applied_sec = None
+            if section_lib is not None:
+                applied_sec = (section_lib.applied_loop(
+                    self.front_series, front_thickness) or applied_sec)
         # Grooved panel kinds (beadboard / kerf) cut their vertical
         # grooves into the flat recessed panel.
         panel_grv = None
@@ -6770,7 +6814,8 @@ class Face_Frame_Door_Style(PropertyGroup):
                     member_section=member_sec,
                     applied_section=applied_sec,
                     applied_scope=applied_scope,
-                    panel_grooves=panel_grv, mullion=mull)
+                    panel_grooves=panel_grv, mullion=mull,
+                    back_section=back_sec)
 
     def _apply_slab_front(self, front_obj, front_length=None,
                           front_width=None, front_thickness=None):
@@ -6872,8 +6917,9 @@ class Face_Frame_Door_Style(PropertyGroup):
         eff_bottom = store.get('HB_FRAME_OVR_BOTTOM_RAIL', self.rail_width)
 
         # Recessed flat panel per the global recessed rule (1/4" held
-        # 1/8" off the door back) -- same math as the styled path.
-        rp = style_options.recessed_panel_spec(self.front_series)
+        # 1/8" off the door back) -- same math as the styled path, for
+        # any series: the mirror looks the same whatever the style.
+        rp = style_options.recessed_panel_spec(None)
         panel_th = units.inch(rp['thickness'])
         panel_inset = max(
             front_thickness - units.inch(rp['thickness'] + rp['back_inset']),
