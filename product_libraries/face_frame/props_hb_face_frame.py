@@ -4798,6 +4798,11 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             # drawer fronts carry the visible style); never style it.
             if child.get('HB_DRAWER_LOOK_CARRIER'):
                 continue
+            # A stile or rail still drawn trimmed from when its frame held
+            # inset panels: the frame may hold false fronts now, with no
+            # panel left to send it through the pass that restores it.
+            if child.get(INSET_FRAME_MEMBER_TAG):
+                inset_roots.add(_owning_cage(child))
             role = child.get('hb_part_role')
             if role == 'INSET_PANEL':
                 style_inset_panel(child,
