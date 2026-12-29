@@ -2439,6 +2439,8 @@ class Frameless_Cabinet_Style(PropertyGroup):
         self.apply_materials_to_cabinet(cabinet_obj)
         push_cabinet_thickness(self, cabinet_obj)
         _settle_ends(cabinet_obj)
+        from ..face_frame import props_hb_face_frame
+        props_hb_face_frame.recolor_frameless(cabinet_obj)
 
         #Update cabinet door and drawer front overlays
         for child in cabinet_obj.children_recursive:

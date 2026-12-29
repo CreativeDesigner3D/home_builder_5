@@ -1967,20 +1967,8 @@ def apply_style_colors(context):
     # through its own stamp above).
     # A finished end keeps its marking colour (see frameless finish_cues).
     from ..frameless import finish_cues
-    for cage in [o for o in bpy.data.objects
-                 if o.get('IS_FRAMELESS_CABINET_CAGE')]:
-        tint = _frameless_style_tint(cage) if on else None
-        part_colour = (_NO_STYLE_TINT if tint is None
-                       else (tint[0], tint[1], tint[2], 1.0))
-        _paint_cage(cage, tint, context)
-        for child in cage.children_recursive:
-            if child.get('IS_2D_ANNOTATION'):
-                _paint_annotation(child, note_colour)
-            elif _is_cage(child):
-                _paint_cage(child, tint, context)
-            else:
-                child.color = finish_cues.cue_color(child) or part_colour
-        if tint is not None:
+    for cage in [o for o in bpy.data.objects if _is_frameless_root(o)]:
+        if _paint_frameless(cage, on, context, note_colour, finish_cues):
             tinted += 1
 
     # Panels on a standalone appliance wear the style stamped on it (a
@@ -2059,19 +2047,71 @@ def apply_style_colors(context):
     return tinted
 
 
+# What carries a frameless cabinet style of its own: a cabinet, a product
+# (floating shelves, a leg) and a loose part or end panel.
+_FRAMELESS_ROOT_TAGS = (
+    'IS_FRAMELESS_CABINET_CAGE',
+    'IS_FRAMELESS_PRODUCT_CAGE',
+    'IS_FRAMELESS_MISC_PART',
+)
+
+
+def _is_frameless_root(obj):
+    return any(obj.get(tag) for tag in _FRAMELESS_ROOT_TAGS)
+
+
+def _paint_frameless(root, on, context, note_colour, finish_cues):
+    """Paint (or unpaint) one frameless cabinet, product or loose part
+    with its style's colour. True when it was tinted."""
+    tint = _frameless_style_tint(root) if on else None
+    part_colour = (_NO_STYLE_TINT if tint is None
+                   else (tint[0], tint[1], tint[2], 1.0))
+    if _is_cage(root):
+        _paint_cage(root, tint, context)
+    else:
+        root.color = part_colour
+    stack = list(root.children)
+    while stack:
+        child = stack.pop()
+        if _is_frameless_root(child):
+            continue            # wears its own style, painted on its own
+        stack.extend(child.children)
+        if child.get('IS_2D_ANNOTATION'):
+            _paint_annotation(child, note_colour)
+        elif _is_cage(child):
+            _paint_cage(child, tint, context)
+        else:
+            child.color = finish_cues.cue_color(child) or part_colour
+    return tint is not None
+
+
+def recolor_frameless(root, context=None):
+    """Show a frameless cabinet, product or loose part in the style it
+    was just given, while style colours are on."""
+    context = context or bpy.context
+    try:
+        if not get_style_props(context).show_style_colors:
+            return
+    except Exception:
+        return
+    from ..frameless import finish_cues
+    _paint_frameless(root, True, context, _annotation_color(context),
+                     finish_cues)
+
+
 def _frameless_style_tint(cage):
     """The viewport RGB of a frameless cabinet: its cabinet style's place
     in the frameless style pool picks from the same palette the face
     frame styles use, so the first style is white and each one after
     takes the next colour. A cabinet with no style reads as the first."""
-    index = 0
+    index = int(cage.get('CABINET_STYLE_INDEX', 0) or 0)
     name = cage.get('CABINET_STYLE_NAME')
     if name:
         try:
             from ... import hb_project
             pool = hb_project.get_main_scene().hb_frameless.cabinet_styles
             index = max(next((i for i, style in enumerate(pool)
-                              if style.name == name), 0), 0)
+                              if style.name == name), index), 0)
         except Exception:
             index = 0
     return style_viewport_color(style_palette_color(index))
@@ -2079,15 +2119,13 @@ def _frameless_style_tint(cage):
 
 def _other_library_tint(obj):
     """The style colour of something that is not a face frame cabinet:
-    a frameless cabinet wears its own style's colour, and a frameless
-    product or a closet (neither has a cabinet style) wears the first
+    a frameless cabinet, product or loose part wears its own style's
+    colour, and a closet (which has no cabinet style) wears the first
     style's white. None for anything else."""
     cur = obj
     while cur is not None:
-        if cur.get('IS_FRAMELESS_CABINET_CAGE'):
+        if _is_frameless_root(cur):
             return _frameless_style_tint(cur)
-        if cur.get('IS_FRAMELESS_PRODUCT_CAGE'):
-            return STYLE_COLOR_PALETTE[0]
         cur = cur.parent
     try:
         from ..closets import types_closets
