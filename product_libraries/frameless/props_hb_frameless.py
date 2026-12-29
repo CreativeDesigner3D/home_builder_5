@@ -1,5 +1,6 @@
 from typing import Any
 import bpy
+import math
 import os
 from bpy.types import (
         PropertyGroup,
@@ -1728,10 +1729,104 @@ def update_style_materials(self, context):
     push_style_thickness(self)
 
 
+def _picture_grain_across(image):
+    """True when the grain in a picture runs up it rather than across.
+    A picture changes least along its grain; one with no clear direction
+    is read as a sheet, its grain along the longer side."""
+    key = 'hb_grain_across'
+    if key in image:
+        return bool(image[key])
+    w, h = image.size
+    across = h > w
+    try:
+        import numpy as np
+        px = np.empty(w * h * image.channels, dtype=np.float32)
+        image.pixels.foreach_get(px)
+        gray = px.reshape(h, w, image.channels)[:, :, :3].mean(axis=2)
+        step_x = float(np.abs(np.diff(gray, axis=1)).mean())
+        step_y = float(np.abs(np.diff(gray, axis=0)).mean())
+        if max(step_x, step_y) > 1.15 * min(step_x, step_y):
+            across = step_x > step_y
+    except Exception:
+        pass
+    image[key] = across
+    return across
+
+
+def _picture_tile(image, across, props):
+    """(along the grain, across it) one copy of the picture covers. One
+    shaped like the sheet is the whole sheet; anything else is a sample,
+    repeated a meter at a time like the library materials."""
+    w, h = image.size
+    along_px, across_px = (h, w) if across else (w, h)
+    aspect = along_px / across_px
+    length = props.get('hb_sheet_length') or 0.0
+    width = props.get('hb_sheet_width') or 0.0
+    if length > 0.0 and width > 0.0 and abs(
+            aspect * width / length - 1.0) < 0.1:
+        return length, width
+    return (1.0, 1.0 / aspect) if aspect >= 1.0 else (aspect, 1.0)
+
+
+def _map_picture(mat, image, across, tile):
+    """Run ``image`` into the material's base colour. Cut parts have no
+    UV map, so it is mapped from object coordinates as the library
+    materials are, with the grain along the part's length. The Mapping
+    node comes first and keeps its rotation: it is what the grain-turned
+    copies turn."""
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+
+    def node(kind, idname):
+        return (next((n for n in nodes if n.type == kind), None)
+                or nodes.new(idname))
+
+    bsdf = node('BSDF_PRINCIPLED', 'ShaderNodeBsdfPrincipled')
+    tex = node('TEX_IMAGE', 'ShaderNodeTexImage')
+    mapping = node('MAPPING', 'ShaderNodeMapping')
+    coords = node('TEX_COORD', 'ShaderNodeTexCoord')
+    turn = node('VECTOR_ROTATE', 'ShaderNodeVectorRotate')
+    size = node('VECT_MATH', 'ShaderNodeVectorMath')
+    tex.image = image
+    turn.rotation_type = 'Z_AXIS'
+    turn.inputs['Angle'].default_value = math.radians(90.0) if across else 0.0
+    size.operation = 'MULTIPLY'
+    along, wide = 1.0 / tile[0], 1.0 / tile[1]
+    size.inputs[1].default_value = ((wide, along, 1.0) if across
+                                    else (along, wide, 1.0))
+    links.new(coords.outputs['Object'], mapping.inputs['Vector'])
+    links.new(mapping.outputs['Vector'], turn.inputs['Vector'])
+    links.new(turn.outputs['Vector'], size.inputs[0])
+    links.new(size.outputs['Vector'], tex.inputs['Vector'])
+    links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+
+
+def _custom_picture(image_path, current):
+    """The picture at ``image_path``, kept in the project file so it still
+    shows on a computer without the original. ``current`` is the one the
+    material already has, which stands in for a file that is gone."""
+    if not image_path:
+        return None
+    path = bpy.path.abspath(image_path)
+    if not os.path.isfile(path):
+        return current
+    try:
+        image = bpy.data.images.load(path, check_existing=True)
+    except RuntimeError:
+        return None
+    if not image.size[0] or not image.size[1]:
+        return None
+    if image.packed_file is None:
+        try:
+            image.pack()
+        except RuntimeError:
+            pass
+    return image
+
+
 def _sync_custom_material(mat, name, image_path, props):
     """Name a custom material, stamp what it is, and show its picture
-    (a plain colour without one). The picture runs through a Mapping
-    node so the grain-turned edge and face variants follow it."""
+    (a plain colour without one)."""
     if mat.name != name:
         mat.name = name
     mat[CUSTOM_MATERIAL_TAG] = True
@@ -1739,51 +1834,33 @@ def _sync_custom_material(mat, name, image_path, props):
         mat[key] = value
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
-    links = mat.node_tree.links
-    bsdf = next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
-    if bsdf is None:
-        bsdf = nodes.new('ShaderNodeBsdfPrincipled')
     tex = next((n for n in nodes if n.type == 'TEX_IMAGE'), None)
-    path = bpy.path.abspath(image_path or "")
-    image = None
-    if path and os.path.isfile(path):
-        try:
-            image = bpy.data.images.load(path, check_existing=True)
-        except RuntimeError:
-            image = None
+    image = _custom_picture(image_path, tex.image if tex else None)
     if image is None:
-        if tex is not None:
-            nodes.remove(tex)
-        for n in [n for n in nodes if n.type in ('MAPPING', 'TEX_COORD')]:
+        for n in [n for n in nodes if n.type in (
+                'TEX_IMAGE', 'MAPPING', 'TEX_COORD', 'VECTOR_ROTATE',
+                'VECT_MATH')]:
             nodes.remove(n)
+        bsdf = (next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
+                or nodes.new('ShaderNodeBsdfPrincipled'))
         bsdf.inputs['Base Color'].default_value = CUSTOM_MATERIAL_COLOR
         mat.diffuse_color = CUSTOM_MATERIAL_COLOR
         return
-    if tex is None:
-        tex = nodes.new('ShaderNodeTexImage')
-    tex.image = image
-    mapping = next((n for n in nodes if n.type == 'MAPPING'), None)
-    if mapping is None:
-        mapping = nodes.new('ShaderNodeMapping')
-    coords = next((n for n in nodes if n.type == 'TEX_COORD'), None)
-    if coords is None:
-        coords = nodes.new('ShaderNodeTexCoord')
-    links.new(coords.outputs['UV'], mapping.inputs['Vector'])
-    links.new(mapping.outputs['Vector'], tex.inputs['Vector'])
-    links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
-    # The grain-turned copies were made from an earlier picture: give
-    # them this one, or drop a copy made before there was a picture so
-    # it is made again from this material.
-    for suffix in (" ROTATED", " GRAIN V"):
-        variant = bpy.data.materials.get(name + suffix)
-        if variant is None or not variant.use_nodes:
+    across = _picture_grain_across(image)
+    tile = _picture_tile(image, across, props)
+    _map_picture(mat, image, across, tile)
+    # The grain-turned and grain-matched copies were made from an earlier
+    # picture: give them this one. A turned copy made before there was a
+    # picture is dropped, to be made again from this material.
+    for variant in list(bpy.data.materials):
+        turned = variant.name in (name + " ROTATED", name + " GRAIN V")
+        if not (turned or variant.name.startswith(name + " | Match ")):
             continue
-        vtex = next((n for n in variant.node_tree.nodes
-                     if n.type == 'TEX_IMAGE'), None)
-        if vtex is None:
+        if variant.use_nodes and any(
+                n.type == 'TEX_IMAGE' for n in variant.node_tree.nodes):
+            _map_picture(variant, image, across, tile)
+        elif turned:
             bpy.data.materials.remove(variant)
-        elif vtex.image is not image:
-            vtex.image = image
 
 
 def update_custom_material(self, context):
