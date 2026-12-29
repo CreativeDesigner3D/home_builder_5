@@ -587,6 +587,18 @@ class HOME_BUILDER_MT_floating_shelf_commands(bpy.types.Menu):
             layout.operator("hb_frameless.adjust_floating_shelves", text="Adjust Spacing & Heights...")
             layout.separator()
         layout.operator("hb_frameless.product_prompts", text="Floating Shelf Prompts")
+        from . import corner_shelf
+        from .operators import ops_products
+        shelf = ops_products.get_product_bp(context.object)
+        if corner_shelf.is_shelf(shelf):
+            layout.separator()
+            now = corner_shelf.turn(shelf)
+            for side, text in (('LEFT', "Turn Corner Left"),
+                               ('RIGHT', "Turn Corner Right"),
+                               ('NONE', "Straight Shelf")):
+                if side != corner_shelf.TURNS[now].upper():
+                    layout.operator("hb_frameless.turn_shelf_corner",
+                                    text=text).side = side
         layout.separator()
         layout.operator("hb_frameless.delete_product", text="Delete Floating Shelf")
 

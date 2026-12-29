@@ -1759,6 +1759,9 @@ def _product_solve(obj, context):
 def product_option_blocks(context, root):
     from ...operators import generic_page, options_panel
     exclude = ()
+    if root.get('PART_TYPE') == 'FLOATING_SHELF':
+        from . import corner_shelf
+        exclude = corner_shelf.KEYS
     if root.get('PART_TYPE') == 'HALF_WALL':
         from ..face_frame import half_wall_faces
         exclude = half_wall_faces.unused_prompts(root)

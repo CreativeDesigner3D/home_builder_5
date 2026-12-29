@@ -289,6 +289,15 @@ def _finish_faces(part, finish):
 # ---------------------------------------------------------------------------
 
 def _solve_floating_shelf(root, parts, dim_x, dim_y, dim_z):
+    from . import corner_shelf
+    corner_shelf.add_prompts(root)
+    corner_shelf.fit(root)
+    dim_x = GeoNodeCage(root).get_input('Dim X')
+    _solve_straight_shelf(root, parts, dim_x, dim_y, dim_z)
+    corner_shelf.solve(root, parts, dim_x, dim_y, dim_z)
+
+
+def _solve_straight_shelf(root, parts, dim_x, dim_y, dim_z):
     get = root.get
     mt = float(_prompt(root, 'Material Thickness', inch(0.75)))
     fl = bool(get('Finish Left', True))
@@ -363,6 +372,8 @@ class FloatingShelf(Product):
         self.add_property('LED Inset Top', 'DISTANCE', inch(2))
         self.add_property('LED Inset Bottom', 'DISTANCE', inch(2))
         self.add_property('LED Route Depth', 'DISTANCE', inch(.25))
+        from . import corner_shelf
+        corner_shelf.add_prompts(self.obj)
 
     def create(self, name="Floating Shelf"):
         self.create_product(name)

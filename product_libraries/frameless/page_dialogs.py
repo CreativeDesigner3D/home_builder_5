@@ -153,10 +153,40 @@ def _space(obj, bottom, gap):
     bpy.context.view_layer.update()
 
 
-def shelf_blocks(context, root):
+CORNER_SCHEMA = 'FL_SHELF_CORNER'
+
+
+def _corner_blocks(context, root):
+    """Turning the shelf round a corner onto the next wall."""
     from ...operators import options_panel
-    if root.get('PART_TYPE') != 'FLOATING_SHELF' \
-            or len(_picked_shelves(root)) < 2:
+    from . import corner_shelf as cs, selected_card
+    if CORNER_SCHEMA not in prop_proxy._schemas:
+        prop_proxy.register(CORNER_SCHEMA, {
+            'turn': prop_proxy.index_enum(cs.TURN_KEY, cs.TURNS),
+            'kind': prop_proxy.index_enum(cs.KIND_KEY, cs.KINDS),
+            'length': prop_proxy.length(cs.RETURN_KEY),
+            'build': prop_proxy.index_enum(cs.BUILD_KEY, cs.BUILDS),
+        }, after=selected_card._solve_product)
+
+    def turned(owner):
+        return cs.turn(owner.id_data) != cs.NONE
+    return options_panel.field_blocks(context, (
+        ('enum', 'turn', "Turn Corner"),
+        ('distance', 'length', "Return Length", {'when': turned}),
+        ('enum', 'build', "Construction", {'when': turned}),
+        ('enum', 'kind', "Corner Type", {'when': turned}),
+    ), prop_proxy.owner(root, CORNER_SCHEMA))
+
+
+def shelf_blocks(context, root):
+    if root.get('PART_TYPE') != 'FLOATING_SHELF':
+        return []
+    return _corner_blocks(context, root) + _spacing_blocks(context, root)
+
+
+def _spacing_blocks(context, root):
+    from ...operators import options_panel
+    if len(_picked_shelves(root)) < 2:
         return []
     if SPACING_SCHEMA not in prop_proxy._schemas:
         prop_proxy.register(SPACING_SCHEMA, {

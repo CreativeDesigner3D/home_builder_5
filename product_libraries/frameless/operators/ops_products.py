@@ -1,5 +1,6 @@
 import bpy
 from .... import hb_types, units, hb_project
+from .. import corner_shelf
 from .. import types_products
 from ...common import unit_number
 
@@ -237,6 +238,9 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         # Product parts are solved rather than driven, so an edit only
         # reaches them when the solver is run.
         types_products.recalculate_product(self.product.obj)
+        if self.part_type == 'FLOATING_SHELF':
+            # Turned at a corner, the shelf has run to it.
+            self.width = self.product.get_input('Dim X')
         if self.part_type == 'SUPPORT_FRAME':
             self._sync_support_frame_legs(self.product.obj)
             leg_base = bool(self.product.obj.get(
@@ -404,6 +408,17 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         row = col.row(align=True)
         row.label(text="Finish Right:")
         row.prop(obj, '["Finish Right"]', text="")
+
+        if corner_shelf.TURN_KEY in obj:   # shelves built before the option
+            box = layout.box()
+            box.label(text="Corner")
+            col = box.column(align=True)
+            keys = (corner_shelf.KEYS if corner_shelf.turn(obj)
+                    else corner_shelf.KEYS[:1])
+            for key in keys:
+                row = col.row(align=True)
+                row.label(text=key + ":")
+                row.prop(obj, '["%s"]' % key, text="")
 
         box = layout.box()
         box.label(text="LED Routing")
@@ -849,6 +864,42 @@ def get_selected_floating_shelves(context):
     return shelves
 
 
+class hb_frameless_OT_turn_shelf_corner(bpy.types.Operator):
+    """Carry the selected floating shelves round a corner onto the next
+    wall, or make them straight again"""
+    bl_idname = "hb_frameless.turn_shelf_corner"
+    bl_label = "Turn Corner"
+    bl_description = ("Run the shelf to the corner and round it onto the "
+                      "next wall, as one shelf")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    side: bpy.props.EnumProperty(
+        name="Side", items=[('NONE', "Straight", ""), ('LEFT', "Left", ""),
+                            ('RIGHT', "Right", "")],
+        default='RIGHT') # type: ignore
+
+    @classmethod
+    def poll(cls, context):
+        return corner_shelf.is_shelf(get_product_bp(context.object))
+
+    def execute(self, context):
+        shelves = get_selected_floating_shelves(context)
+        root = get_product_bp(context.object)
+        if root not in shelves:
+            shelves.append(root)
+        side = ('NONE', 'LEFT', 'RIGHT').index(self.side)
+        turned = 0
+        for shelf in shelves:
+            corner_shelf.add_prompts(shelf)
+            shelf[corner_shelf.TURN_KEY] = side
+            types_products.recalculate_product(shelf)
+            turned += corner_shelf.turn(shelf) == side
+        if turned < len(shelves):
+            self.report({'WARNING'},
+                        "The walls do not meet at a square corner there")
+        return {'FINISHED'}
+
+
 class FloatingShelfRow(bpy.types.PropertyGroup):
     """One row in the multi-shelf adjust dialog: a shelf's elevation + thickness."""
     obj_name: bpy.props.StringProperty()  # type: ignore
@@ -966,6 +1017,7 @@ class hb_frameless_OT_adjust_floating_shelves(bpy.types.Operator):
 
 
 classes = (
+    hb_frameless_OT_turn_shelf_corner,
     FloatingShelfRow,
     hb_frameless_OT_product_prompts,
     hb_frameless_OT_delete_product,
