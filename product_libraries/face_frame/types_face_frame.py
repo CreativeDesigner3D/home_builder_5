@@ -6993,20 +6993,23 @@ class FaceFrameCabinet(GeoNodeCage):
         return part.obj
 
     def _apply_galley_parts(self, layout):
-        """The workstation construction, placed every recalc: aprons hung
-        from under the stretchers at the front setback and against the
-        back, partitions from the cabinet floor up to the aprons under
-        every mid stile and against each side, cleats beneath them in
-        the kick, and the sink spanning the end partitions."""
+        """The workstation construction, placed every recalc: the front
+        apron behind the face frame and the back one the sink's clear
+        depth behind it, wherever the cabinet's back is; partitions from
+        the back to the face frame, floor to aprons, under every mid
+        stile and against each side; cleats beneath them in the kick;
+        and the sink on the aprons, spanning the end partitions."""
         if not self._is_galley():
             self._cleanup_galley_parts()
             return
         cab = self.obj.face_frame_cabinet
         setback = max(float(getattr(cab, 'galley_front_apron_setback',
-                                    GALLEY_FRONT_SETBACK)), 0.0)
+                                    GALLEY_FRONT_SETBACK)), layout.fft)
         mt, dim_x, dim_y, dim_z = layout.mt, layout.dim_x, layout.dim_y, layout.dim_z
-        stretcher_t = float(getattr(cab, 'stretcher_thickness', mt))
-        apron_h = max(GALLEY_APRON_H - stretcher_t, mt)
+        # The aprons stand on the partitions and stop short of the top by
+        # the sink's hold-down: its rim rests on them. The sink's
+        # clearance cut takes the stretchers out above them.
+        apron_h = GALLEY_APRON_H - GALLEY_SINK_HOLD_DOWN
         apron_z = dim_z - GALLEY_APRON_H
         inner_w = max(dim_x - 2.0 * mt, mt)
         gm = GALLEY_MATERIAL
@@ -7022,17 +7025,27 @@ class FaceFrameCabinet(GeoNodeCage):
             live.add(key)
 
         # Aprons: the location is the panel's back face; it builds
-        # toward the front.
+        # toward the front. A cabinet too shallow for the clear depth
+        # has its back apron against the back.
+        front_y = -dim_y + setback
+        back_y = min(front_y + gm + GALLEY_SINK_CLEAR_DEPTH + gm, -mt)
         place('front_apron', 'Galley Front Apron', PART_ROLE_GALLEY_APRON,
-              'APRON', (mt, -dim_y + setback + gm, apron_z), apron_h, inner_w,
+              'APRON', (mt, front_y + gm, apron_z), apron_h, inner_w,
               gm)
         place('back_apron', 'Galley Back Apron', PART_ROLE_GALLEY_APRON,
-              'APRON', (mt, -mt, apron_z), apron_h, inner_w, gm)
+              'APRON', (mt, back_y, apron_z), apron_h, inner_w, gm)
 
         # Partitions and their cleats.
-        z0 = layout.tkh + mt
+        # Partitions stand on the cabinet floor, the cleats fill the kick
+        # under it.
+        z0 = max(solver.bay_bottom_z(layout, i)
+                 + layout.bays[i]['bottom_rail_width']
+                 for i in range(layout.bay_count))
+        cleat_h = solver._bottom_underside_z(layout)
         p_h = max(apron_z - z0, gm)
-        p_depth = max(dim_y - setback - mt - gm, gm)
+        p_depth = max(dim_y - layout.fft - mt, gm)
+        cleat_depth = max(dim_y - layout.tks - layout.tkt - layout.fft - mt,
+                          gm)
         columns = [('end_left', mt, gm), ('end_right', dim_x - mt - gm, gm)]
         for i in range(layout.bay_count - 1):
             stile_x0 = solver.bay_x_position(layout, i) + layout.bays[i]['width']
@@ -7046,15 +7059,14 @@ class FaceFrameCabinet(GeoNodeCage):
                   'PARTITION', (x, -mt, z0), p_h, p_depth, t)
             if layout.tkh > 0.0:
                 place('cleat_' + key, 'Galley Cleat', PART_ROLE_GALLEY_CLEAT,
-                      'CLEAT', (x, -mt, 0.0), t, p_depth, layout.tkh)
+                      'CLEAT', (x, -mt, 0.0), t, cleat_depth, cleat_h)
         self._cleanup_galley_parts(keep_keys=live)
 
-        # The sink, between the end partitions, from the back panel to
-        # the front apron's face.
+        # The sink, between the end partitions, over both aprons.
         from ..common import appliance_geo
         appliance_geo.sync_galley_sink(
-            self.obj, mt + gm, max(dim_x - 2.0 * (mt + gm), gm), -mt,
-            max(dim_y - setback - mt, gm), dim_z - GALLEY_SINK_HOLD_DOWN)
+            self.obj, mt + gm, max(dim_x - 2.0 * (mt + gm), gm), back_y,
+            max(back_y - front_y, gm), dim_z - GALLEY_SINK_HOLD_DOWN)
         # The storage openings' kit goes in on a deferred pass: seeding
         # writes interior items, which is a recalc of its own.
         if self._galley_storage_unseeded(layout):
@@ -7088,12 +7100,13 @@ class FaceFrameCabinet(GeoNodeCage):
         """Put the kit into the storage openings once: the roll-outs are
         the two culinary-kit boxes, a 14 in bowl below a 10 1/2 in one,
         and the default shelves come out of any opening that gets kit.
-        Everything keeps under the sink: the roll-outs go without their
-        full-height spacers and the tray dividers' locked shelf sits
-        just below the bowl."""
-        from ..common import appliance_geo
-        inv = self.obj.matrix_world.inverted()
-        sink_bottom = layout.dim_z - appliance_geo.SINK_H
+        Everything keeps under the aprons, which hang lower than the
+        sink: the roll-outs go without their full-height spacers and the
+        tray dividers' locked shelf sits just below them."""
+        # Composed from the locations: the openings can be new enough
+        # that their matrix_world has not been worked out yet.
+        inv = hb_utils.world_matrix(self.obj).inverted()
+        apron_bottom = layout.dim_z - GALLEY_APRON_H
         for bay, kind in self._galley_storage_bays(layout):
             for cage in bay.children_recursive:
                 if not cage.get(TAG_OPENING_CAGE) or cage.get('hb_galley_seeded'):
@@ -7109,12 +7122,12 @@ class FaceFrameCabinet(GeoNodeCage):
                     continue    # the sink base stays open for the plumbing
                 item = op.interior_items.add()
                 item.kind = kind
-                opening_z = (inv @ cage.matrix_world.translation).z
+                opening_z = (inv @ hb_utils.world_matrix(cage).translation).z
                 if kind == 'TRAY_DIVIDERS':
                     # Opening height is the clear space under the
                     # locked shelf, so take the shelf off too.
                     item.tray_opening_height = max(
-                        sink_bottom - opening_z - inch(0.25)
+                        apron_bottom - opening_z - inch(0.25)
                         - solver.SHELF_THICKNESS, inch(6.0))
                 if kind == 'ROLLOUT':
                     item.hide_rollout_spacers = True
@@ -19476,10 +19489,10 @@ class CooktopFaceFrameCabinet(BaseFaceFrameCabinet):
 # ---------------------------------------------------------------------------
 # Galley workstation sink base
 #
-# One long workstation sink over a run of equal openings. Front and
-# back aprons hang from the top for the sink to rest between, 1 1/2 in
-# supporting partitions stand on the floor under every mid stile and
-# against each side, with cleats directly beneath them, and the sink
+# One long workstation sink over a run of equal openings. The sink rests
+# on two aprons 17 3/4 in apart, the front one right behind the face
+# frame; 3/4 in supporting partitions stand on the floor under every mid
+# stile and against each side, with cleats directly beneath them, and it
 # spans the end partitions. Sizes are the workstation's, IWS 2 to 7;
 # the even sizes end in an 18 in sink base opening.
 # ---------------------------------------------------------------------------
@@ -19495,9 +19508,10 @@ GALLEY_SIZES = (
 )
 GALLEY_SIZE_TABLE = {k: (w, bays, sink_bay) for k, _l, w, bays, sink_bay in GALLEY_SIZES}
 GALLEY_APRON_H = inch(10.75)
-GALLEY_MATERIAL = inch(0.75)      # aprons, end partitions and cleats
-GALLEY_PARTITION_T = inch(1.5)    # a mid partition, built up
-GALLEY_FRONT_SETBACK = inch(4.0)
+GALLEY_MATERIAL = inch(0.75)      # aprons, partitions and cleats
+GALLEY_PARTITION_T = inch(0.75)   # a mid partition
+GALLEY_FRONT_SETBACK = inch(0.75)
+GALLEY_SINK_CLEAR_DEPTH = inch(17.75)  # between the aprons
 GALLEY_SINK_HOLD_DOWN = inch(0.0625)  # the rim, below the cabinet top
 
 

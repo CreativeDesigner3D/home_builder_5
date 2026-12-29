@@ -10985,8 +10985,9 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
     )  # type: ignore
     galley_front_apron_setback: FloatProperty(
         name="Front Apron Setback",
-        description="From the cabinet front to the front apron; the sink runs from there to the back",
-        default=units.inch(4.0), min=0.0, unit='LENGTH', precision=4,
+        description="From the cabinet front to the front apron, at least the face frame's thickness. "
+                    "The back apron stands 17 3/4\" clear behind it",
+        default=units.inch(0.75), min=0.0, unit='LENGTH', precision=4,
         update=_update_cabinet_dim,
     )  # type: ignore
     galley_drain_bay: EnumProperty(
