@@ -7054,7 +7054,7 @@ class FaceFrameCabinet(GeoNodeCage):
         from ..common import appliance_geo
         appliance_geo.sync_galley_sink(
             self.obj, mt + gm, max(dim_x - 2.0 * (mt + gm), gm), -mt,
-            max(dim_y - setback - mt, gm), dim_z)
+            max(dim_y - setback - mt, gm), dim_z - GALLEY_SINK_HOLD_DOWN)
         # The storage openings' kit goes in on a deferred pass: seeding
         # writes interior items, which is a recalc of its own.
         if self._galley_storage_unseeded(layout):
@@ -19498,6 +19498,7 @@ GALLEY_APRON_H = inch(10.75)
 GALLEY_MATERIAL = inch(0.75)      # aprons, end partitions and cleats
 GALLEY_PARTITION_T = inch(1.5)    # a mid partition, built up
 GALLEY_FRONT_SETBACK = inch(4.0)
+GALLEY_SINK_HOLD_DOWN = inch(0.0625)  # the rim, below the cabinet top
 
 
 _GALLEY_SEED_PENDING = set()

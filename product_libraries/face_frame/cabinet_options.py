@@ -198,6 +198,7 @@ def group_fields(root):
                 ('enum', 'galley_size', "Size"),
                 ('distance', 'galley_front_apron_setback',
                  "Front Apron Setback"),
+                ('enum', 'galley_drain_bay', "Drain Bay"),
             )}),
     )
 

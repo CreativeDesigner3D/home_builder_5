@@ -717,6 +717,7 @@ def draw_galley_options(layout, root):
     box.label(text="Galley Workstation", icon='MOD_BUILD')
     box.prop(cab, 'galley_size', text="Size")
     box.prop(cab, 'galley_front_apron_setback', text="Front Apron Setback")
+    box.prop(cab, 'galley_drain_bay', text="Drain Bay")
 
 
 def draw_refrigerator_options(layout, root):

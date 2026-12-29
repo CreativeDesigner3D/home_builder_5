@@ -10932,6 +10932,19 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default=units.inch(4.0), min=0.0, unit='LENGTH', precision=4,
         update=_update_cabinet_dim,
     )  # type: ignore
+    galley_drain_bay: EnumProperty(
+        name="Drain Bay",
+        description="The opening the sink's drain is over, so drawings can "
+                    "label it",
+        items=[
+            ('NONE', "Not Set", "Leave the drain off drawings"),
+            ('1', "Opening 1", "First opening from the left"),
+            ('2', "Opening 2", "Second opening from the left"),
+            ('3', "Opening 3", "Third opening from the left"),
+            ('4', "Opening 4", "Fourth opening from the left"),
+        ],
+        default='NONE',
+    )  # type: ignore
     blind_reveal: FloatProperty(
         name="Blind Reveal", default=units.inch(1.5), unit='LENGTH', precision=4,
         update=_update_cabinet_dim,
