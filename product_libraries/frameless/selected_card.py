@@ -2254,12 +2254,16 @@ def _interior_page(context, out, part_obj, opening_obj, bay_obj):
 
 
 def _box_size_picks(context, drawers):
-    """Box Height / Box Depth picks from the room's drawer box system's
-    standard sizes; Auto is the size picked for the opening."""
+    """Box Height / Box Depth picks from the standard sizes of the
+    system the drawers are built to; Auto is the size picked for the
+    opening. Drawers built to different systems share no sizes."""
     from ..closets import drawer_boxes_closets as boxes
     from . import solver_frameless
     from .operators import ops_front
-    system = solver_frameless._drawer_box_system()
+    systems = {solver_frameless.drawer_box_system(d) for d in drawers}
+    if len(systems) != 1:
+        return []
+    system = systems.pop()
     heights, depths = boxes.standard_sizes(system)
     names = [d.name for d in drawers]
     fronts = ops_front.drawer_box_fronts(names)

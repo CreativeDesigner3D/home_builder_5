@@ -3618,6 +3618,27 @@ def _drawer_box_system():
     return getattr(props, 'drawer_box_system', DRAWER_BOX_PARAMETRIC)
 
 
+def drawer_box_system(opening_obj):
+    """The system one drawer's box is built to: its own Construction pick
+    when it has one, else the room's. A pick that names no bought system
+    is a wood box; a room that sizes boxes to the drawer already draws
+    those, and a room without boxes stays without."""
+    room = _drawer_box_system()
+    if room == 'NONE':
+        return room
+    from ... import accessory_registry
+    from . import interior_items
+    code = getattr(interior_items.item_props(opening_obj),
+                   'drawer_box_construction', '')
+    if not code:
+        return room
+    entry = accessory_registry.lookup('drawer_box_construction', code)
+    if entry is None:
+        return room
+    return entry.get('box_system') or (
+        room if room == DRAWER_BOX_PARAMETRIC else 'WOOD')
+
+
 # What a parametric box is built from (GeoNodeDrawerBox.create), put
 # back when a box leaves a bought system so it does not keep that
 # system's boards and finish.
@@ -3642,6 +3663,13 @@ def _style_drawer_box(box_obj, system):
     if system is not None:
         from ..closets import drawer_boxes_closets as boxes
         boxes.style_box(gb, system)
+        if system == 'WOOD':
+            # A cabinet's dovetail box shows its maple; the closet
+            # library draws its own in White.
+            from ..face_frame import accessory_materials
+            maple = accessory_materials.get('MAPLE')
+            if maple is not None:
+                gb.set_input('Material', maple)
         return
     for socket, value in _PARAMETRIC_BOX_INPUTS:
         try:
@@ -3697,7 +3725,7 @@ def _solve_drawer_box(front_obj, box_obj, insert_obj, length, width,
             max(depth - rear, 0.0),
             max(length - top - bottom - top_clr - bottom_clr, 0.0))
     location = (bottom + bottom_clr, -left - side, 0.0)
-    system = _drawer_box_system()
+    system = drawer_box_system(insert_obj)
     for key in ('hb_drawer_box_type', 'hb_drawer_box_size',
                 'hb_box_warning', 'hb_open_height'):
         if key in box_obj:
