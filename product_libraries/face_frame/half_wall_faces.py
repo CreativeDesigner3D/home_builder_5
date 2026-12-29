@@ -130,6 +130,18 @@ def _typed_backer(root):
     return float(root.get(BACKER_KEY, 0.0) or 0.0)
 
 
+def boards_of(root, face):
+    """(condition, stock, wide pattern, shiplap width, upright, backer) of
+    a face built from boards."""
+    cond = condition(root, face)
+    return (cond, _bead_material(root),
+            _pick(root, BEAD_PATTERN_KEY, _BEAD_PATTERNS, 0) == 'WIDE',
+            inch(_pick(root, SHIPLAP_WIDTH_KEY, _SHIPLAP_WIDTHS, 2)),
+            _pick(root, SHIPLAP_DIRECTION_KEY,
+                  _SHIPLAP_DIRECTIONS, 0) == 'VERTICAL',
+            applied_boards.backer_thickness(cond, _typed_backer(root)))
+
+
 def thickness(root, face, skin):
     """How much of the wall's depth the face takes up."""
     cond = condition(root, face)
@@ -199,9 +211,9 @@ def _surface(part):
 def _build_boards(root, part, face, cond, x, width, depth, height):
     """The boards of a face, with its skin as the backer behind them."""
     from ...hb_types import GeoNodeCutpart
-    material = _bead_material(root)
+    _cond, material, wide, shiplap_width, upright, backer_t = boards_of(
+        root, face)
     front_t = applied_boards.face_thickness(cond, material)
-    backer_t = applied_boards.backer_thickness(cond, _typed_backer(root))
     GeoNodeCutpart(part).set_input('Thickness', backer_t)
     part.location.y += front_t if face == FRONT else -front_t
     applied_boards.stamp(part, applied_boards.BACKER, "Plywood",
@@ -214,10 +226,7 @@ def _build_boards(root, part, face, cond, x, width, depth, height):
 
     applied_boards.build(
         root, face, cond, width, height, place, material=material,
-        wide=_pick(root, BEAD_PATTERN_KEY, _BEAD_PATTERNS, 0) == 'WIDE',
-        shiplap_width=inch(_pick(root, SHIPLAP_WIDTH_KEY, _SHIPLAP_WIDTHS, 2)),
-        upright=_pick(root, SHIPLAP_DIRECTION_KEY,
-                      _SHIPLAP_DIRECTIONS, 0) == 'VERTICAL',
+        wide=wide, shiplap_width=shiplap_width, upright=upright,
         surface=_surface(part))
 
 

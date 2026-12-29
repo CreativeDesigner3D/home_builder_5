@@ -102,7 +102,8 @@ def cabinet_thickness(cab, cond):
 
 # ---- Sections ---------------------------------------------------------------
 # Each piece is a closed outline of (u, y) points run along its length: u
-# across the boards, y into the stock.
+# across the boards, y into the stock. Each builder also returns where its
+# beads or gaps are.
 
 def _bead_boards(span, wide):
     from ..common import door_builder
@@ -143,7 +144,7 @@ def _bead_boards(span, wide):
             g = a + TONGUE + GROOVE_CLEARANCE
             loop += [(a, t1), (g, t1), (g, t0), (a, t0)]
         pieces.append((BOARD, loop, b - a, th, '3/8" Solid Wood'))
-    return pieces
+    return pieces, beads
 
 
 def _mdf_sheet(span, wide):
@@ -154,13 +155,14 @@ def _mdf_sheet(span, wide):
     pitch = beadboard_spacing('MDF', 'WIDE' if wide else 'STANDARD')
     margin = max(2.0 * half, 0.004)
     count = int(span / pitch) + 1
-    loop = [(0.0, 0.0)]
+    loop, beads = [(0.0, 0.0)], []
     for i in range(-count, count + 1):
         c = span / 2.0 + (i + 0.5) * pitch
         if c - half >= margin and c + half <= span - margin:
             loop += [(c + du, dv) for du, dv in section]
+            beads.append(c)
     loop += [(span, 0.0), (span, MDF_THICKNESS), (0.0, MDF_THICKNESS)]
-    return [(SHEET, loop, span, MDF_THICKNESS, '1/4" MDF')]
+    return [(SHEET, loop, span, MDF_THICKNESS, '1/4" MDF')], beads
 
 
 def _shiplap_edges(span, width, upright):
@@ -196,7 +198,7 @@ def _shiplap_boards(span, width, upright):
     th = SHIPLAP_THICKNESS
     front = th - RABBET_DEPTH
     edges = _shiplap_edges(span, width, upright)
-    pieces = []
+    pieces, gaps = [], []
     for a, b, ripped_low, ripped_high in edges:
         low = 0.0 if ripped_low else RABBET_WIDTH
         high = 0.0 if ripped_high else RABBET_WIDTH
@@ -212,11 +214,66 @@ def _shiplap_boards(span, width, upright):
         pieces.append((BOARD, loop, b - a, th, '1/2" Plywood'))
     for (_a, b, *_r), (a, *_r2) in zip(edges, edges[1:]):
         c = (a + b) / 2.0
+        gaps.append(c)
         u0 = max(c - STRIP_WIDTH / 2.0, 0.0)
         u1 = min(c + STRIP_WIDTH / 2.0, span)
         pieces.append((STRIP, [(u0, front), (u1, front), (u1, th), (u0, th)],
                        u1 - u0, RABBET_DEPTH, '1/4" Plywood'))
-    return pieces
+    return pieces, gaps
+
+
+def section(cond, span, material='SOLID', wide=False,
+            shiplap_width=inch(6.0), upright=False):
+    """(pieces, marks) of ``span`` across the boards. A piece is (kind,
+    outline, width across, thickness, stock); a mark is the middle of a
+    bead, or of a shiplap gap."""
+    if cond == 'SHIPLAP':
+        return _shiplap_boards(span, shiplap_width, upright)
+    return (_mdf_sheet if material == 'MDF' else _bead_boards)(span, wide)
+
+
+# ---- What a product's faces are made of -------------------------------------
+
+def _face(face, cond, material, wide, shiplap_width, upright, backer):
+    return {'face': face, 'cond': cond, 'material': material, 'wide': wide,
+            'shiplap_width': shiplap_width, 'upright': upright,
+            'backer': backer}
+
+
+def faces_of(root):
+    """The beadboard and shiplap faces of ``root``: a cabinet's ends and
+    back, a half wall's front and back, a loose back's one ('BACK'). Each
+    is what ``section`` takes, with the backer's thickness (0 for a skin
+    straight on the cabinet)."""
+    from . import half_wall_faces, loose_back
+    if half_wall_faces.has_conditions(root):
+        return [_face(face, *half_wall_faces.boards_of(root, face))
+                for face in half_wall_faces.FACES
+                if is_built_up(half_wall_faces.condition(root, face))]
+    cab = getattr(root, 'face_frame_cabinet', None)
+    if cab is None or root.get('IS_LEG_PRODUCT'):
+        return []
+
+    def made(face, cond, backer):
+        return _face(face, cond, cab.beadboard_material,
+                     cab.beadboard_pattern == 'WIDE',
+                     inch(float(cab.shiplap_board_width)),
+                     cab.shiplap_direction == 'VERTICAL', backer)
+
+    if loose_back.is_loose_back(root):
+        cond = loose_back.condition(root)
+        return ([made('BACK', cond, loose_back.backer(root))]
+                if is_built_up(cond) else [])
+    if not root.get('IS_FACE_FRAME_CABINET_CAGE'):
+        return []
+    out = []
+    for face in ('LEFT', 'RIGHT', 'BACK'):
+        cond = getattr(cab, face.lower() + '_finished_end_condition', '')
+        if is_built_up(cond):
+            out.append(made(face, cond, backer_thickness(
+                cond, cab.applied_backer_thickness)
+                if on_cabinet(cab, cond) else 0.0))
+    return out
 
 
 def _course_seams(run, courses):
@@ -417,13 +474,10 @@ def build(root, face, cond, width, height, place, material='SOLID',
     if width <= _EPS or height <= _EPS:
         remove(root, face)
         return
-    if cond == 'SHIPLAP':
-        pieces = _shiplap_boards(width if upright else height,
-                                 shiplap_width, upright)
-    else:
+    if cond != 'SHIPLAP':
         upright = True
-        pieces = (_mdf_sheet if material == 'MDF' else _bead_boards)(
-            width, wide)
+    pieces, _marks = section(cond, width if upright else height, material,
+                             wide, shiplap_width, upright)
     run = height if upright else width
     names = {BOARD: ("Shiplap Board" if cond == 'SHIPLAP'
                      else "Beadboard Board"),
