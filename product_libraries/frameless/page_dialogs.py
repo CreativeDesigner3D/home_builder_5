@@ -12,6 +12,7 @@ from ... import hb_types
 from ...operators import dialog_fields, prop_proxy
 
 PULL = 'fl_front_own_pull'
+HARDWARE_TYPE = 'fl_front_hardware_type'
 CHASE = 'fl_pipe_chase'
 ANGLED = 'fl_angled'
 END = 'fl_end_panel'
@@ -20,7 +21,9 @@ SPACING_SCHEMA = 'FL_SHELF_SPACING'
 PANEL_SCHEMA = 'FL_APPLIED_PANEL'
 
 # Dialogs a page holds: left out of its quick actions.
-ON_PAGE = ('hb_frameless.set_front_pull', 'hb_frameless.applied_panel_prompts',
+ON_PAGE = ('hb_frameless.set_front_pull',
+           'hb_frameless.set_front_hardware_type',
+           'hb_frameless.applied_panel_prompts',
            'hb_frameless.applied_end_prompts',
            'hb_frameless.adjust_floating_shelves')
 
@@ -44,8 +47,11 @@ def _is_front(obj):
 
 
 def _register():
+    from ..common import front_hardware
     reg = dialog_fields.register
     reg(PULL, 'hb_frameless.set_front_pull', "Pull Style", when=_is_front)
+    reg(HARDWARE_TYPE, 'hb_frameless.set_front_hardware_type',
+        "Hardware Type", when=front_hardware.takes_hardware)
     reg(CHASE, 'hb_frameless.add_pipe_chase', "Pipe Chase", when=_has_chase)
     reg(ANGLED, 'hb_frameless.cabinet_prompts', "Angled Front & Back",
         apply='check',
@@ -78,7 +84,8 @@ def side_blocks(context, part_obj, side):
 
 
 def front_blocks(context, front):
-    return dialog_fields.blocks(context, PULL, front)
+    return (dialog_fields.blocks(context, PULL, front)
+            + dialog_fields.blocks(context, HARDWARE_TYPE, front))
 
 
 # ---- An applied panel picked on its own ------------------------------------------

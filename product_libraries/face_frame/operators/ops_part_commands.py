@@ -36,6 +36,7 @@ from .... import units
 from .... import hb_backdrop
 from .... import hb_utils
 from ...common import arch_cutout
+from ...common import front_hardware
 
 
 # Role sets used by each operator's poll and the menu's draw.
@@ -5567,12 +5568,7 @@ _HARDWARE_SPEC_FIELDS = ('hardware_manufacturer', 'hardware_sku',
                          'hardware_description', 'hardware_drilling')
 
 
-_HARDWARE_KIND_ITEMS = [
-    ('AUTO', "From Pull Model", "Pull or knob, read from the pull model on this front"),
-    ('PULL', "Pull", "Count as a pull"),
-    ('KNOB', "Knob", "Count as a knob"),
-    ('DECORATIVE', "Decorative", "Decorative hardware with its own manufacturer, SKU and drilling"),
-]
+_HARDWARE_KIND_ITEMS = front_hardware.KIND_ITEMS
 
 
 class hb_face_frame_OT_set_front_hardware_type(bpy.types.Operator):

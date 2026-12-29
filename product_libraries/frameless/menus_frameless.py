@@ -482,6 +482,10 @@ class HOME_BUILDER_MT_door_front_commands(bpy.types.Menu):
                                   "handle_type", text="Handle")
         layout.operator("hb_frameless.set_front_pull",
                         text="Pull for Selected...")
+        from ..common import front_hardware
+        if front_hardware.takes_hardware(context.object):
+            layout.operator("hb_frameless.set_front_hardware_type",
+                            text="Hardware Type...")
         layout.operator("hb_frameless.set_selected_front_style",
                         text="Door Style for Selected...")
         from . import edge_pulls

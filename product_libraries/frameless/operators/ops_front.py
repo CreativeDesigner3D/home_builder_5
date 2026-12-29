@@ -3,6 +3,7 @@ from .. import types_frameless
 from .. import solver_frameless
 from .. import props_hb_frameless
 from .. import edge_pulls
+from ...common import front_hardware
 from .... import hb_types, hb_utils, hb_project, units
 
 
@@ -318,6 +319,64 @@ class hb_frameless_OT_set_front_pull(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class hb_frameless_OT_set_front_hardware_type(bpy.types.Operator):
+    """Say what the hardware on the selected fronts is - pull, knob or
+    decorative - and, for decorative hardware, the manufacturer, SKU,
+    description and drilling centers. The geometry does not change."""
+    bl_idname = "hb_frameless.set_front_hardware_type"
+    bl_label = "Hardware Type"
+    bl_description = ("Set the hardware type (pull / knob / decorative) "
+                      "and decorative hardware details on the selected "
+                      "fronts")
+    bl_options = {'UNDO'}
+
+    kind: bpy.props.EnumProperty(
+        name="Type", items=front_hardware.KIND_ITEMS,
+        default='AUTO') # type: ignore
+    manufacturer: bpy.props.StringProperty(name="Manufacturer") # type: ignore
+    sku: bpy.props.StringProperty(name="SKU") # type: ignore
+    description: bpy.props.StringProperty(name="Description") # type: ignore
+    drilling: bpy.props.StringProperty(name="Drilling Centers") # type: ignore
+
+    @staticmethod
+    def _fronts(context):
+        return {f for f in hb_frameless_OT_set_front_pull._fronts(context)
+                if front_hardware.takes_hardware(f)}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        if obj is not None and obj.get('IS_CABINET_PULL'):
+            obj = obj.parent
+        return front_hardware.takes_hardware(obj)
+
+    def invoke(self, context, event):
+        obj = context.object
+        if obj.get('IS_CABINET_PULL') and obj.parent is not None:
+            obj = obj.parent
+        self.kind = front_hardware.kind(obj)
+        (self.manufacturer, self.sku, self.description,
+         self.drilling) = front_hardware.spec(obj) or ("", "", "", "")
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def draw(self, context):
+        col = self.layout.column()
+        col.prop(self, 'kind', text="Type")
+        if self.kind == 'DECORATIVE':
+            col.separator()
+            col.prop(self, 'manufacturer')
+            col.prop(self, 'sku')
+            col.prop(self, 'description')
+            col.prop(self, 'drilling')
+
+    def execute(self, context):
+        for front in self._fronts(context):
+            front_hardware.set_hardware(
+                front, self.kind, (self.manufacturer, self.sku,
+                                   self.description, self.drilling))
+        return {'FINISHED'}
+
+
 class hb_frameless_OT_toggle_front_lock(bpy.types.Operator):
     """Add or take off a lock on the selected fronts"""
     bl_idname = "hb_frameless.toggle_front_lock"
@@ -387,6 +446,7 @@ classes = (
     hb_frameless_OT_delete_front,
     hb_frameless_OT_set_front_handle_type,
     hb_frameless_OT_set_front_pull,
+    hb_frameless_OT_set_front_hardware_type,
     hb_frameless_OT_toggle_front_lock,
     hb_frameless_OT_set_drawer_box_size,
 )
