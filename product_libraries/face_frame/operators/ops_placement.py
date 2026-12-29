@@ -7099,6 +7099,8 @@ def _apply_blind_corner_state(blind_obj, placed_obj, blind_side, *,
         blind_obj['HB_BLIND_PAIR'] = placed_obj.name
         placed_obj['HB_BLIND_PAIR'] = blind_obj.name
         blind_obj.pop(f'HB_BLIND_SOLO_{blind_side}', None)
+        _clear_solo_blind(placed_obj,
+                          'RIGHT' if blind_side == 'LEFT' else 'LEFT')
 
         _set_void_cover(blind_obj, blind_side, cover_floor, cover_ceiling)
 
@@ -7107,6 +7109,19 @@ def _apply_blind_corner_state(blind_obj, placed_obj, blind_side, *,
 # Extend Bottom / Top on the blind side follows the void amount).
 _VOID_COVER_TAGS = (('HB_BLIND_COVER_FLOOR', 'extend_bottom_{}'),
                     ('HB_BLIND_COVER_CEILING', 'extend_top_{}'))
+
+
+def _clear_solo_blind(obj, side):
+    """Take off a blind end the cabinet was given on its own: the other
+    cabinet of the corner is the blind one now."""
+    if not obj.get(f'HB_BLIND_SOLO_{side}'):
+        return
+    props = obj.face_frame_cabinet
+    _set_void_cover(obj, side, False, False)
+    setattr(props, f'blind_{side.lower()}', False)
+    setattr(props, f'blind_amount_{side.lower()}', 0.0)
+    del obj[f'HB_BLIND_SOLO_{side}']
+    obj.pop(f'HB_BLIND_VOID_{side}', None)
 
 
 def _set_void_cover(blind_obj, blind_side, cover_floor, cover_ceiling):
@@ -7464,6 +7479,7 @@ class _BlindCornerDialogMixin:
         if blind_obj is None or placed_obj is None:
             self.report({'WARNING'}, "Cabinet missing; aborting blind setup")
             return {'CANCELLED'}
+        _take_live_void(blind_obj, self.blind_side)
         settings = dict(
             match_depth=self.match_cabinet_depth,
             void_amount=self.void_amount,
@@ -7726,6 +7742,32 @@ def _gap_to_corner(root, side):
     return max(gap, 0.0)
 
 
+def _live_void(blind_obj, side):
+    """The void left beside a blind end that has since been widened or
+    moved into it, or None while the recorded void still holds."""
+    marker = f'HB_BLIND_VOID_{side}'
+    if (marker not in blind_obj or blind_obj.parent is None
+            or abs(blind_obj.rotation_euler.z) > 0.01):
+        return None
+    station = _corner_station(blind_obj, side)
+    if station is None:
+        return None
+    x = blind_obj.location.x
+    gap = (x - station if side == 'LEFT' else
+           station - x - blind_obj.face_frame_cabinet.width)
+    if (gap > float(blind_obj[marker]) - units.inch(0.0625)
+            or gap < -units.inch(12.0)):
+        return None
+    return max(gap, 0.0) if gap > -units.inch(0.0625) else gap
+
+
+def _take_live_void(blind_obj, side):
+    """Measure the next change to the void from where the end stands."""
+    live = _live_void(blind_obj, side)
+    if live is not None:
+        blind_obj[f'HB_BLIND_VOID_{side}'] = live
+
+
 def _stands_between(root, side, gap):
     """Whether another cabinet or an appliance on the same wall fills some
     of the ``gap`` beside the cabinet, at its height."""
@@ -7870,8 +7912,36 @@ def _corner_partner(root, side):
     return best
 
 
+# How far off the two cabinets may stand and still read as one running into
+# the corner and the other stopping at its front.
+_BUTTED_TOL = units.inch(1.5)
+
+
+def _butted_corner(root, side):
+    """(blind, placed, blind side) when root and the cabinet round the
+    corner from its ``side`` end already stand as a blind corner, one run
+    into it and the other stopping at its front; else None."""
+    found = _corner_partner(root, side)
+    if found is None:
+        return None
+    partner, partner_gap = found
+    gap = _gap_to_corner(root, side)
+    other_side = 'RIGHT' if side == 'LEFT' else 'LEFT'
+
+    def butts(near_gap, near, far_gap):
+        return (near_gap <= _BUTTED_TOL
+                and abs(far_gap - near.face_frame_cabinet.depth)
+                <= _BUTTED_TOL)
+    if butts(gap, root, partner_gap):
+        return root, partner, side
+    if butts(partner_gap, partner, gap):
+        return partner, root, other_side
+    return None
+
+
 def _pair_blind_corner(root, partner, side, *, void_amount,
                        blind_stile_width, placed_stile_width,
+                       match_depth=False,
                        cover_floor=None, cover_ceiling=None):
     """Run root's ``side`` end into the corner, less the void, and bring
     the partner's near end to its front. Both far ends stay where they
@@ -7885,7 +7955,7 @@ def _pair_blind_corner(root, partner, side, *, void_amount,
     root[f'HB_BLIND_VOID_{side}'] = _solo_blind_void(root, side)
     with types_face_frame.suspend_recalc():
         _apply_blind_corner_state(
-            root, partner, side, match_depth=False,
+            root, partner, side, match_depth=match_depth,
             void_amount=void_amount, blind_stile_width=blind_stile_width,
             placed_stile_width=placed_stile_width,
             cover_floor=cover_floor, cover_ceiling=cover_ceiling)
@@ -7922,6 +7992,12 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
         description=("Run this cabinet into the corner and bring the "
                      "cabinet on the other wall up to its front, as one "
                      "blind corner. The far ends stay where they are"),
+        default=False, options={'SKIP_SAVE'},
+    )  # type: ignore
+    match_cabinet_depth: bpy.props.BoolProperty(
+        name="Void Corner",
+        description=("Leave the whole corner empty: this cabinet ends at the "
+                     "back of the other cabinet's face frame. Pairs the two"),
         default=False, options={'SKIP_SAVE'},
     )  # type: ignore
     placed_stile_width: bpy.props.FloatProperty(
@@ -7987,6 +8063,7 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
         else:
             self.blind_stile_width = _styled_blind_stile(props, width)
         self.pair = False
+        self.match_cabinet_depth = False
         partner = _corner_partner(root, side)
         if partner is not None:
             other = partner[0].face_frame_cabinet
@@ -8000,6 +8077,7 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
 
     def _remember(self):
         self._was = (self.blind_side, self.void_amount, self.pair)
+        self._was_void_corner = self.match_cabinet_depth
 
     def check(self, context):
         root = self._root(context)
@@ -8010,6 +8088,13 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
         if side != self.blind_side:
             self._seed(root)
             return True
+        # A void corner is one between two cabinets.
+        if self.match_cabinet_depth and not self.pair:
+            if getattr(self, '_was_void_corner', False):
+                self.match_cabinet_depth = False    # unpaired
+            else:
+                self.pair = True
+        self._was_void_corner = self.match_cabinet_depth
         if paired != self.pair:
             # Into the corner, or back to where it stands.
             self.void_amount = (min(PAIR_BLIND_VOID,
@@ -8034,6 +8119,14 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
             return {'CANCELLED'}
         self.cabinet_name = root.name
         self.blind_side = _solo_blind_side(root)
+        stands = _butted_corner(root, self.blind_side)
+        if stands is not None:
+            # Two cabinets already in the corner: the settings a corner
+            # gets when its second cabinet is placed.
+            blind, placed, side = stands
+            return bpy.ops.hb_face_frame.set_blind_corner_void_amount(
+                'INVOKE_DEFAULT', blind_cabinet_name=blind.name,
+                current_cabinet_name=placed.name, blind_side=side)
         self._seed(root)
         return context.window_manager.invoke_props_dialog(self, width=420)
 
@@ -8044,7 +8137,10 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
         for label, name in (("Blind Side:", 'blind_side'),
                             (partner and f"Pair with {partner[0].name}:",
                              'pair'),
-                            ("Void Amount:", 'void_amount'),
+                            (partner and "Void Corner:",
+                             'match_cabinet_depth'),
+                            (not (partner and self.match_cabinet_depth)
+                             and "Void Amount:", 'void_amount'),
                             ("Blind Amount:", 'blind_amount'),
                             ("Exposed Blind Stile Width:",
                              'blind_stile_width'),
@@ -8076,6 +8172,7 @@ class hb_face_frame_OT_make_blind_corner(bpy.types.Operator):
                 void_amount=self.void_amount,
                 blind_stile_width=self.blind_stile_width,
                 placed_stile_width=self.placed_stile_width,
+                match_depth=self.match_cabinet_depth,
                 cover_floor=self.cover_floor,
                 cover_ceiling=self.cover_ceiling):
             return {'FINISHED'}
@@ -8135,7 +8232,8 @@ class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
 
         cur = _blind_corner_current_settings(blind_obj, placed_obj, side)
         self.match_cabinet_depth = cur['match_depth']
-        self.void_amount = cur['void_amount']
+        live = _live_void(blind_obj, side)
+        self.void_amount = cur['void_amount'] if live is None else live
         self.blind_stile_width = cur['blind_stile_width']
         self.placed_stile_width = cur['placed_stile_width']
         self.cover_floor = cur['cover_floor']
