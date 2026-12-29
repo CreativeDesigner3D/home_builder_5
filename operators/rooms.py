@@ -7,6 +7,11 @@ from ..units import copy_unit_settings
 # ROOM MANAGEMENT OPERATORS
 # =============================================================================
 
+# Called with each room Create Room makes, once it is set up and still
+# empty, so an add-on built on this one can finish it.
+ROOM_CREATED_HOOKS = []
+
+
 class home_builder_OT_create_room(bpy.types.Operator):
     bl_idname = "home_builder.create_room"
     bl_label = "Create Room"
@@ -112,6 +117,12 @@ class home_builder_OT_create_room(bpy.types.Operator):
                     and hb_utils.is_room_scene(scene)):
                 scene['IS_ROOM_SCENE'] = True
         
+        for hook in list(ROOM_CREATED_HOOKS):
+            try:
+                hook(new_scene)
+            except Exception as exc:
+                print(f"Home Builder: room hook failed: {exc}")
+
         self.report({'INFO'}, f"Created room: {self.room_name}")
         return {'FINISHED'}
 
@@ -1074,6 +1085,15 @@ def _copy_room_settings(source, target):
             source.hb_face_frame.top_drawer_opening_height)
     except Exception:
         pass
+    # Its frameless cabinets came from these sizes; more go in beside them.
+    for ident in ('base_cabinet_depth', 'tall_cabinet_depth',
+                  'upper_cabinet_depth'):
+        try:
+            if source.hb_frameless.is_property_set(ident):
+                setattr(target.hb_frameless, ident,
+                        getattr(source.hb_frameless, ident))
+        except Exception:
+            pass
     copy_unit_settings(source, target)
     ts_src, ts_dst = source.tool_settings, target.tool_settings
     for ident in ('snap_elements', 'use_snap', 'snap_target',
