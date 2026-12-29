@@ -18,7 +18,10 @@ Pull-outs behind a door front:
                       ``bin`` [width, depth, height] as placed,
                       ``bins`` 1 or 2, ``layout`` 'side' (side by side)
                       or 'tandem' (one behind the other). ``lid``
-                      covers the front (or left) bin with a green lid.
+                      covers the front (or left) bin with a green lid,
+                      ``lid_size`` [long, short, thick] its real size.
+                      ``steel_can`` [w, d, h] stands a stainless can in
+                      place of the last bin.
 - hamper_pullout:     ``style`` 'standard' (wood deck with a polymer
                       hamper and its lid, ``hamper`` [w, d, h]) or
                       'custom' (wood frame with perforated panels).
@@ -222,12 +225,26 @@ def _lay_out(x0, x1, y0, y1, size, count, layout, gap=inch(0.5)):
             for i in range(count)]
 
 
-LID_T = inch(0.5)
+LID_T = inch(0.5)             # a lid's height above the container
+LIP = inch(0.18)              # a container's rolled lip, each side
 
 
-def _bin_lid(bm, spots, top):
-    """A flat lid over the first container, its rim lapping the lip."""
+def _bin_lid(bm, spots, top, size=None):
+    """A flat lid over the first container, its rim lapping the lip. A
+    lid of a given ``size`` (long, short, thick) lies the way the
+    container does and drops into its rim, standing LID_T above it."""
     cx, cy, w, d = spots[0]
+    if size:
+        long, short, thick = (inch(v) for v in size)
+        lw, ld = (long, short) if w > d else (short, long)
+        lw, ld = min(lw, w + 2 * LIP), min(ld, d + 2 * LIP)
+        inset = inch(0.3)
+        z1 = top + LID_T
+        _loft(bm, cx, cy, [(lw, ld, z1 - thick),
+                           (lw, ld, z1 - LID_T * 0.4),
+                           (lw - inset, ld - inset, z1)],
+              inch(1.0), MI_GREEN)
+        return
     lap = inch(0.3)
     _loft(bm, cx, cy, [(w + 2 * lap, d + 2 * lap, top),
                        (w + 2 * lap, d + 2 * lap, top + LID_T * 0.6),
@@ -282,10 +299,19 @@ def _wire_frame(bm, x0, x1, y0, y1, z0, height, posts=True):
         _bar(bm, (x, y1, z0), (x, y1, zt))
 
 
-def _tubs(bm, spots, floor, height, params):
+def _tubs(bm, spots, floor, height, params, room=None):
     """The containers standing on the deck. A compost container takes the
-    place of the last one."""
+    place of the last one, and so does a stainless one, which keeps its
+    own size where the unit has room for it."""
+    steel = _triple(params, 'steel_can', ()) if params.get('steel_can') else ()
     for i, (cx, cy, sw, sd) in enumerate(spots):
+        if steel and i == len(spots) - 1:
+            a, b = sorted(inch(v) for v in steel[:2])
+            cw, cd = (b, a) if sw > sd else (a, b)
+            _tub(bm, cx, cy, floor, min(cw - 2 * LIP, sw),
+                 min(cd - 2 * LIP, sd), min(inch(steel[2]), room or height),
+                 MI_STEEL)
+            continue
         compost = params.get('compost') and i == len(spots) - 1
         _tub(bm, cx, cy, floor, sw, sd,
              height * 0.85 if compost else height,
@@ -319,9 +345,10 @@ def _build_trash_pullout(bm, w, d, h, params):
         floor = base + ROD / 2
         spots = _lay_out(x0 + inch(0.3), x1 - inch(0.3), y0 + inch(0.3),
                          y1 - inch(0.3), (bw, bd), count, layout)
-        _tubs(bm, spots, floor, min(bh, h - floor), params)
+        _tubs(bm, spots, floor, min(bh, h - floor), params, h - floor)
         if params.get('lid'):
-            _bin_lid(bm, spots, floor + min(bh, h - floor))
+            _bin_lid(bm, spots, floor + min(bh, h - floor),
+                     params.get('lid_size'))
         return True
     if style == 'top_deck':
         # Deck at the top on side-mount slides; the bins hang through.
@@ -349,9 +376,10 @@ def _build_trash_pullout(bm, w, d, h, params):
     x0, x1, y0, y1, floor = _deck_box(bm, w, d, side_h, front_h)
     spots = _lay_out(x0 + inch(0.25), x1 - inch(0.25), y0 + inch(0.25),
                      y1 - inch(0.25), (bw, bd), count, layout)
-    _tubs(bm, spots, floor, min(bh, h - floor), params)
+    _tubs(bm, spots, floor, min(bh, h - floor), params, h - floor)
     if params.get('lid'):
-        _bin_lid(bm, spots, floor + min(bh, h - floor))
+        _bin_lid(bm, spots, floor + min(bh, h - floor),
+                 params.get('lid_size'))
     return True
 
 
