@@ -602,6 +602,49 @@ def recalculate_support_frame(obj):
     recalculate_product(support_frame_root(obj))
 
 
+# The least a frame's band can be.
+SUPPORT_FRAME_MIN_BAND = inch(0.75)
+
+
+def support_frame_band(root):
+    """Height of the frame itself: its rails, without the legs."""
+    return float(GeoNodeCage(root).get_input('Dim Z') or 0.0)
+
+
+def support_frame_band_bottom(root):
+    """Floor to the underside of the band: the clearance for a chair."""
+    return float(root.matrix_world.translation.z)
+
+
+def support_frame_height(root):
+    """Overall height, floor to the top of the frame."""
+    return support_frame_band_bottom(root) + support_frame_band(root)
+
+
+def set_support_frame_height(root, value):
+    """Move the top of the frame to ``value`` off the floor. The band
+    keeps its height and the legs are cut to reach the floor."""
+    value = max(float(value), support_frame_band(root))
+    dz = value - support_frame_height(root)
+    if abs(dz) <= 1e-7:
+        return
+    root.location.z += dz
+    root['Leg Height'] = value
+    bpy.context.view_layer.update()
+
+
+def set_support_frame_band(root, value):
+    """Make the band ``value`` high, its top staying where it is."""
+    band = support_frame_band(root)
+    value = min(max(float(value), SUPPORT_FRAME_MIN_BAND),
+                max(support_frame_height(root), band))
+    if abs(value - band) <= 1e-7:
+        return
+    GeoNodeCage(root).set_input('Dim Z', value)
+    root.location.z += band - value
+    bpy.context.view_layer.update()
+
+
 # The Leg Style the frame's legs were last built in, so a style picked
 # anywhere (the prompts dialog, the inspector, a script) is noticed.
 LEG_STYLE_BUILT_KEY = 'hb_leg_style_built'

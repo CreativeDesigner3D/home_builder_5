@@ -37,6 +37,11 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         name="Height Off Floor",
         description="How high the bottom of the product sits off the floor",
         unit='LENGTH', precision=5)  # type: ignore
+    band_height: bpy.props.FloatProperty(
+        name="Band Height",
+        description="Height of the frame itself, without its legs. The top "
+                    "of the frame stays where it is",
+        unit='LENGTH', precision=5, min=0.0)  # type: ignore
     top_return: bpy.props.BoolProperty(
         name="Top Return",
         description="A return closing the filler over its top. One comes "
@@ -144,9 +149,28 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             self._front_setback = types_products.product_front_setback(product_bp)
             self.depth = self.product.get_input('Dim Y') - self._front_setback
         self.height_off_floor = product_bp.matrix_world.translation.z
+        if self.part_type == 'SUPPORT_FRAME':
+            self._read_support_frame(product_bp)
 
         wm = context.window_manager
         return wm.invoke_props_dialog(self, width=350)
+
+    def _read_support_frame(self, obj):
+        self.height = types_products.support_frame_height(obj)
+        self.band_height = types_products.support_frame_band(obj)
+        self.height_off_floor = types_products.support_frame_band_bottom(obj)
+
+    def _size_support_frame(self, obj):
+        """Height is floor to top and the band has a height of its own;
+        only what was changed in the dialog is written."""
+        tol = 1e-6
+        if abs(self.band_height
+               - types_products.support_frame_band(obj)) > tol:
+            types_products.set_support_frame_band(obj, self.band_height)
+        if abs(self.height
+               - types_products.support_frame_height(obj)) > tol:
+            types_products.set_support_frame_height(obj, self.height)
+        self._read_support_frame(obj)
 
     @staticmethod
     def _follow_material(obj):
@@ -179,7 +203,10 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
             eb.refresh_banding(obj)
         else:
             self.product.set_input('Dim X', self.width)
-            self.product.set_input('Dim Z', self.height)
+            if self.part_type == 'SUPPORT_FRAME':
+                self._size_support_frame(self.product.obj)
+            else:
+                self.product.set_input('Dim Z', self.height)
             if self.part_type == 'CORNER_FILLER':
                 for key, value, was in (
                         (types_products.TOP_RETURN_KEY, self.top_return, False),
@@ -262,13 +289,23 @@ class hb_frameless_OT_product_prompts(bpy.types.Operator):
         row.label(text="Height:")
         row.prop(self, 'height', text="")
 
+        if self.part_type == 'SUPPORT_FRAME':
+            row = col.row(align=True)
+            row.label(text="Band Height:")
+            row.prop(self, 'band_height', text="")
+
         row = col.row(align=True)
         row.label(text="Depth:")
         row.prop(self, 'depth', text="")
 
         row = col.row(align=True)
-        row.label(text="Height Off Floor:")
-        row.prop(self, 'height_off_floor', text="")
+        if self.part_type == 'SUPPORT_FRAME':
+            row.label(text="Floor to Bottom of Band:")
+            row.label(text=units.unit_to_string(
+                context.scene.unit_settings, self.height_off_floor))
+        else:
+            row.label(text="Height Off Floor:")
+            row.prop(self, 'height_off_floor', text="")
 
         # --- Product-specific properties ---
         if self.part_type == 'FLOATING_SHELF':

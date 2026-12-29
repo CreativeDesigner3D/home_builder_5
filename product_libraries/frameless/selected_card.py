@@ -1197,7 +1197,8 @@ def _register_schemas():
         'name': _name_prop(),
         'width': P.node_input('Dim X'),
         'depth': _product_depth(),
-        'height': P.node_input('Dim Z'),
+        'height': _product_height(),
+        'band_height': _support_frame_band(),
         'height_off_floor': P.height_off_floor(),
         'top_off_floor': _top_off_floor(),
         'top_return': _filler_top_return(),
@@ -1400,6 +1401,48 @@ OPENING_FOLDS = (
         )}),
 )
 
+def _support_frame(owner):
+    return owner.id_data.get('PART_TYPE') == 'SUPPORT_FRAME'
+
+
+def _not_support_frame(owner):
+    return not _support_frame(owner)
+
+
+def _product_height():
+    """A product's height; a support frame's is floor to top."""
+    from ...operators import prop_proxy
+    plain = prop_proxy.node_input('Dim Z')
+
+    def get(obj):
+        if obj.get('PART_TYPE') == 'SUPPORT_FRAME':
+            from . import types_products
+            return types_products.support_frame_height(obj)
+        return plain.get(obj)
+
+    def set(obj, value):
+        if obj.get('PART_TYPE') == 'SUPPORT_FRAME':
+            from . import types_products
+            types_products.set_support_frame_height(obj, value)
+        else:
+            plain.set(obj, value)
+    return prop_proxy.computed(get, set, unit='LENGTH', precision=4,
+                               hard_min=0.0)
+
+
+def _support_frame_band():
+    from ...operators import prop_proxy
+    from . import types_products
+    return prop_proxy.computed(types_products.support_frame_band,
+                               types_products.set_support_frame_band,
+                               unit='LENGTH', precision=4, hard_min=0.0)
+
+
+def _band_bottom_text(owner):
+    from . import types_products
+    return _dist(types_products.support_frame_band_bottom(owner.id_data))
+
+
 PRODUCT_FIELDS = (
     ('text', 'name', "Name"),
     # An angled corner filler is sized by its two faces; its cage width
@@ -1409,7 +1452,12 @@ PRODUCT_FIELDS = (
     ('distance', 'right_width', "Right Width", {'when': _angled_filler}),
     ('distance', 'height', "Height"),
     ('distance', 'depth', "Depth", {'when': _not_angled_filler}),
-    ('distance', 'height_off_floor', "Above Floor"),
+    # A support frame stands on the floor: its band is sized on its own,
+    # and what is clear under it is shown.
+    ('distance', 'band_height', "Band Height", {'when': _support_frame}),
+    ('value', _band_bottom_text, "Floor to Band", {'when': _support_frame}),
+    ('distance', 'height_off_floor', "Above Floor",
+     {'when': _not_support_frame}),
     ('distance', 'top_off_floor', "Top Above Floor",
      {'when': _upper_scribe_filler}),
     ('bool', 'top_return', "Top Return", {'when': _scribe_filler}),
