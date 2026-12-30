@@ -1754,6 +1754,154 @@ def ensure_dimension_text_gap(ng):
     _invalidate_input_cache(ng)
 
 
+DIMENSION_UPRIGHT_GAP_NODE = 'Upright Text Gap'
+
+
+def ensure_dimension_upright_gap(ng):
+    """Size the gap in a vertical dimension's line from its text height.
+
+    The line opens by the measured value's width. That is right when the
+    text reads along the line, but on a vertical dimension whose text
+    reads across it the gap came out as tall as the text is wide, and a
+    short dimension lost its line. There the gap is twice the text's
+    height, centred on the text wherever it has been slid along the line.
+    Horizontal and slanted dimensions, text aligned to the line and text
+    set beside it are untouched, and the gap round additional text
+    (ensure_dimension_text_gap, added here first when missing) still
+    applies. Idempotent; leaves an unexpected topology alone.
+    """
+    if ng is None or ng.nodes.get(DIMENSION_UPRIGHT_GAP_NODE):
+        return
+    ensure_dimension_text_gap(ng)
+    scales = [ng.nodes.get(DIMENSION_TEXT_GAP_SCALE_NODE),
+              ng.nodes.get(DIMENSION_TEXT_GAP_SCALE_NODE + ' End')]
+    pts = ng.nodes.get('Reroute.012')
+    value = ng.nodes.get('Transform')
+    arm_len = ng.nodes.get('Math.024')
+    gi = next((n for n in ng.nodes if n.type == 'GROUP_INPUT'), None)
+    if not all((*scales, pts, value, arm_len, gi)):
+        return
+    if not all(s.inputs['X'].links for s in scales):
+        return
+    reach_in = next((s for s in arm_len.inputs if s.links), None)
+    names = ('Align Text To Curve', 'Offset Text From Line',
+             'Offset Text X Amount')
+    if reach_in is None or any(n not in gi.outputs for n in names):
+        return
+    aligned, beside, slid = (gi.outputs[n] for n in names)
+    x0 = scales[0].location.x
+    y0 = scales[0].location.y - 1200
+    L = ng.links.new
+
+    def node(kind, dx, dy, **attrs):
+        n = ng.nodes.new(kind)
+        n.location = (x0 + dx, y0 + dy)
+        for k, v in attrs.items():
+            setattr(n, k, v)
+        return n
+
+    def math(op, dx, dy, a, b=None):
+        n = node('ShaderNodeMath', dx, dy, operation=op)
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L(v, n.inputs[i])
+        return n.outputs[0]
+
+    def switch(kind, dx, dy, test, off, on):
+        n = node('GeometryNodeSwitch', dx, dy, input_type=kind)
+        L(test, n.inputs['Switch'])
+        L(off, n.inputs['False'])
+        L(on, n.inputs['True'])
+        return n
+
+    # The dimension line: length and direction.
+    pos = node('GeometryNodeInputPosition', -2400, -100)
+    ends = []
+    for i, index in enumerate((0, 2)):
+        n = node('GeometryNodeSampleIndex', -2200, -200 * i,
+                 data_type='FLOAT_VECTOR', domain='POINT')
+        L(pts.outputs[0], n.inputs['Geometry'])
+        L(pos.outputs[0], n.inputs['Value'])
+        n.inputs['Index'].default_value = index
+        ends.append(n.outputs[0])
+    span = node('ShaderNodeVectorMath', -2000, -100, operation='SUBTRACT')
+    L(ends[1], span.inputs[0])
+    L(ends[0], span.inputs[1])
+    size = node('ShaderNodeVectorMath', -1800, -250, operation='LENGTH')
+    L(span.outputs[0], size.inputs[0])
+    length = size.outputs['Value']
+    unit = node('ShaderNodeVectorMath', -1800, -100, operation='NORMALIZE')
+    L(span.outputs[0], unit.inputs[0])
+    way = node('ShaderNodeSeparateXYZ', -1600, -100)
+    L(unit.outputs[0], way.inputs[0])
+
+    # Upright text on a vertical line: 1, else 0.
+    upright = math('LESS_THAN', -1400, 0,
+                   math('ABSOLUTE', -1500, 0, way.outputs['X']), 0.02)
+    upright = math('MULTIPLY', -1200, 0, upright,
+                   math('SUBTRACT', -1400, -150, 1.0, aligned))
+    upright = math('MULTIPLY', -1000, 0, upright,
+                   math('SUBTRACT', -1200, -150, 1.0, beside))
+    upright = math('MULTIPLY', -800, 0, upright,
+                   math('GREATER_THAN', -1000, -150, length, 1e-6))
+    test = node('FunctionNodeCompare', -600, 0, data_type='FLOAT',
+                operation='GREATER_THAN')
+    L(upright, test.inputs['A'])
+    test.inputs['B'].default_value = 0.5
+    test.name = test.label = DIMENSION_UPRIGHT_GAP_NODE
+    test = test.outputs['Result']
+
+    # The value as it prints, about its anchor on the line.
+    real = node('GeometryNodeRealizeInstances', -2200, -500)
+    L(value.outputs['Geometry'], real.inputs['Geometry'])
+    box = node('GeometryNodeBoundBox', -2000, -500)
+    if 'Use Radius' in box.inputs:
+        box.inputs['Use Radius'].default_value = False
+    L(real.outputs['Geometry'], box.inputs['Geometry'])
+    low = node('ShaderNodeSeparateXYZ', -1800, -450)
+    L(box.outputs['Min'], low.inputs[0])
+    high = node('ShaderNodeSeparateXYZ', -1800, -600)
+    L(box.outputs['Max'], high.inputs[0])
+    # Half of a gap twice the text's height.
+    half = math('SUBTRACT', -1600, -500, high.outputs['Y'], low.outputs['Y'])
+    middle = math('MULTIPLY', -1400, -650,
+                  math('ADD', -1600, -650, high.outputs['Y'],
+                       low.outputs['Y']), 0.5)
+    middle = math('ADD', -1000, -500,
+                  math('MULTIPLY', -1200, -650, middle, way.outputs['Y']),
+                  math('ADD', -1200, -500, slid,
+                       math('MULTIPLY', -1400, -500, length, 0.5)))
+    reach = (math('SUBTRACT', -800, -400, middle, half),
+             math('SUBTRACT', -600, -550, length,
+                  math('ADD', -800, -550, middle, half)))
+
+    # Both arms are the same quad; on an upright dimension it runs the
+    # whole line and each arm is scaled back to its side of the gap.
+    whole = switch('FLOAT', -400, 150, test,
+                   reach_in.links[0].from_socket, length)
+    L(whole.outputs[0], reach_in)
+    for i, (scale, far) in enumerate(zip(scales, reach)):
+        y = -300 - 250 * i
+        kept = math('DIVIDE', -200, y,
+                    math('MAXIMUM', -400, y, far, 0.0), length)
+        now = scale.inputs['X'].links[0].from_socket
+        pick = switch('FLOAT', 200, y, test, now,
+                      math('MINIMUM', 0, y, now, kept))
+        L(pick.outputs[0], scale.inputs['X'])
+    _invalidate_input_cache(ng)
+
+
+def ensure_all_dimension_upright_gaps():
+    """ensure_dimension_upright_gap on every dimension node group."""
+    for ng in bpy.data.node_groups:
+        if ng.name.startswith('GeoNodeDimension'):
+            ensure_dimension_upright_gap(ng)
+
+
 def remove_dimension_text_gap(ng):
     """Undo ensure_dimension_text_gap on a node group: each arm feeds
     its consumers directly again and the added nodes are deleted. The
@@ -1854,6 +2002,7 @@ class GeoNodeDimension(GeoNodeObject):
             bpy.data.node_groups.get('GeoNodeDimension'))
         remove_dimension_text_gap(dimension_node_group(self.obj))
         ensure_dimension_text_gap(dimension_node_group(self.obj))
+        ensure_dimension_upright_gap(dimension_node_group(self.obj))
         self.obj['IS_2D_ANNOTATION'] = True
         self.obj['IS_DIMENSION'] = True  
         self.obj['MENU_ID'] = 'HOME_BUILDER_MT_dimension_commands'  # right-click commands (ui/menus.py)

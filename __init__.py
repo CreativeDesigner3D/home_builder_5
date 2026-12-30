@@ -121,6 +121,7 @@ def load_file_post(scene):
     try:
         from . import hb_types
         hb_types.remove_all_dimension_text_gaps()
+        hb_types.ensure_all_dimension_upright_gaps()
     except Exception:
         traceback.print_exc()
     try:
