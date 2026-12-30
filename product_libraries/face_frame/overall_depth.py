@@ -60,8 +60,13 @@ def offered(cab):
 
 def own_back_optional(cab):
     """True when the cabinet's own back can be left out: its applied back
-    closes the box."""
+    closes the box, and nothing below the box hangs on the back."""
     from . import solver_face_frame as solver
+    if cab.cabinet_type == 'UPPER' and any(
+            getattr(cab, name, False) for name in (
+                'extend_sides_down', 'extend_left_end_down',
+                'extend_right_end_down')):
+        return False
     return (cab.back_finished_end_condition in solver.CLOSING_BACKS
             and not solver.is_floating_vanity(cab)
             and applies(cab.id_data))
