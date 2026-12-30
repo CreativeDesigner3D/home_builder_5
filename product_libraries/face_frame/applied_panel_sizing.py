@@ -402,6 +402,18 @@ _PANEL_NOTCH_ROUTE_DEPTH = 2.0 * _PANEL_PART_THICKNESS
 # Set on paneled-end members drawn as trimmed boxes (see
 # props_hb_face_frame.trim_inset_frame_members).
 _INSET_FRAME_MEMBER_TAG = 'HB_INSET_FRAME_MEMBER'
+# [vertices, faces] of that box; the member's profile strips follow it.
+_INSET_FRAME_BOX_KEY = 'HB_INSET_FRAME_BOX'
+
+
+def _drawn_box(part_obj):
+    """(vertices, faces) of a drawn member's box, without the profile
+    strips that follow it in the mesh."""
+    me = part_obj.data
+    box = part_obj.get(_INSET_FRAME_BOX_KEY)
+    if box is None:
+        return len(me.vertices), len(me.polygons)
+    return int(box[0]), int(box[1])
 
 
 def _drawn_end_overhang(part_obj, at_max):
@@ -417,7 +429,7 @@ def _drawn_end_overhang(part_obj, at_max):
         length = float(hb_types.GeoNodeCutpart(part_obj).get_input('Length'))
     except Exception:
         return 0.0
-    xs = [v.co.x for v in part_obj.data.vertices]
+    xs = [v.co.x for v in part_obj.data.vertices[:_drawn_box(part_obj)[0]]]
     return max(0.0, (max(xs) - length) if at_max else -min(xs))
 
 
@@ -436,10 +448,16 @@ def apply_drawn_end_cut(rail_obj):
         return
     cut = rail_obj.get(_DRAWN_END_CUT_KEY)
     me = rail_obj.data
-    if cut is None and len(me.vertices) == 8:
+    box_v, box_f = _drawn_box(rail_obj)
+    if cut is None and box_v == 8:
         return
-    lo = [min(v.co[i] for v in me.vertices) for i in range(3)]
-    hi = [max(v.co[i] for v in me.vertices) for i in range(3)]
+    box = [tuple(v.co) for v in me.vertices[:box_v]]
+    # The profile strips stay as they are.
+    strip_v = [tuple(v.co) for v in me.vertices[box_v:]]
+    strip_f = [tuple(i - box_v for i in p.vertices)
+               for p in me.polygons[box_f:]]
+    lo = [min(v[i] for v in box) for i in range(3)]
+    hi = [max(v[i] for v in box) for i in range(3)]
     if cut is not None and lo[0] < cut[0] < hi[0] and 0.0 < cut[1] < hi[1]:
         outline = [(cut[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]),
                    (lo[0], hi[1]), (lo[0], cut[1]), (cut[0], cut[1])]
@@ -456,14 +474,21 @@ def apply_drawn_end_cut(rail_obj):
     import bmesh
     bm = bmesh.new()
     bm.from_mesh(me)
+    if strip_f:
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=bm.faces[box_f:], context='FACES')
     inward = bm.calc_volume(signed=True) < 0.0
     bm.free()
     if me.users > 1:
         rail_obj.data = me = me.copy()
     me.clear_geometry()
-    me.from_pydata(verts, [], faces)
     if inward:
-        me.flip_normals()
+        faces = [f[::-1] for f in faces]
+    if _INSET_FRAME_BOX_KEY in rail_obj:
+        rail_obj[_INSET_FRAME_BOX_KEY] = [len(verts), len(faces)]
+    faces += [tuple(i + len(verts) for i in f) for f in strip_f]
+    verts += strip_v
+    me.from_pydata(verts, [], faces)
     attr = (me.attributes.get('material_index')
             or me.attributes.new('material_index', 'INT', 'FACE'))
     attr.data.foreach_set('value', [0] * len(faces))
@@ -1664,6 +1689,20 @@ def _detect_door_mid_rails(cab_obj, source_bay_obj, panel_bay_obj):
         if length is None or length <= 0:
             continue
 
+        # A frame set on the door itself (Set Door Frame) places its own
+        # mid rails, or none.
+        own = _locked_door_mid_rails(door_obj, door_style, length)
+        if own is not None:
+            bottom = _z_in_cabinet(door_obj, cab_obj)
+            for z, height in own:
+                rail_z = bottom + z
+                found.setdefault(round(rail_z, 5), {
+                    'z_bottom': max(0.0, rail_z - _panel_bay_z(
+                        cab_obj, panel_bay_obj)),
+                    'splitter_width': height,
+                })
+            continue
+
         auto = auto_allowed and length > _AUTO_MID_RAIL_DOOR_HEIGHT
         if not (auto or door_style.add_mid_rail):
             continue
@@ -1677,11 +1716,7 @@ def _detect_door_mid_rails(cab_obj, source_bay_obj, panel_bay_obj):
 
         # Door bottom Z in cab-local coords - parent-chain walk
         # (door's local origin sits at its bottom edge).
-        door_bottom_cab = 0.0
-        o = door_obj
-        while o is not None and o is not cab_obj:
-            door_bottom_cab += o.location.z
-            o = o.parent
+        door_bottom_cab = _z_in_cabinet(door_obj, cab_obj)
         rail_bottom_cab = (
             door_bottom_cab + rail_center_in_door - mid_rail_width / 2.0
         )
@@ -1695,6 +1730,40 @@ def _detect_door_mid_rails(cab_obj, source_bay_obj, panel_bay_obj):
             'splitter_width': mid_rail_width,
         }
     return list(found.values())
+
+
+def _z_in_cabinet(obj, cab_obj):
+    """obj's origin height in the cabinet, summed up the parent chain."""
+    z = 0.0
+    while obj is not None and obj is not cab_obj:
+        z += obj.location.z
+        obj = obj.parent
+    return z
+
+
+def _locked_door_mid_rails(door_obj, door_style, length):
+    """[(bottom from the door's bottom edge, height)] of the mid rails a
+    door carries by its own locked frame, or None when it follows its
+    style."""
+    from ..common import door_builder
+    from .props_hb_face_frame import _front_frame_store
+    store = _front_frame_store(door_obj)
+    if not store.get('HB_FRAME_FRAME_LOCKED'):
+        return None
+    part = hb_types.GeoNodeCutpart(door_obj)
+    try:
+        width = part.get_input('Width')
+        thickness = part.get_input('Thickness')
+    except Exception:
+        return None
+    plan = door_style.front_build_plan(width, length, thickness,
+                                       frame_store=store,
+                                       front_stamps=door_obj)
+    if plan['too_small']:
+        return []
+    return [(p['z'][0] * length + p['z'][1], p['h'][0] * length + p['h'][1])
+            for p in door_builder.door_layout(plan['info'])
+            if p['key'] == 'mid_rail']
 
 
 def _read_cutpart_length(door_obj):

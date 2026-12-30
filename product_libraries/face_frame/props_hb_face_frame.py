@@ -5826,6 +5826,8 @@ def _clear_styled_inset_panel(panel_obj):
         del panel_obj['HB_STATIC_TEXTURED']
     if INSET_PANEL_STRIP_KEY in panel_obj:
         del panel_obj[INSET_PANEL_STRIP_KEY]
+    if INSET_PANEL_STRIP_MESH_KEY in panel_obj:
+        del panel_obj[INSET_PANEL_STRIP_MESH_KEY]
     panel_obj.data.clear_geometry()
     cut = _front_cutpart_mod(panel_obj)
     if cut is not None:
@@ -5917,8 +5919,9 @@ def style_inset_panel(panel_obj, door_style):
                 thickness=p_th, y_inset=setback)
     # On a frame made only of inset panels (a paneled end) the profile
     # is the stiles' and rails' inside edge, as on the door: the strip
-    # runs on the members (trim_inset_frame_members cuts their faces
-    # back by its width) and the panel stays flat at the opening size.
+    # is part of the members (trim_inset_frame_members cuts their faces
+    # back by its width and adds each its own side of the strip) and the
+    # panel stays flat at the opening size.
     on_members = lr is not None and _inset_frame_root(panel_obj) is not None
     if on_members:
         ws = (0.0 if secs['inner_scope'] == 'RAILS'
@@ -5929,6 +5932,8 @@ def style_inset_panel(panel_obj, door_style):
         panel_obj[INSET_PANEL_STRIP_KEY] = (ws, wr)
     elif INSET_PANEL_STRIP_KEY in panel_obj:
         del panel_obj[INSET_PANEL_STRIP_KEY]
+    if INSET_PANEL_STRIP_MESH_KEY in panel_obj:
+        del panel_obj[INSET_PANEL_STRIP_MESH_KEY]
     verts, faces, slots = [], [], []
     built = False
     if panel_sec is not None:
@@ -5944,7 +5949,16 @@ def style_inset_panel(panel_obj, door_style):
                       (x1, y1, z1), (x0, y1, z1)])
         faces.extend([(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4),
                       (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
-    if lr is not None:
+    if on_members:
+        strip = []
+        if door_builder._emit_strip_rings(strip, [], [], cell, frame_th,
+                                          lr, ls,
+                                          scope=secs['inner_scope']):
+            panel_obj[INSET_PANEL_STRIP_MESH_KEY] = {
+                'sides': 'TB' if secs['inner_scope'] == 'RAILS' else 'BRTL',
+                'panel': [len(verts), len(faces)],
+                'verts': [c for v in strip for c in v]}
+    elif lr is not None:
         door_builder._emit_strip_rings(verts, faces, slots, cell, frame_th,
                                        lr, ls, scope=secs['inner_scope'])
     me = panel_obj.data
@@ -5965,6 +5979,11 @@ def style_inset_panel(panel_obj, door_style):
 
 
 INSET_PANEL_STRIP_KEY = 'HB_INSET_PANEL_STRIP'
+# The profile strip around the panel, in the panel's own space: the sides
+# it has, in order (B, R, T, L as the front is seen), their points (two
+# section loops a side, one at each end), and the panel's own vertex and
+# face counts.
+INSET_PANEL_STRIP_MESH_KEY = 'HB_INSET_PANEL_STRIP_MESH'
 INSET_FRAME_MEMBER_TAG = 'HB_INSET_FRAME_MEMBER'
 _INSET_FRAME_MEMBER_ROLES = _FRAME_ROLES + ('BAY_MID_RAIL', 'BAY_MID_STILE')
 _INSET_FRAME_FRONT_ROLES = ('DOOR', 'PULLOUT_FRONT', 'DOOR_LOOK_FRONT',
@@ -6011,10 +6030,71 @@ def _cutpart_box(obj, to_root):
             tuple(max(p[i] for p in pts) for i in range(3)))
 
 
+def _panel_strip_sides(panel_obj):
+    """[(side, points)] of the profile strip stored on an inset panel;
+    each side's points are the section loop at one end, then the other."""
+    rec = panel_obj.get(INSET_PANEL_STRIP_MESH_KEY)
+    if rec is None:
+        return []
+    flat = list(rec['verts'])
+    pts = [tuple(flat[i:i + 3]) for i in range(0, len(flat), 3)]
+    sides = rec['sides']
+    size = len(pts) // len(sides)
+    return [(s, pts[i * size:(i + 1) * size]) for i, s in enumerate(sides)]
+
+
+def _strip_side_faces(pts, base):
+    """Faces of one side of a profile strip, closed at both mitres and
+    facing out: ``pts`` are its points, half of them at each end, the
+    first at index ``base``."""
+    n = len(pts) // 2
+    a, b = base, base + n
+    faces = [(a + k, a + (k + 1) % n, b + (k + 1) % n, b + k)
+             for k in range(n)]
+    faces.append(tuple(reversed(range(a, a + n))))
+    faces.append(tuple(range(b, b + n)))
+    volume = 0.0
+    for f in faces:
+        x0, y0, z0 = pts[f[0] - base]
+        for i, j in zip(f[1:], f[2:]):
+            x1, y1, z1 = pts[i - base]
+            x2, y2, z2 = pts[j - base]
+            volume += (x0 * (y1 * z2 - z1 * y2) - y0 * (x1 * z2 - z1 * x2)
+                       + z0 * (x1 * y2 - y1 * x2))
+    if volume < 0.0:
+        faces = [f[::-1] for f in faces]
+    return faces
+
+
+def _keep_strip_on_panel(panel_obj, sides):
+    """Draw the given strip sides with the panel: the ones no stile or
+    rail took. None left leaves the panel alone."""
+    rec = panel_obj.get(INSET_PANEL_STRIP_MESH_KEY)
+    if rec is None:
+        return
+    me = panel_obj.data
+    nv, nf = list(rec['panel'])
+    if not sides and len(me.vertices) == nv:
+        return
+    verts = [tuple(v.co) for v in me.vertices[:nv]]
+    faces = [tuple(p.vertices) for p in me.polygons[:nf]]
+    for _side, pts in sides:
+        faces += _strip_side_faces(pts, len(verts))
+        verts += pts
+    me.clear_geometry()
+    me.from_pydata(verts, [], faces)
+    attr = (me.attributes.get('material_index')
+            or me.attributes.new('material_index', 'INT', 'FACE'))
+    attr.data.foreach_set('value', [0] * len(faces))
+    me.update()
+
+
 def _restore_inset_frame_member(obj):
     if INSET_FRAME_MEMBER_TAG not in obj:
         return
     del obj[INSET_FRAME_MEMBER_TAG]
+    if INSET_FRAME_BOX_KEY in obj:
+        del obj[INSET_FRAME_BOX_KEY]
     if 'HB_STATIC_TEXTURED' in obj:
         del obj['HB_STATIC_TEXTURED']
     obj.data.clear_geometry()
@@ -6027,8 +6107,9 @@ def _restore_inset_frame_member(obj):
 def trim_inset_frame_members(root):
     """Build a paneled end's stiles and rails like a door's: where a
     member edge faces a styled inset panel it is cut back by the
-    panel's profile width (the profile strip runs there), and a member
-    end butting such an edge reaches into it, so the members still
+    panel's profile width and takes that side of the profile strip as
+    its own edge, mitred at the corners, and a member end butting such
+    an edge reaches into it, so the members still
     tile the frame. Only the display changes: each member keeps its
     cutpart size (the door style's full width, profile included), drawn
     as a static box. Members go back to their cutpart display when the
@@ -6037,6 +6118,7 @@ def trim_inset_frame_members(root):
     from .applied_panel_sizing import apply_drawn_end_cut
     from mathutils import Vector
     eps = 1e-5
+    built_members = set()
     members = [o for o in root.children_recursive
                if 'CABINET_PART' in o and o.type == 'MESH'
                and o.get('hb_part_role') in _INSET_FRAME_MEMBER_ROLES]
@@ -6047,6 +6129,8 @@ def trim_inset_frame_members(root):
     if not panels or _inset_frame_root(panels[0]) is not root:
         for m in members:
             _restore_inset_frame_member(m)
+        for p in panels:
+            _keep_strip_on_panel(p, _panel_strip_sides(p))
         return 0
     root_inv = hb_utils.world_matrix(root).inverted()
     # In-plane axes from the first panel: its local Z is the depth, its
@@ -6109,6 +6193,39 @@ def trim_inset_frame_members(root):
                 return w
         return 0.0
 
+    def strip_owner(cbox, ax, hi):
+        """The member along one side of a panel (axis ax, max side when
+        hi): the one sharing the most of that edge."""
+        other = plane[1] if ax == plane[0] else plane[0]
+        best, most = None, eps
+        for n2, (m2, t2, b2) in rects.items():
+            edge = b2[0][ax] if hi else b2[1][ax]
+            if abs(edge - (cbox[1][ax] if hi else cbox[0][ax])) >= eps:
+                continue
+            shared = (min(b2[1][other], cbox[1][other])
+                      - max(b2[0][other], cbox[0][other]))
+            if shared > most:
+                best, most = n2, shared
+        return best
+
+    # Each side of each panel's strip goes to the member it runs along.
+    strips = {}
+    for p in panels:
+        to_root = root_inv @ hb_utils.world_matrix(p)
+        cbox = _cutpart_box(p, to_root)
+        if cbox is None:
+            continue
+        m3 = to_root.to_3x3()
+        # The panel's length runs up from its bottom edge, its width
+        # toward local -Y from the left one.
+        ways = {'B': -m3.col[0], 'T': m3.col[0],
+                'L': m3.col[1], 'R': -m3.col[1]}
+        for side, pts in _panel_strip_sides(p):
+            way = ways[side]
+            ax = max(range(3), key=lambda i: abs(way[i]))
+            owner = strip_owner(cbox, ax, way[ax] > 0.0)
+            strips.setdefault(owner, []).append((p, side, pts, to_root))
+
     built = 0
     for name, (m, to_root, box) in rects.items():
         lo, hi_ = list(box[0]), list(box[1])
@@ -6153,9 +6270,46 @@ def trim_inset_frame_members(root):
             cut.show_render = False
         m['HB_STATIC_TEXTURED'] = True
         m[INSET_FRAME_MEMBER_TAG] = True
+        m[INSET_FRAME_BOX_KEY] = [len(verts), len(faces)]
         apply_drawn_end_cut(m)
+        own = []
+        for _p, _side, pts, p_to_root in strips.get(name, ()):
+            to_member = to_local @ p_to_root
+            own.append([tuple(to_member @ Vector(v)) for v in pts])
+        _add_member_strips(m, own)
+        built_members.add(name)
         built += 1
+    left = {}
+    for name, sides in strips.items():
+        if name not in built_members:
+            for p, side, pts, _to_root in sides:
+                left.setdefault(p.name, []).append((side, pts))
+    for p in panels:
+        _keep_strip_on_panel(p, left.get(p.name, []))
     return built
+
+
+# [vertices, faces] of a drawn member's own box; its strips follow them.
+INSET_FRAME_BOX_KEY = 'HB_INSET_FRAME_BOX'
+
+
+def _add_member_strips(member, strips):
+    """Append profile strips, each a list of points in the member's space,
+    to its drawn box."""
+    if not strips:
+        return
+    me = member.data
+    verts = [tuple(v.co) for v in me.vertices]
+    faces = [tuple(p.vertices) for p in me.polygons]
+    for pts in strips:
+        faces += _strip_side_faces(pts, len(verts))
+        verts += pts
+    me.clear_geometry()
+    me.from_pydata(verts, [], faces)
+    attr = (me.attributes.get('material_index')
+            or me.attributes.new('material_index', 'INT', 'FACE'))
+    attr.data.foreach_set('value', [0] * len(faces))
+    me.update()
 
 
 def _mirror_front_mesh_y_if_unmirrored(front_obj):
