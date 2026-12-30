@@ -457,6 +457,11 @@ def _back_finished(cab):
     return cab.back_finished_end_condition != 'UNFINISHED'
 
 
+def _takes_back_depth(cab):
+    from . import overall_depth
+    return overall_depth.offered(cab)
+
+
 def _back_stock(cab):
     return cab.back_finished_end_condition in ('FINISHED', 'BEADBOARD',
                                                'SHIPLAP', 'V_GROOVE')
@@ -472,6 +477,8 @@ def _standard_back_stock(cab):
 def back_fields(label):
     return (
         ('enum', 'back_finished_end_condition', label),
+        ('bool', 'depth_includes_back', "Depth Includes Back",
+         {'when': _takes_back_depth}),
         ('distance', 'back_finished_extend_left', "Extend Left",
          {'when': _back_finished}),
         ('distance', 'back_finished_extend_right', "Extend Right",

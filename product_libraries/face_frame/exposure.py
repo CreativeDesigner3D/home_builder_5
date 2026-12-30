@@ -1706,7 +1706,9 @@ def recalc_with_neighbors(cab_obj):
     # A cabinet placed or moved inside a cabinet group stretches the
     # group cage to cover it again. World transforms don't change.
     _refit_cabinet_group_of(cab_obj)
+    from . import overall_depth
     with scene_scan(), types_face_frame.suspend_recalc():
+        overall_depth.settle(cab_obj)
         recalc_cabinet_exposure(cab_obj)
         left, right = _find_immediate_face_frame_neighbors(cab_obj)
         if left is not None:

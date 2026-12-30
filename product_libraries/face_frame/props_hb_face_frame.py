@@ -34,6 +34,7 @@ from . import edge_treatment
 from . import end_shelf_ends
 from . import gothic_stile
 from . import loose_back
+from . import overall_depth
 from . import cabinet_column
 from ..common import bun_foot
 from ..common import door_hinges
@@ -8540,6 +8541,8 @@ def _update_cabinet_depth(self, context):
     other wall, so the cabinet butted against that arm end follows it
     (corner_neighbors). The cage's Dim Y still holds the pre-write depth
     when the callback fires."""
+    if overall_depth.holding():
+        return
     if _snap_corner_drawer_leg(self, 'depth'):
         return
     if getattr(self, 'corner_type', 'NONE') != 'NONE':
@@ -10492,6 +10495,26 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         description="Cabinet depth (Y dimension)",
         default=units.inch(24.0), unit='LENGTH', precision=4,
         update=_update_cabinet_depth,
+    )  # type: ignore
+    # The depth as typed: the box plus whatever it gave up to its applied
+    # back (overall_depth.py). Derived, not stored.
+    overall_depth: FloatProperty(
+        name="Depth",
+        description="Cabinet depth. With Depth Includes Back on, it runs "
+                    "from the face frame to the outside of the back",
+        unit='LENGTH', precision=4,
+        get=overall_depth.get, set=overall_depth.put,
+    )  # type: ignore
+    depth_includes_back: BoolProperty(
+        name="Depth Includes Back",
+        description="The cabinet's depth runs to the outside of its "
+                    "finished back and the inside gets shallower. Off, the "
+                    "back is added behind the depth",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
+    back_depth_taken: FloatProperty(
+        name="Back Depth Taken", default=0.0, min=0.0,
+        unit='LENGTH', precision=4, options={'HIDDEN'},
     )  # type: ignore
     # How high the cabinet sits, which is where its root is: shown as a
     # field so a form can edit it like the sizes above. Stores nothing.

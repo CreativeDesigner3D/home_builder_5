@@ -227,7 +227,8 @@ def _has_kick(owner):
 
 
 def _cabinet_summary(cab):
-    return f"{_dist(cab.width)} x {_dist(cab.height)} x {_dist(cab.depth)}"
+    return (f"{_dist(cab.width)} x {_dist(cab.height)} x "
+            f"{_dist(cab.overall_depth)}")
 
 
 def _bay_summary(bp):
@@ -771,7 +772,7 @@ def _cabinet_fields(root, cab):
     return (
         ('distance', 'width', "Width"),
         ('distance', 'height', "Height"),
-        ('distance', 'depth', "Depth"),
+        ('distance', 'overall_depth', "Depth"),
         ('distance', 'height_above_floor', "Above Floor", {'when': _raised}),
         ('choices', 'anchor_side', "Anchor", {'cols': 3, 'when': _no_corner}),
         # An angled cabinet: one end's depth set apart from the cabinet's.

@@ -366,9 +366,10 @@ def _root_depth_points(cabinet):
         return None
     mw = split_preview._world_matrix(cabinet)
     depth = cabinet.face_frame_cabinet.depth
+    back = cabinet.face_frame_cabinet.back_depth_taken
     return (mw @ Vector((dim_x / 2.0, -depth, dim_z)),
-            mw @ Vector((dim_x / 2.0, -depth / 2.0, dim_z)),
-            mw @ Vector((dim_x / 2.0, 0.0, dim_z)))
+            mw @ Vector((dim_x / 2.0, (back - depth) / 2.0, dim_z)),
+            mw @ Vector((dim_x / 2.0, back, dim_z)))
 
 
 def _bay_depth_points(bay):
@@ -467,7 +468,8 @@ def _cabinet_label_targets(cabinet):
              props.height, "H ")]
     return heights + [
         ('CAB_W', _root_anchor_world(cabinet, 0.5, 0.5), props.width, "W "),
-        ('CAB_D', depth_pts[1] if depth_pts else None, props.depth, "D "),
+        ('CAB_D', depth_pts[1] if depth_pts else None,
+         props.overall_depth, "D "),
     ]
 
 
@@ -1409,7 +1411,8 @@ def _commit(obj, kind, value):
     if kind in ('CAB_W', 'CAB_H', 'CAB_D'):
         # Same props the Cabinet Properties dialog edits; the update
         # callbacks run the recalc and bay redistribution.
-        attr = {'CAB_W': 'width', 'CAB_H': 'height', 'CAB_D': 'depth'}[kind]
+        attr = {'CAB_W': 'width', 'CAB_H': 'height',
+                'CAB_D': 'overall_depth'}[kind]
         setattr(obj.face_frame_cabinet, attr, value)
         return True
     if kind == 'BAY':

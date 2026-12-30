@@ -59,6 +59,7 @@ from . import corner_accessory_models
 from . import misc_accessory_models
 from . import pulls
 from . import style_options
+from . import overall_depth
 
 
 # ---------------------------------------------------------------------------
@@ -2690,6 +2691,7 @@ class FaceFrameCabinet(GeoNodeCage):
             cab_props.width = self.default_width
             cab_props.height = self.default_height
             cab_props.depth = self.default_depth
+            self.obj[overall_depth.NEW_KEY] = True
         finally:
             _RECALCULATING.discard(cabinet_id)
 
@@ -25306,6 +25308,7 @@ def recalculate_face_frame_cabinet(obj):
             # are written, and the reentrance guard above is already
             # armed, so the writes' update callbacks fall straight back
             # out.
+            overall_depth.hold(root)
             island_pair.sync(root)
             cabinet = _wrap_cabinet(root)
             cabinet.recalculate()
@@ -26244,6 +26247,8 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         new_inst.create(cabinet.name.split('.')[0], bay_qty=1)
         new_root = new_inst.obj
         new_props = new_root.face_frame_cabinet
+        # Its depth follows the cabinet it came from.
+        new_root.pop(overall_depth.NEW_KEY, None)
 
         # Carry over root-level custom prop tags. STYLE_NAME drives
         # _reapply_cabinet_style at recalc end (door style + materials);
@@ -26263,6 +26268,7 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         # Copy cabinet-wide (non-side) props from original to new
         for name in (
             'cabinet_type', 'height', 'depth',
+            'depth_includes_back', 'back_depth_taken',
             'is_sink', 'is_built_in_appliance', 'is_double',
             'top_scribe', 'top_rail_width', 'bottom_rail_width',
             'unlock_top_rail', 'unlock_bottom_rail',

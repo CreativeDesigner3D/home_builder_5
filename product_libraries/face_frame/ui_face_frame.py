@@ -23,6 +23,7 @@ from . import types_face_frame
 from . import end_shelf_ends
 from . import shelf_nosing
 from . import bar_storage
+from . import overall_depth
 from ... import units
 from ..common import bun_foot
 
@@ -107,7 +108,7 @@ def draw_dimensions(layout, root):
         anchor_row = col.row(align=True)
         anchor_row.label(text="Anchor")
         anchor_row.prop(cab_props, 'anchor_side', expand=True)
-    col.prop(cab_props, 'depth', text="Depth")
+    col.prop(cab_props, 'overall_depth', text="Depth")
     col.prop(cab_props, 'height', text="Height")
     # Height above floor: local Z (walls and cabinet groups sit at the
     # floor, so local Z reads as distance off the floor). Uppers always
@@ -2760,6 +2761,9 @@ def draw_finished_ends(layout, cab_props):
             ext = col.row(align=True)
             ext.prop(cab_props, 'back_finished_extend_left', text="Extend L")
             ext.prop(cab_props, 'back_finished_extend_right', text="Extend R")
+        if side == 'back' and overall_depth.offered(cab_props):
+            col.prop(cab_props, 'depth_includes_back',
+                     text="Depth Includes Back")
         if side == 'back' and fin_type == 'FINISHED':
             col.prop(cab_props, 'back_finished_rise', text="Arch Rise")
         # Applied finished / textured back stock: 3/4 finished, 1/4
