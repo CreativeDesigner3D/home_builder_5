@@ -22,6 +22,7 @@ from ... import hb_types
 from ... import hb_utils
 from ... import units
 from . import island_pair
+from . import panel_beside_base
 from . import style_options
 from . import types_face_frame
 
@@ -300,6 +301,10 @@ def resolve_panel_sizing(cab_obj, side, panel_condition):
         if far_fft > 0.0:
             outer = f'{side.lower()}_stile_width'
             sizes[outer] = max(0.0, sizes[outer] - far_fft)
+        beside = panel_beside_base.plan(cab_obj, side)
+        if beside is not None:
+            sizes['bottom_rail_width'] = panel_beside_base.bottom_rail(
+                beside, sizes['bottom_rail_width'])
     return sizes
 
 
@@ -773,6 +778,10 @@ def apply_panel_toe_kick_notch(cab_obj, panel_obj, side):
             and not stile_to_floor
             and side_inset <= 0
         )
+        # Stopped over a base cabinet, the panel never reaches the kick.
+        beside = panel_beside_base.heights(cab_obj, side)
+        if beside is not None and beside['mode'] == 'FINISHED_SIDE':
+            active = False
 
     facing_role = _FACING_STILE_ROLE.get(side)
     if facing_role is None:
@@ -1216,8 +1225,17 @@ def apply_panel_split_structure(cab_obj, panel_obj, side,
     # remainder), so drafters can lay out wainscot-style ends that
     # differ from the cabinet's own splits.
     rows_override = getattr(panel_props, 'panel_horizontal_rows', 0)
+    # Beside a base cabinet the end can be built another way, which sets
+    # the rail at the base cabinet's top and what is under it.
+    beside = (panel_beside_base.plan(cab_obj, side)
+              if side in ('LEFT', 'RIGHT') else None)
+    if beside is not None and beside['mode'] != 'FINISHED_SIDE':
+        rows_override = 0
     if rows_override > 0:
         rails = _manual_row_rails(panel_props, rows_override)
+    elif beside is not None:
+        rails = panel_beside_base.fit_rails(
+            beside, rails, _panel_bay_z(cab_obj, panel_bay_obj))
     wide = panel_props.width >= _MID_STILE_WIDTH_THRESHOLD
     # Openings scale with width when the panel splits into real bays
     # (no rail-matched H-split in play); see the width ladder above.
@@ -1254,7 +1272,8 @@ def apply_panel_split_structure(cab_obj, panel_obj, side,
     preserved_fronts = {}
     if prev_condition == condition:
         for c in panel_obj.children_recursive:
-            if c.get(types_face_frame.TAG_OPENING_CAGE):
+            if (c.get(types_face_frame.TAG_OPENING_CAGE)
+                    and not c.get(panel_beside_base.LOWER_OPENING_TAG)):
                 op = c.face_frame_opening
                 preserved_fronts[_opening_key(c)] = {
                     name: getattr(op, name)
@@ -1364,7 +1383,8 @@ def apply_panel_split_structure(cab_obj, panel_obj, side,
         # only; keys are stable while the structure is unchanged).
         if preserved_fronts:
             for c in panel_obj.children_recursive:
-                if not c.get(types_face_frame.TAG_OPENING_CAGE):
+                if (not c.get(types_face_frame.TAG_OPENING_CAGE)
+                        or c.get(panel_beside_base.LOWER_OPENING_TAG)):
                     continue
                 op = c.face_frame_opening
                 prev = preserved_fronts.get(_opening_key(c))
@@ -1940,7 +1960,16 @@ def _build_panel_tree(panel_bay_obj, rails, add_mid_stile, cab_obj, side,
         # Top child of this H-split = region above this rail.
         make_leaf_region(h_split, child_index=0, size=0.0, unlock=False)
 
-        if is_last:
+        if is_last and rail.get('beside_base'):
+            # Under the rail beside a base cabinet: one opening, with a
+            # flat unfinished panel or nothing in it.
+            lower = _create_opening_under(
+                h_split, child_index=1, opening_index=next_op_idx(),
+                size=rail['z_bottom'], unlock_size=True,
+                front_type=('INSET_PANEL' if rail['beside_base'] == 'FILL_IN'
+                            else 'NONE'))
+            lower[panel_beside_base.LOWER_OPENING_TAG] = rail['beside_base']
+        elif is_last:
             make_leaf_region(h_split, child_index=1,
                              size=rail['z_bottom'], unlock=True)
         else:

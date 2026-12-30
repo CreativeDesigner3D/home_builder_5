@@ -24,6 +24,7 @@ from . import end_shelf_ends
 from . import shelf_nosing
 from . import bar_storage
 from . import overall_depth
+from . import panel_beside_base
 from ... import units
 from ..common import bun_foot
 
@@ -926,8 +927,9 @@ def draw_panel_layout(layout, root):
         # one centered stile - so at most 2 across.
         col.label(text="Only %d across fit when the panel has rows"
                   % across, icon='ERROR')
-    col.prop(cab_props, 'panel_horizontal_rows',
-             text="Openings High (0 = Match Cabinet)")
+    if not panel_beside_base.sets_rows(cab_props):
+        col.prop(cab_props, 'panel_horizontal_rows',
+                 text="Openings High (0 = Match Cabinet)")
 
     rows = cab_props.panel_horizontal_rows
     if rows > 1:
@@ -976,6 +978,8 @@ def draw_panel_layout(layout, root):
         info.label(text="Check Lay Out by Columns & Rows to set them here.",
                    icon='BLANK1')
     layout.prop(cab_props, 'panel_x_frame')
+    if panel_beside_base.shown(cab_props):
+        layout.prop(cab_props, 'panel_beside_base')
 
 
 def _panel_opening_grid(root):

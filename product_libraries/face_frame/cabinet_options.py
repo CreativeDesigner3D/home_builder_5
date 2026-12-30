@@ -7,6 +7,7 @@ bottoms, and the settings of the products that carry their own.
 """
 
 from . import types_face_frame
+from . import panel_beside_base
 
 
 def _card():
@@ -308,12 +309,14 @@ def _panel_blocks(context, root, cab):
         ('number', 'panel_vertical_bays', "Across (0 = Auto)",
          {'when': auto}),
         ('number', 'panel_horizontal_rows', "High (0 = Match)",
-         {'when': auto}),
+         {'when': lambda c: auto(c) and not panel_beside_base.sets_rows(c)}),
         ('distance', 'panel_row_rail_width', "Mid Rail Width",
          {'when': lambda c: auto(c) and c.panel_horizontal_rows > 1}),
         ('locked', 'panel_mid_stile_width', "Mid Stile Width",
          {'unlock': 'panel_mid_stile_override', 'when': auto}),
         ('bool', 'panel_x_frame', "X Frame"),
+        ('enum', 'panel_beside_base', "Beside Base Cabinet",
+         {'when': panel_beside_base.shown}),
     ), cab)]
     if cab.panel_split_auto:
         rows = cab.panel_row_heights

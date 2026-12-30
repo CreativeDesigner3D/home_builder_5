@@ -60,6 +60,7 @@ from . import misc_accessory_models
 from . import pulls
 from . import style_options
 from . import overall_depth
+from . import panel_beside_base
 
 
 # ---------------------------------------------------------------------------
@@ -11582,6 +11583,15 @@ class FaceFrameCabinet(GeoNodeCage):
             location, rotation_z, width, height, depth = (
                 applied_panel_geometry(layout, side)
             )
+            beside = (panel_beside_base.heights(self.obj, side)
+                      if segment is None else None)
+            if beside is not None and beside['mode'] == 'FINISHED_SIDE':
+                # Stops at the base cabinet's top; the board under it is
+                # _reconcile_applied_island_ends'.
+                height = layout.dim_z - beside['base_top']
+                location = (location[0], location[1], beside['base_top'])
+            if segment is None:
+                panel_beside_base.stamp(self.obj, panel_obj, side)
             if segment is not None:
                 # Rotated 180, the panel's origin is its RIGHT end and
                 # its width runs back toward -X. The plane is this
@@ -11706,6 +11716,8 @@ class FaceFrameCabinet(GeoNodeCage):
             if side in ('LEFT', 'RIGHT'):
                 key = applied_panel_sizing.REAR_KICK_NOTCH_KEY % side
                 rear = self._applied_end_rear_kick_notch(layout, side)
+                if beside is not None and beside['mode'] == 'FINISHED_SIDE':
+                    rear = None
                 if rear is None:
                     if key in self.obj:
                         del self.obj[key]
@@ -11973,6 +11985,9 @@ class FaceFrameCabinet(GeoNodeCage):
         the box top - and run back by the end's extend to the far run's
         face frame, notched for both runs' toe kicks. The side under it
         builds as under a paneled end (solver.FaceFrameLayout).
+
+        The same board is the finished side under a paneled end that
+        stops at the top of the base cabinet beside it.
         """
         cab = self.obj.face_frame_cabinet
         last = layout.bay_count - 1
@@ -11987,6 +12002,14 @@ class FaceFrameCabinet(GeoNodeCage):
         for side, role, wanted, bay_index, extend, x, mirror_z in specs:
             board = next((c for c in self.obj.children
                           if c.get('hb_part_role') == role), None)
+            beside = None if wanted else panel_beside_base.heights(
+                self.obj, side)
+            if beside is not None and beside['mode'] == 'FINISHED_SIDE':
+                wanted = True
+                extend += self._paneled_end_back_capture(
+                    cab, layout, side)[1]
+            else:
+                beside = None
             if not wanted or layout.bays[bay_index].get('remove_carcass'):
                 if board is not None:
                     bpy.data.objects.remove(board, do_unlink=True)
@@ -12015,7 +12038,8 @@ class FaceFrameCabinet(GeoNodeCage):
             else:
                 depth = solver.effective_right_depth(layout)
             bottom_z = solver.side_bottom_z(layout, bay_index, side)
-            top_z = solver.bay_top_z(layout, bay_index)
+            top_z = (solver.bay_top_z(layout, bay_index) if beside is None
+                     else beside['base_top'])
             board.location = (x, -layout.dim_y + depth + extend, bottom_z)
             part.set_input('Length', top_z - bottom_z)
             part.set_input('Width', depth - layout.fft + extend)
@@ -25342,6 +25366,8 @@ def recalculate_face_frame_cabinet(obj):
 
     # End shelves finishing an end follow the cabinet's size.
     end_shelf_ends.after_recalc(root)
+    # A paneled end built to a base cabinet's height follows it.
+    panel_beside_base.after_recalc(root)
 
     for hook in tuple(POST_RECALC_HOOKS):
         try:

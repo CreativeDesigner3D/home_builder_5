@@ -35,6 +35,7 @@ from . import end_shelf_ends
 from . import gothic_stile
 from . import loose_back
 from . import overall_depth
+from . import panel_beside_base
 from . import cabinet_column
 from ..common import bun_foot
 from ..common import door_hinges
@@ -3918,6 +3919,23 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
         return mat
 
     @staticmethod
+    def _get_unfinished_mdf_material():
+        """Get/create the plain brown 'Unfinished MDF' material."""
+        name = "Unfinished MDF"
+        mat = bpy.data.materials.get(name)
+        if mat is None:
+            mat = bpy.data.materials.new(name=name)
+            color = (0.42, 0.28, 0.17, 1.0)
+            mat.diffuse_color = color
+            mat.use_nodes = True
+            bsdf = next((n for n in mat.node_tree.nodes
+                         if n.type == 'BSDF_PRINCIPLED'), None)
+            if bsdf is not None:
+                bsdf.inputs['Base Color'].default_value = color
+                bsdf.inputs['Roughness'].default_value = 0.9
+        return mat
+
+    @staticmethod
     def _get_mirror_panel_material():
         """Get/create the 'Door Panel Mirror' material for mirror panels
         (tri-view doors, the Mirror Frame's inset panel). A fully
@@ -4417,6 +4435,14 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                 child['IS_PREP_FOR_GLASS'] = True
                 continue
 
+            # The fill-in panel hidden behind a base cabinet is never
+            # finished.
+            if (role == 'INSET_PANEL'
+                    and panel_beside_base.is_fill_in(child)):
+                m = self._get_unfinished_mdf_material()
+                self._set_part_surfaces(child, m, m)
+                continue
+
             # A bay-height step gap's mid division is the void's
             # FINISHED surface (flush with the stile's notch plane):
             # the face toward the removed bay half takes the exterior
@@ -4844,8 +4870,9 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                 inset_roots.add(_owning_cage(child))
             role = child.get('hb_part_role')
             if role == 'INSET_PANEL':
-                style_inset_panel(child,
-                                  inset_panel_own_style(child) or door_ds)
+                # A fill-in panel is a flat sheet, whatever the doors are.
+                style_inset_panel(child, None if panel_beside_base.is_fill_in(
+                    child) else inset_panel_own_style(child) or door_ds)
                 inset_roots.add(_owning_cage(child))
                 continue
             if role not in DOOR_ROLES and role not in DRAWER_ROLES:
@@ -8630,6 +8657,12 @@ def _update_panel_split_auto(self, context):
         types_face_frame.recalculate_face_frame_cabinet(obj)
 
 
+def _update_panel_beside_base(self, context):
+    from . import panel_beside_base
+    panel_beside_base.picked(self)
+    _update_panel_split_auto(self, context)
+
+
 # Vertical-divisions override on an applied panel: same host-recalc
 # routing as the split-auto toggle (the split structure is rebuilt by
 # the host's _reconcile_applied_panels pass).
@@ -11021,6 +11054,16 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
                     "back of the frame face",
         default=False,
         update=_update_panel_split_auto)  # type: ignore
+    # A paneled end with a base cabinet against its lower part
+    # (panel_beside_base.py).
+    panel_beside_base: EnumProperty(
+        name="Beside Base Cabinet",
+        description="How this paneled end is built where a base cabinet "
+                    "stands beside it. The heights follow the base cabinet "
+                    "and the doors",
+        items=panel_beside_base.MODE_ITEMS,
+        default='FULL',
+        update=_update_panel_beside_base)  # type: ignore
     # Explicit row override. 0 keeps the automatic rows (mirroring the
     # source cabinet's stacked-door rails). N > 0 builds N stacked rows
     # with mid rails between, row heights from panel_row_heights
