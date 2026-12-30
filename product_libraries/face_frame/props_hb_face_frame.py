@@ -6847,11 +6847,12 @@ class Face_Frame_Door_Style(PropertyGroup):
         # milled down to it, so it builds as a mesh even with a square
         # edge.
         raised = style_options.raised_slab_kind(self.front_panel)
+        dish = style_options.slab_dish_kind(self.front_panel)
         if door_builder.USE_PYTHON_DOORS:
             _edge_name = (self._cabinet_edge_profile(front_obj)
                           or style_options.series_slab_edge(
                               self.front_series))
-            if _edge_name is not None or raised:
+            if _edge_name is not None or raised or dish:
                 if front_width is None:
                     slab_part = hb_types.GeoNodeCutpart(front_obj)
                     try:
@@ -6873,9 +6874,15 @@ class Face_Frame_Door_Style(PropertyGroup):
                     else:
                         edge_sec = door_profiles.named_edge_section(
                             _edge_name, front_thickness)
-        if edge_sec is not None:
+        if dish and front_width is not None:
+            from ..common import door_profiles
+            dish = door_profiles.slab_dish(dish)
+        else:
+            dish = None
+        if edge_sec is not None or dish:
             info = door_builder.door_style_info(self)
             info['door_type'] = 'SLAB'
+            info['dish'] = dish
             door_builder.build_door_mesh(front_obj.data, info,
                                          front_width, front_length,
                                          build_thickness,

@@ -97,6 +97,16 @@ _CURLED_BACK = (
     (-0.029, 0.625), (-0.018, 0.627), (-0.005, 0.634), (0, 0.646),
 )
 
+# ---- Glass -----------------------------------------------------------
+# The groove gives way to a rabbet open to the back, the pane against
+# the wall the groove's front stood on.
+
+_GLASS = 0.125
+# How far the rabbet runs into the member from the opening edge. Where a
+# molding covers the edge the member runs out under it instead (< 0).
+_GLASS_RABBET = 0.36
+_GLASS_LEDGE = -0.23
+
 # ---- Raised panels, groove wall to field -----------------------------
 
 _RAISE_OGEE = (
@@ -252,6 +262,7 @@ _APPLIED_CLOVER = (
 # groove   when it is not the standard one
 # applied  molding on the face
 # panel    (front, back) of a recessed panel thicker than the groove
+# glass    (stiles, rails) rabbet for glass, when it is not the standard
 
 
 def _member(points, *faces):
@@ -266,7 +277,7 @@ SECTIONS = {
                'back': _CURLED_BACK},
     'Bristol': {'run': ((0.0, 0.0), (0.0, 0.125)),
                 'groove': (0.125, 0.375, 0.5)},
-    'Brunswick': {'run': _PLAIN},
+    'Brunswick': {'run': _PLAIN, 'glass': (0.5, _GLASS_LEDGE)},
     'Century': {'run': _SCOOP_CHAMFER, 'raise': _RAISE_CURVE},
     'Classic': {'run': _OGEE, 'raise': _RAISE_OGEE},
     'Clover': {'run': _OGEE, 'raise': _RAISE_OGEE,
@@ -280,7 +291,7 @@ SECTIONS = {
     'Havana': {'run': _STEPPED_OGEE, 'raise': _RAISE_SWEEP},
     'Highlander': {'run': _PLAIN, 'raise': _RAISE_STEP},
     'Joviso': {'run': _PLAIN, 'raise': _RAISE_FACETED},
-    'Kelli': {'run': _PLAIN},
+    'Kelli': {'run': _PLAIN, 'glass': (_GLASS_LEDGE, _GLASS_LEDGE)},
     'Konza': {'run': ((0.0, 0.0), (0.0, 0.09375)),
               'groove': (0.09375, 0.40625, 0.3125),
               'panel': (0.09375, 0.71875)},
@@ -288,12 +299,13 @@ SECTIONS = {
     'Melville': {'member': _MEMBER_MELVILLE, 'faces': ((-2.5, -0.9),)},
     'Metro': {'run': _STEP},
     'Montana': {'run': _CHAMFER, 'rail': _COVE, 'raise': _RAISE_BEVEL},
-    'Montauk': {'run': _PLAIN, 'rail': _WIDE_SLOPE},
+    'Montauk': {'run': _PLAIN, 'rail': _WIDE_SLOPE, 'glass': (0.5, 0.5)},
     'Nantucket': _member(_MEMBER_NANTUCKET, (-2.52, -0.97)),
     'Providence': _member(_MEMBER_PROVIDENCE, (-2.617, -0.717)),
     'Shaker': {'run': _PLAIN},
     'Traditional': {'run': _SOFT_OGEE, 'raise': _RAISE_CURVE},
-    'Victorian': {'run': _PLAIN},
+    'Victorian': {'run': _PLAIN,
+                  'glass': (_GLASS_LEDGE, _GLASS_LEDGE)},
 }
 
 # Smallest piece of a member's face left when it narrows.
@@ -331,18 +343,23 @@ def _outer(edge, width, limit):
     return [p for p in pts if p[0] < limit - 1e-6]
 
 
-def grooved_frame(run, width, edge=None, groove=_GROOVE, back=None):
+def grooved_frame(run, width, edge=None, groove=_GROOVE, back=None,
+                  rabbet=None):
     """Closed outline of a member with ``run`` cut into its front inner
-    edge and the panel groove behind it."""
-    return _close(_outer(edge, width, run[0][0]) + list(run), groove, back)
+    edge and the panel groove, or a ``rabbet`` for glass, behind it."""
+    return _close(_outer(edge, width, run[0][0]) + list(run), groove, back,
+                  rabbet)
 
 
-def _close(face, groove, back=None):
-    """A member's face carried round the groove to its back corner."""
+def _close(face, groove, back=None, rabbet=None):
+    """A member's face carried round the groove, or the rabbet for glass,
+    to its back corner."""
     g0, g1, depth = groove
     pts = list(face)
     if abs(pts[-1][1] - g0) > 1e-6:
         pts.append((pts[-1][0], g0))
+    if rabbet is not None:
+        return pts + [(-rabbet, g0), (-rabbet, STOCK)]
     pts += [(-depth, g0), (-depth, g1)]
     pts += list(back) if back else [(0.0, g1)]
     pts.append((0.0, STOCK))
@@ -385,7 +402,8 @@ def _cut_at(line, run):
     return out
 
 
-def section(series, width, raised=False, panel=None, edge=None, run=2.5):
+def section(series, width, raised=False, panel=None, edge=None, run=2.5,
+            rail=False, glass=False):
     """The door cut across one frame member, or None for a series that has
     no section here.
 
@@ -395,6 +413,9 @@ def section(series, width, raised=False, panel=None, edge=None, run=2.5):
     edge    -- outer door edge, [(u in from the door's edge, v)]; a
                mitered member has its own
     run     -- how far past the opening edge the panel is drawn
+    rail    -- cut a rail instead of a stile, for a series whose rails
+               have a profile of their own
+    glass   -- a pane of glass in place of the panel
 
     Returns dict(frame=closed outline, panel=[front line, back line],
     applied=closed outline or None).
@@ -404,14 +425,25 @@ def section(series, width, raised=False, panel=None, edge=None, run=2.5):
         return None
     groove = spec.get('groove', _GROOVE)
     g0, g1, _depth = groove
+    # A thick panel's own frame holds its glass.
+    glass = glass and 'panel' not in spec
+    rabbet = (spec.get('glass', (_GLASS_RABBET, _GLASS_RABBET))[bool(rail)]
+              if glass else None)
     if 'member' in spec:
         pts = _to_width(spec['member'], spec['faces'], width)
-        frame = _close(pts, groove, spec.get('back'))
+        frame = _close(pts, groove, spec.get('back'), rabbet)
         leave = pts[-1][0]
     else:
-        frame = grooved_frame(spec['run'], width, edge, groove,
-                              spec.get('back'))
-        leave = spec['run'][-1][0]
+        cut = _run(spec, rail)
+        frame = grooved_frame(cut, width, edge, groove, spec.get('back'),
+                              rabbet)
+        leave = cut[-1][0]
+    if glass:
+        return {'frame': frame,
+                'panel': [[(max(leave, -rabbet), g0), (run, g0)],
+                          [(-rabbet, g0 + _GLASS), (run, g0 + _GLASS)]],
+                'applied': list(spec['applied']) if spec.get('applied')
+                else None}
     shape = spec.get('raise') if raised else None
     faces = spec.get('panel')
     shoulder = 0.0

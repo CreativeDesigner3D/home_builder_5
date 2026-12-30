@@ -882,56 +882,68 @@ def named_edge_section(name, thickness):
 # ---- Raised slab faces ----------------------------------------------
 # A thick solid slab whose border is milled down to a standard-thickness
 # edge, leaving a raised field (the "deluxe" slab drawer faces). Each
-# entry, in INCHES: ``rise`` is how far the field stands proud of the
-# edge stock, ``border`` the width from the outer edge to the field,
-# ``land`` the least flat left at the edge, and ``run`` the milled shape
-# as (x, y) fractions -- x from the field edge outward across the shaped
-# span, y of the rise dropped. ``border_plus_edge`` faces grow their
-# border by the edge profile's width; ``edge`` forces a built-in edge
-# run and ignores the ordered one. Shapes read off the catalog sections.
-def _cove_run(segs=8):
-    """Concave quarter sweep: plumb at the field, level at the land."""
-    return [(1.0 - math.cos(0.5 * math.pi * i / segs),
-             math.sin(0.5 * math.pi * i / segs)) for i in range(segs + 1)]
-
-
-def _ogee_run(segs=10):
-    """Rounded over at the field, flaring level into the land."""
-    out = []
-    for i in range(segs + 1):
-        x = i / segs
-        out.append((x, x * x * (3.0 - 2.0 * x)))
-    return out
-
-
+# entry, in INCHES: ``face`` is the milled border as (u, v) from the
+# field out to the edge stock, u from the outer edge and v back from the
+# field, traced from the shop's section drawings. Its first u is the
+# border's width and its last v how far the field stands proud.
+# ``grow`` widens the border for the edge profiles that need it;
+# ``edge`` forces a built-in edge run and ignores the ordered one.
 _RAISED_SLABS = {
-    'CLASSIC': dict(rise=0.25, border=1.625, land=0.0,
-                    run=[(0.0, 0.0), (0.012, 0.10), (0.03, 0.20),
-                         (0.06, 0.25), (1.0, 1.0)]),
-    'COLONIAL': dict(rise=0.25, border=1.75, land=0.0,
-                     run=[(0.0, 0.0), (0.0, 0.25), (1.0, 1.0)]),
-    'HAVANA': dict(rise=0.375, border=1.375, land=0.55, run=_ogee_run()),
-    'RAISED': dict(rise=0.25, border=1.5, land=0.5, run=_cove_run()),
+    'CLASSIC': dict(face=(
+        (1.625, 0), (1.609, 0.002), (1.593, 0.009), (1.58, 0.018),
+        (1.57, 0.031), (1.564, 0.046), (1.562, 0.062), (1.5, 0.063),
+        (1.474, 0.065), (1.449, 0.073), (1.427, 0.085), (1.408, 0.101),
+        (1.393, 0.121), (1.381, 0.145), (1.374, 0.158), (1.365, 0.168),
+        (1.354, 0.176), (1.336, 0.184), (1.295, 0.19), (1.208, 0.198),
+        (1.034, 0.215), (0.862, 0.227), (0.632, 0.24), (0.4, 0.25))),
+    'COLONIAL': dict(face=((1.75, 0), (1.75, 0.086), (0, 0.25))),
+    'HAVANA': dict(face=(
+        (1.375, 0), (1.299, 0.11), (1.235, 0.11), (1.143, 0.111),
+        (1.054, 0.123), (0.965, 0.141), (0.876, 0.166), (0.791, 0.199),
+        (0.706, 0.236), (0.626, 0.279), (0.544, 0.313), (0.459, 0.34),
+        (0.373, 0.359), (0.284, 0.371), (0.193, 0.375))),
+    'RAISED': dict(face=(
+        (1.5, 0), (1.471, 0.043), (1.441, 0.08), (1.412, 0.105),
+        (1.383, 0.12), (1.336, 0.142), (1.289, 0.159), (1.242, 0.173),
+        (1.171, 0.19), (1.1, 0.204), (1.028, 0.216), (0.932, 0.225),
+        (0.833, 0.235), (0.735, 0.24), (0.589, 0.247), (0.392, 0.25))),
     # 3/16 radius worked into the edge itself; ordered with no edge
     # profile.
-    'WATERFORD': dict(rise=0.375, border=1.5, land=1.3125,
-                      run=[(0.0, 0.0), (0.0, 0.70), (0.35, 0.92),
-                           (1.0, 1.0)],
+    'WATERFORD': dict(face=(
+        (1.5, 0), (1.5, 0.096), (1.469, 0.096), (1.453, 0.098),
+        (1.438, 0.105), (1.426, 0.115), (1.416, 0.129), (1.41, 0.144),
+        (1.407, 0.17), (1.377, 0.17), (1.321, 0.174), (1.268, 0.182),
+        (1.215, 0.197), (1.166, 0.215), (1.113, 0.239), (1.065, 0.271),
+        (1.006, 0.304), (0.948, 0.33), (0.883, 0.352), (0.821, 0.363),
+        (0.756, 0.374), (0.688, 0.375)),
                       edge='3/8" radius', edge_scale=0.5),
-    'JOVISO': dict(rise=0.375, border=0.875, land=0.375,
-                   border_plus_edge=True,
-                   run=[(0.0, 0.0), (0.0, 0.45), (1.0, 1.0)]),
-    'MELVILLE': dict(rise=0.1875, border=0.875, land=0.0,
-                     border_plus_edge=True,
-                     run=[(0.0, 0.0), (1.0, 1.0)]),
+    'JOVISO': dict(face=(
+        (1.125, 0), (1.125, 0.114), (0.753, 0.258), (0.746, 0.282),
+        (0.731, 0.302), (0.709, 0.316), (0.691, 0.32), (0, 0.375)),
+                   grow={'1/4" radius': 0.25, '3/8" radius': 0.25,
+                         '3/8" inset radius': 0.25, 'bay': 0.25,
+                         'classic cut': 0.25, 'drop radius': 0.3125,
+                         'eclipse': 0.5, 'estate': 0.5, 'new cut': 0.5}),
+    'MELVILLE': dict(face=((1.0, 0), (0, 0.1875)),
+                     grow={'1/8" radius': 0.0625,
+                           '3/8" inset 1/8" radius': 0.0625}),
 }
+
+# A dish worked into the middle of a slab face, INCHES: diameter, depth.
+_DISHES = {'IMPRESSION': (2.625, 0.375)}
+
+
+def slab_dish(kind):
+    """(diameter, depth) in meters of the dish in a slab face, or None."""
+    size = _DISHES.get((kind or '').strip().upper())
+    return tuple(v * _INCH for v in size) if size else None
 
 
 def raised_slab_rise(kind):
     """How far a raised slab face's field stands proud of its edge
     stock (meters), 0.0 for an unknown kind."""
     spec = _RAISED_SLABS.get((kind or '').strip().upper())
-    return spec['rise'] * _INCH if spec else 0.0
+    return spec['face'][-1][1] * _INCH if spec else 0.0
 
 
 def raised_slab_section(kind, edge_thickness, edge_name=None):
@@ -945,7 +957,8 @@ def raised_slab_section(kind, edge_thickness, edge_name=None):
     spec = _RAISED_SLABS.get((kind or '').strip().upper())
     if spec is None:
         return None, edge_thickness
-    rise = spec['rise'] * _INCH
+    face = spec['face']
+    rise = face[-1][1] * _INCH
     total = edge_thickness + rise
     edge = None
     if spec.get('edge'):
@@ -954,16 +967,18 @@ def raised_slab_section(kind, edge_thickness, edge_name=None):
     elif edge_name:
         edge = named_edge_section(edge_name, edge_thickness)
     edge_w = edge[0][0] if edge else 0.0
-    border = spec['border'] * _INCH
-    if spec.get('border_plus_edge'):
-        border += edge_w
-    land = max(spec['land'] * _INCH, edge_w)
+    border = face[0][0] * _INCH
+    border += spec.get('grow', {}).get(
+        (edge_name or '').strip().lower(), 0.0) * _INCH
+    # The shape ends where the edge profile starts, drawn in to make room.
+    flat = face[-1][0] * _INCH
+    land = max(flat, edge_w)
     if land > border - 0.125 * _INCH:
         # The edge cut would eat the shaped span: leave the edge square.
         edge, edge_w = None, 0.0
-        land = min(spec['land'] * _INCH, border - 0.125 * _INCH)
-    span = border - land
-    pts = [(border - x * span, y * rise) for (x, y) in spec['run']]
+        land = flat
+    k = (border - land) / (face[0][0] * _INCH - flat)
+    pts = [(land + (u * _INCH - flat) * k, v * _INCH) for (u, v) in face]
     if edge:
         if pts[-1][0] > edge_w + 1e-9:
             pts.append((edge_w, rise))

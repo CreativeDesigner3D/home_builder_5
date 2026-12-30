@@ -1117,7 +1117,95 @@ def _clip_half(poly, a, b, c):
     return out
 
 
-def _mullion_layout(pattern, w, h, bw, rows=0, cols=0):
+# Flat face left on a mullion bar between the profiles cut into it; a bar
+# too narrow for both profiles grows to keep it.
+_MULLION_MIN_FLAT = inch(0.25)
+
+# Straight patterns, whose lites are rectangles.
+_LITE_PATTERNS = frozenset({'GRID', 'MISSION', 'PRAIRIE'})
+
+# Wood Mullion lites high, by door height.
+_GRID_ROWS = ((inch(24.0), 2), (inch(36.0), 3), (inch(48.0), 4))
+
+
+def grid_lites_high(door_height):
+    """Lites high a Wood Mullion door gets by its height."""
+    for limit, rows in _GRID_ROWS:
+        if door_height <= limit + 1e-6:
+            return rows
+    return 5
+
+
+def _mullion_lites(pattern, w, h, bw, ws=0.0, wr=0.0, rows=0, cols=0,
+                   door_height=None):
+    """(lites, bars) of a straight mullion pattern over a w x h cell, as
+    (x0, z0, x1, z1) rects in cell-local coords, or None when the cell is
+    too small for it.
+
+    ``ws`` / ``wr`` are the widths of the profile cut into the uprights
+    and the crosspieces. The cell and each lite run to the far side of
+    that profile, so what shows of a lite is its rect less the profile,
+    and a bar's rect is the flat between its two profiles."""
+    fx = max(bw - 2.0 * ws, _MULLION_MIN_FLAT) if ws > 0.0 else bw
+    fz = max(bw - 2.0 * wr, _MULLION_MIN_FLAT) if wr > 0.0 else bw
+    least_w = 2.0 * ws + inch(1.0)
+    least_h = 2.0 * wr + inch(1.0)
+
+    def split(length, n, flat):
+        size = (length - (n - 1) * flat) / n
+        return [(i * (size + flat), i * (size + flat) + size)
+                for i in range(n)]
+
+    if pattern == 'GRID':
+        if rows <= 0:
+            rows = grid_lites_high(h if door_height is None else door_height)
+        if cols <= 0:
+            cols = 2
+        columns = split(w, cols, fx)
+        if columns[0][1] <= least_w:
+            columns = [(0.0, w)]
+        while rows > 1 and split(h, rows, fz)[0][1] <= least_h:
+            rows -= 1
+        bands = split(h, rows, fz)
+        if len(columns) == 1 and len(bands) == 1:
+            return None
+        grid = [(columns, bands)]
+    elif pattern == 'MISSION':
+        # Three equal lites across the top third.
+        top = (h - 2.0 * wr) / 3.0 + 2.0 * wr
+        columns = split(w, 3, fx)
+        if (columns[0][1] <= least_w or top <= least_h
+                or h - top - fz <= least_h):
+            return None
+        z = h - top - fz
+        bars = [(0.0, z, w, z + fz)]
+        bars += [(a[1], z + fz, b[0], h)
+                 for a, b in zip(columns, columns[1:])]
+        lites = [(0.0, 0.0, w, z)]
+        lites += [(x0, z + fz, x1, h) for x0, x1 in columns]
+        return lites, bars
+    elif pattern == 'PRAIRIE':
+        # A 2 x 2 lite in each corner.
+        mx = inch(2.0) + 2.0 * ws
+        mz = inch(2.0) + 2.0 * wr
+        if (w - 2.0 * (mx + fx) <= least_w
+                or h - 2.0 * (mz + fz) <= least_h):
+            return None
+        columns = [(0.0, mx), (mx + fx, w - mx - fx), (w - mx, w)]
+        bands = [(0.0, mz), (mz + fz, h - mz - fz), (h - mz, h)]
+        grid = [(columns, bands)]
+    else:
+        return None
+    columns, bands = grid[0]
+    lites = [(x0, z0, x1, z1) for x0, x1 in columns for z0, z1 in bands]
+    # Uprights run through, crosspieces butt between them.
+    bars = [(a[1], 0.0, b[0], h) for a, b in zip(columns, columns[1:])]
+    bars += [(x0, a[1], x1, b[0]) for x0, x1 in columns
+             for a, b in zip(bands, bands[1:])]
+    return lites, bars
+
+
+def _mullion_layout(pattern, w, h, bw, rows=0, cols=0, door_height=None):
     """Bar footprints for a straight-bar mullion pattern over a w x h
     opening: a list of convex polygons [(x, z), ...] in opening-local
     coords. Muntin construction: verticals run through, horizontals
@@ -1125,10 +1213,10 @@ def _mullion_layout(pattern, w, h, bw, rows=0, cols=0):
     around the rising one. Patterns follow the catalog's Enhanced Panel
     Options specs (catalog pdf 143-144):
 
-    GRID    -- Wood Mullion: 2 lites across, rows by the height chart
-               (24/36/48 -> 2/3/4 lites high, else 5). ``rows`` /
-               ``cols`` override the lites-high / lites-across counts
-               when > 0 (per-front user override).
+    GRID    -- Wood Mullion: 2 equal lites across, rows by the door
+               height chart (grid_lites_high). ``rows`` / ``cols``
+               override the lites-high / lites-across counts when > 0
+               (per-front user override).
     MISSION -- (3) equal-width lites at the top, 1/3 of the opening
                height; plain glass below.
     PRAIRIE -- border bars leaving a 2 x 2 lite in each corner.
@@ -1137,6 +1225,11 @@ def _mullion_layout(pattern, w, h, bw, rows=0, cols=0):
     Returns [] when the opening is too small for the pattern."""
     hb = bw / 2.0
     polys = []
+    if pattern in _LITE_PATTERNS:
+        found = _mullion_lites(pattern, w, h, bw, rows=rows, cols=cols,
+                               door_height=door_height)
+        return [[(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+                for x0, z0, x1, z1 in (found[1] if found else ())]
     if pattern == 'FRAME':
         # Inner trim frame: a border of bars around the opening perimeter
         # (Glass / Speaker Cloth on shape-width series like Konza). Bars
@@ -1151,57 +1244,7 @@ def _mullion_layout(pattern, w, h, bw, rows=0, cols=0):
             polys.append([(bw, za), (w - bw, za),
                           (w - bw, za + bw), (bw, za + bw)])
         return polys
-    if pattern == 'GRID':
-        if rows <= 0:
-            rows = (2 if h <= inch(24.0) else 3 if h <= inch(36.0)
-                    else 4 if h <= inch(48.0) else 5)
-        if cols <= 0:
-            cols = 2
-        # Vertical bars: cols lites across -> cols - 1 through bars at
-        # equal spacing. Skipped entirely (single span) when the lites
-        # would fall under ~1" wide, matching the old center-bar guard.
-        vbars = []
-        if cols > 1 and w > (cols - 1) * bw + cols * inch(1.0):
-            for i in range(1, cols):
-                cx = w * i / cols
-                vbars.append((cx - hb, cx + hb))
-        for (xa, xb) in vbars:
-            polys.append([(xa, 0.0), (xb, 0.0), (xb, h), (xa, h)])
-        spans = []
-        prev = 0.0
-        for (xa, xb) in vbars:
-            spans.append((prev, xa))
-            prev = xb
-        spans.append((prev, w))
-        for j in range(1, rows):
-            zc = h * j / rows
-            if zc - hb <= inch(1.0) or zc + hb >= h - inch(1.0):
-                continue
-            for (xa, xb) in spans:
-                polys.append([(xa, zc - hb), (xb, zc - hb),
-                              (xb, zc + hb), (xa, zc + hb)])
-    elif pattern == 'MISSION':
-        zb0 = h - h / 3.0 - bw
-        if zb0 <= inch(1.0) or w <= 3.0 * bw + inch(3.0):
-            return []
-        polys.append([(0.0, zb0), (w, zb0), (w, zb0 + bw), (0.0, zb0 + bw)])
-        lw = (w - 2.0 * bw) / 3.0
-        for i in (1, 2):
-            xa = i * lw + (i - 1) * bw
-            polys.append([(xa, zb0 + bw), (xa + bw, zb0 + bw),
-                          (xa + bw, h), (xa, h)])
-    elif pattern == 'PRAIRIE':
-        m = inch(2.0)
-        if w <= 2.0 * (m + bw) + inch(1.0) or h <= 2.0 * (m + bw) + inch(1.0):
-            return []
-        for xa in (m, w - m - bw):
-            polys.append([(xa, 0.0), (xa + bw, 0.0),
-                          (xa + bw, h), (xa, h)])
-        spans = [(0.0, m), (m + bw, w - m - bw), (w - m, w)]
-        for za in (m, h - m - bw):
-            for (xa, xb) in spans:
-                polys.append([(xa, za), (xb, za), (xb, za + bw), (xa, za + bw)])
-    elif pattern == 'X':
+    if pattern == 'X':
         rect = ((1.0, 0.0, w), (-1.0, 0.0, 0.0), (0.0, 1.0, h),
                 (0.0, -1.0, 0.0))
 
@@ -1524,8 +1567,40 @@ def _curved_bar_polys(pattern, w, h, bw):
     return polys
 
 
+def _emit_profiled_mullion(verts, faces, slots, part, thickness, spec,
+                           loop_rail, loop_stile, scope, door_height):
+    """A straight mullion pattern whose lites each carry the door's
+    inside profile, the bars profiled on both sides like the members.
+    Takes the place of the profile round the whole cell. Returns False
+    when the pattern doesn't fit."""
+    depth = spec.get('depth', 0.0)
+    if depth <= 1e-6 or spec.get('pattern') not in _LITE_PATTERNS:
+        return False
+    x_off, z_off = part['x0'], part['z0']
+    ws = 0.0 if scope == 'RAILS' else max(u for u, v in loop_stile)
+    wr = max(u for u, v in loop_rail)
+    found = _mullion_lites(
+        spec['pattern'], part['x1'] - x_off, part['z1'] - z_off,
+        spec.get('bar_width', inch(0.875)), ws, wr,
+        rows=int(spec.get('rows', 0) or 0), cols=int(spec.get('cols', 0) or 0),
+        door_height=door_height)
+    if found is None:
+        return False
+    lites, bars = found
+    for x0, z0, x1, z1 in bars:
+        _emit_prism(verts, faces, slots,
+                    [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], x_off, z_off,
+                    thickness, thickness - depth, 0)
+    for x0, z0, x1, z1 in lites:
+        _emit_strip_rings(verts, faces, slots,
+                          dict(part, x0=x_off + x0, x1=x_off + x1,
+                               z0=z_off + z0, z1=z_off + z1),
+                          thickness, loop_rail, loop_stile, scope=scope)
+    return True
+
+
 def _emit_mullion_bars(verts, faces, slots, part, thickness, spec,
-                       top_pts=None, bottom_pts=None):
+                       top_pts=None, bottom_pts=None, door_height=None):
     """Mullion bars over a glass opening cell: each _mullion_layout
     polygon becomes a prism from the door's front face back to the
     glass plane (spec['depth'] behind the face). Bars index the stile
@@ -1544,7 +1619,8 @@ def _emit_mullion_bars(verts, faces, slots, part, thickness, spec,
     polys = (_curved_bar_polys(pattern, w, h, bw) if curved
              else _mullion_layout(pattern, w, h, bw,
                                   rows=int(spec.get('rows', 0) or 0),
-                                  cols=int(spec.get('cols', 0) or 0)))
+                                  cols=int(spec.get('cols', 0) or 0),
+                                  door_height=door_height))
     if not polys:
         return False
     z_front = thickness
@@ -2380,6 +2456,17 @@ def build_door_geometry(info, width, height, thickness,
                       (b, b + 1, b + 5, b + 4), (b + 1, b + 2, b + 6, b + 5),
                       (b + 2, b + 3, b + 7, b + 6), (b + 3, b, b + 4, b + 7)])
         face_slots.extend([_PART_MAT_SLOT[part['key']]] * 6)
+    # Cells whose mullion bars carry the inside profile, and the height
+    # of the door each cell would be the only panel of.
+    profiled = set()
+    one_row = len({round(c['z0'], 6) for c in cells}) == 1
+
+    def door_height(part):
+        if one_row:
+            return height
+        return (part['z1'] - part['z0'] + info.get('top_rail_width', 0.0)
+                + info.get('bottom_rail_width', 0.0))
+
     # Applied sticking strips: members stay rectangular parts; the
     # inside profile sweeps each opening perimeter as its own molding
     # loop seated against them.
@@ -2390,9 +2477,15 @@ def build_door_geometry(info, width, height, thickness,
         lr = inner_rail_section or inner_section or inner_stile_section
         ls = inner_stile_section or inner_section or inner_rail_section
         for part in cells:
+            shaped = id(part) in shaped_top or id(part) in shaped_bottom
+            if (mullion is not None and not lattice and not shaped
+                    and _emit_profiled_mullion(
+                        verts, faces, face_slots, part, thickness, mullion,
+                        lr, ls, inner_scope, door_height(part))):
+                profiled.add(id(part))
             for rail, stile in ((lr, ls), (back_rail_section or back_section,
                                            back_section or back_rail_section)):
-                if rail is None:
+                if rail is None or (rail is lr and id(part) in profiled):
                     continue
                 _emit_strip_rings(verts, faces, face_slots, part, thickness,
                                   rail, stile, scope=inner_scope,
@@ -2414,13 +2507,76 @@ def build_door_geometry(info, width, height, thickness,
     if (info.get('door_type') != 'SLAB' and mullion is not None
             and not lattice):
         for part in cells:
+            if id(part) in profiled:
+                continue
             _emit_mullion_bars(verts, faces, face_slots, part, thickness,
                                mullion,
                                top_pts=shaped_top.get(id(part)),
-                               bottom_pts=shaped_bottom.get(id(part)))
+                               bottom_pts=shaped_bottom.get(id(part)),
+                               door_height=door_height(part))
+    if info.get('door_type') == 'SLAB' and info.get('dish'):
+        _dish_slab(verts, faces, face_slots, thickness, *info['dish'])
     if open_center and info.get('door_type') != 'SLAB':
         verts, faces, face_slots = _drop_open_cells(verts, faces, face_slots)
     return verts, faces, face_slots
+
+
+def _dish_slab(verts, faces, slots, thickness, diameter, depth,
+               around=32, rings=6):
+    """Work a round dish into the middle of a slab's face: the flat of
+    the face is cut round it and the dish, part of a sphere, set in. A
+    face too small for the dish is left alone."""
+    fronts = [i for i, f in enumerate(faces) if len(f) == 4
+              and all(abs(verts[k][2] - thickness) < 1e-7 for k in f)]
+    if len(fronts) != 1 or depth >= thickness:
+        return False
+    at = fronts[0]
+    quad = [verts[k] for k in faces[at]]
+    xs = [p[0] for p in quad]
+    ys = [p[1] for p in quad]
+    r = diameter / 2.0
+    if min(max(xs) - min(xs), max(ys) - min(ys)) <= diameter + 1e-6:
+        return False
+    cx = (min(xs) + max(xs)) / 2.0
+    cy = (min(ys) + max(ys)) / 2.0
+    ball = (r * r + depth * depth) / (2.0 * depth)
+    slot = slots[at]
+    loops = []
+    for j in range(rings):
+        rad = r * (1.0 - j / rings)
+        z = thickness - (math.sqrt(ball * ball - rad * rad) - (ball - depth))
+        loops.append(range(len(verts), len(verts) + around))
+        for i in range(around):
+            a = 2.0 * math.pi * i / around
+            verts.append((cx + rad * math.cos(a), cy + rad * math.sin(a), z))
+    verts.append((cx, cy, thickness - depth))
+    bottom = len(verts) - 1
+    # The flat, in four pieces: a corner to the next, back along the
+    # quarter of the rim between them.
+    corners = {}
+    for k in faces[at]:
+        corners[(verts[k][0] > cx, verts[k][1] > cy)] = k
+    order = [corners[(True, True)], corners[(False, True)],
+             corners[(False, False)], corners[(True, False)]]
+    q = around // 4
+    rim = loops[0]
+    del faces[at], slots[at]
+    for c in range(4):
+        # Corner c stands on the rim's 45 degree point.
+        start = q // 2 + c * q
+        arc = [rim[(start + i) % around] for i in range(q, -1, -1)]
+        faces.append((order[c], order[(c + 1) % 4], *arc))
+        slots.append(slot)
+    for a, b in zip(loops, loops[1:]):
+        for i in range(around):
+            n = (i + 1) % around
+            faces.append((a[i], a[n], b[n], b[i]))
+            slots.append(slot)
+    last = loops[-1]
+    for i in range(around):
+        faces.append((last[i], last[(i + 1) % around], bottom))
+        slots.append(slot)
+    return True
 
 
 _OPEN_CENTER_SLOTS = frozenset({_PART_MAT_SLOT['panel'],

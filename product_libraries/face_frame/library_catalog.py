@@ -947,6 +947,8 @@ def _front_picture(kind, style):
         from ..common import door_profiles
         from . import style_options
         raised = style_options.raised_slab_kind(style.front_panel)
+        info['dish'] = door_profiles.slab_dish(
+            style_options.slab_dish_kind(style.front_panel))
         edge = edge or style_options.series_slab_edge(style.front_series)
         try:
             if raised:

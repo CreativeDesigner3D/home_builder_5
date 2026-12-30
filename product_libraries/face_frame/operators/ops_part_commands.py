@@ -2161,7 +2161,7 @@ class hb_face_frame_OT_set_door_frame(bpy.types.Operator):
     mullion_lites_high: bpy.props.IntProperty(
         name="Lites High", min=0, max=12, default=0,
         description="Wood Mullion lites high (0 = automatic from the "
-                    "opening-height chart)",
+                    "door-height chart)",
         update=_on_df_mullion)  # type: ignore
 
     # Glass Panels: per-row glass lites in an otherwise wood-panelled

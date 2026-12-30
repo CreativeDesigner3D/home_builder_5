@@ -5401,6 +5401,13 @@ RAISED_SLAB_PANELS = {
 }
 
 
+def slab_dish_kind(panel):
+    """The dish worked into a slab face a panel choice builds
+    (door_profiles.slab_dish kinds), or None."""
+    return ('IMPRESSION' if (panel or '').strip() == 'Impression Slab'
+            else None)
+
+
 def raised_slab_kind(panel):
     """The raised slab face a panel choice builds, or None for a plain
     slab."""
