@@ -6,6 +6,10 @@ unless told otherwise. Some sheet goods are only made the same on both
 faces, so a part cut from one cannot be finished outside and lined
 inside: a finished part is that material right through, and a part that
 was never marked finished is the interior material right through.
+
+The prefinished plywood interiors are a finish of their own: the top and
+bottom of a box lined with one stay plywood right through where they
+show, with nothing applied over them.
 """
 
 PART_ROLE_KEY = 'hb_part_role'
@@ -20,6 +24,9 @@ TWO_SIDED_MATERIALS = frozenset(name.lower() for name in (
 # On a two-sided board these are finished only once marked: nobody sees
 # the outside of a top, bottom or back until someone says they will.
 _MARKED_ONLY_ROLES = ('TOP', 'BOTTOM', 'BACK', 'LEFT_BACK', 'RIGHT_BACK')
+
+# Left bare on a box lined with a prefinished plywood, marked or not.
+_BARE_PLY_ROLES = ('TOP', 'BOTTOM')
 
 # The frame of a base assembly is structure under the cabinets, never a
 # show face: it stays in the interior material whatever the cabinet wears.
@@ -41,8 +48,12 @@ def is_two_sided(material_name):
     return (material_name or '').strip().lower() in TWO_SIDED_MATERIALS
 
 
-def finished_faces(part, two_sided=False):
-    """(top finished, bottom finished) for one carcass part."""
+def finished_faces(part, two_sided=False, ply_lined=False):
+    """(top finished, bottom finished) for one carcass part. ``ply_lined``
+    is asked by whoever picks the board for a cabinet lined with a
+    prefinished plywood; the finish menus go by the marking alone."""
+    if ply_lined and part.get(PART_ROLE_KEY) in _BARE_PLY_ROLES:
+        return False, False
     if part.get(PART_ROLE_KEY) in _NEVER_FINISHED_ROLES:
         return False, False
     top = bool(part.get('Finish Top', False))
