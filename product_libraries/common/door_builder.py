@@ -2180,6 +2180,129 @@ def build_door_mesh(mesh, info, width, height, thickness, materials=None,
             or mesh.attributes.new('material_index', 'INT', 'FACE'))
     attr.data.foreach_set('value', face_slots)
     mesh.update()
+    mark_raise_edges(mesh)
+
+
+# Blender's own name for the Freestyle edge marks of a mesh.
+FREESTYLE_EDGE_ATTR = 'freestyle_edge'
+
+
+def raise_edges(mesh):
+    """Edge indices that show a raised panel's shape from the front: the
+    outline of its flat field and the mitre at each corner of the raise.
+
+    The raise leaves the field at a shallow angle, less than a drawing's
+    crease angle, so without a mark a raised panel draws as a flat one.
+    Read off the geometry (front-cutpart local space, front face toward
+    +Z), so it finds them on doors built before the marks were made. The
+    steps along a curved raise are not included. Empty for a flat, a
+    grooved or a glass panel.
+    """
+    polys = mesh.polygons
+    slot = _PART_MAT_SLOT['panel']
+    loops = mesh.loops
+    around = {}
+    for poly in polys:
+        if poly.material_index != slot or poly.normal.z < -0.05:
+            continue
+        for li in poly.loop_indices:
+            around.setdefault(loops[li].edge_index, []).append(poly.index)
+
+    def slope(poly):
+        # The way a raise face leans, or None when it is flat or upright.
+        n = poly.normal
+        if not 0.05 < n.z < 0.9995:
+            return None
+        return math.atan2(n.y, n.x)
+
+    def turned(a, b):
+        d = abs(a - b) % (2.0 * math.pi)
+        d = min(d, 2.0 * math.pi - d)
+        return math.radians(30.0) < d < math.radians(150.0)
+
+    marked = set()
+    stack = []
+    for poly in polys:
+        if poly.material_index != slot or poly.normal.z <= 0.9995:
+            continue
+        outline, leans, whole = [], [], True
+        for li in poly.loop_indices:
+            edge = loops[li].edge_index
+            others = [i for i in around[edge] if i != poly.index]
+            if not others:
+                # A shaped field can leave out the raise's corner points.
+                continue
+            if len(others) != 1 or polys[others[0]].normal.z > 0.9995:
+                whole = False
+                break
+            outline.append((edge, others[0]))
+            lean = slope(polys[others[0]])
+            if lean is not None:
+                leans.append(lean)
+            elif polys[others[0]].normal.z > 0.05:
+                whole = False
+                break
+        # A field falls away on every side; a strip between two grooves
+        # only on two that face each other.
+        if not whole or len(outline) < 3:
+            continue
+        if leans and not any(turned(a, leans[0]) for a in leans):
+            continue
+        stack.extend(i for _e, i in outline)
+        if leans:
+            marked.update(e for e, _i in outline)
+    # The raise itself: every face reached from a field's outline.
+    seen = set()
+    while stack:
+        index = stack.pop()
+        if index in seen:
+            continue
+        seen.add(index)
+        poly = polys[index]
+        if poly.normal.z > 0.9995:
+            continue
+        lean = slope(poly)
+        for li in poly.loop_indices:
+            edge = loops[li].edge_index
+            for other in around.get(edge, ()):
+                if other == index:
+                    continue
+                lean_b = slope(polys[other])
+                if lean is not None and lean_b is not None \
+                        and turned(lean, lean_b):
+                    marked.add(edge)
+                if other not in seen:
+                    stack.append(other)
+    return marked
+
+
+def mark_raise_edges(mesh):
+    """Mark a door mesh's raised panel edges (raise_edges) for the
+    drawings, which draw marked edges at any angle. Returns the count."""
+    marked = raise_edges(mesh)
+    attr = mesh.attributes.get(FREESTYLE_EDGE_ATTR)
+    if not marked:
+        if attr is not None:
+            mesh.attributes.remove(attr)
+        return 0
+    if attr is None:
+        attr = mesh.attributes.new(FREESTYLE_EDGE_ATTR, 'BOOLEAN', 'EDGE')
+    attr.data.foreach_set('value',
+                          [i in marked for i in range(len(mesh.edges))])
+    return len(marked)
+
+
+def mark_saved_doors(objects):
+    """mark_raise_edges on the doors of a file saved before the marks."""
+    done = set()
+    for obj in objects:
+        if obj.type != 'MESH' or 'HB_DOOR_FRAME' not in obj \
+                or obj.library is not None or obj.data.library is not None \
+                or obj.data.name in done:
+            continue
+        done.add(obj.data.name)
+        if FREESTYLE_EDGE_ATTR not in obj.data.attributes:
+            mark_raise_edges(obj.data)
 
 
 def _sticking_within_members(parts, ws, wr, eps=1e-6):

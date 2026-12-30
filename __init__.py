@@ -124,6 +124,12 @@ def load_file_post(scene):
         hb_types.ensure_all_dimension_upright_gaps()
     except Exception:
         traceback.print_exc()
+    # Raised panels in doors saved before their edges were marked.
+    try:
+        from .product_libraries.common import door_builder
+        door_builder.mark_saved_doors(bpy.data.objects)
+    except Exception:
+        traceback.print_exc()
     try:
         from . import hb_rooms
         for scene in bpy.data.scenes:
