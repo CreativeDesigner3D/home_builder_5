@@ -26294,7 +26294,7 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
         # Copy cabinet-wide (non-side) props from original to new
         for name in (
             'cabinet_type', 'height', 'depth',
-            'depth_includes_back', 'back_depth_taken',
+            'depth_includes_back', 'back_depth_taken', 'remove_carcass_back',
             'is_sink', 'is_built_in_appliance', 'is_double',
             'top_scribe', 'top_rail_width', 'bottom_rail_width',
             'unlock_top_rail', 'unlock_bottom_rail',

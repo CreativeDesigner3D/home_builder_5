@@ -51,6 +51,8 @@ SEAM_STAGGER = inch(6.0)
 # A board narrower than this at an edge is left on the one beside it.
 MIN_BOARD = inch(0.5)
 MIN_BACKER = inch(0.125)
+# Shiplap goes on nothing thinner than 1/2" and nothing over 3/4".
+SHIPLAP_BACKER = (inch(0.5), inch(0.75))
 _EPS = 1e-6
 
 
@@ -69,9 +71,30 @@ def standard_backer(cond):
     return inch(0.75) if cond == 'SHIPLAP' else inch(0.5)
 
 
+def backer_limits(cond):
+    """(thinnest, thickest) backer a type can be built on; None for no
+    upper limit."""
+    return SHIPLAP_BACKER if cond == 'SHIPLAP' else (MIN_BACKER, None)
+
+
+def limit_backer(cond, value):
+    low, high = backer_limits(cond)
+    value = max(value, low)
+    return value if high is None else min(value, high)
+
+
+def fit_typed(typed, conds):
+    """A backer thickness as it should be stored for faces of these types:
+    brought within the limits when every one of them is shiplap, as typed
+    when beadboard shares it. 0 stays the standard."""
+    if typed > _EPS and conds and all(c == 'SHIPLAP' for c in conds):
+        return limit_backer('SHIPLAP', typed)
+    return typed
+
+
 def backer_thickness(cond, typed=0.0):
     """The backer: the thickness set on the product, 0 for the standard."""
-    return max(typed, MIN_BACKER) if typed > _EPS else standard_backer(cond)
+    return limit_backer(cond, typed) if typed > _EPS else standard_backer(cond)
 
 
 def total_thickness(cond, material='SOLID', typed_backer=0.0):

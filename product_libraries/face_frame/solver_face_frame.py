@@ -732,7 +732,12 @@ def back_thickness(layout):
     so a cabinet still carrying the 1/4 default gets the vanity's -
     unless the back thickness is unlocked, which builds exactly the
     value the cabinet carries.
+
+    0 when the cabinet goes without its own back (carcass_back_removed):
+    everything inside then runs to the applied back.
     """
+    if carcass_back_removed(layout):
+        return 0.0
     if getattr(layout, 'unlock_bt', False):
         return layout.bt
     if (getattr(layout, 'floating_vanity', False)
@@ -761,9 +766,9 @@ def finished_back_thickness(cab, condition):
     if getattr(cab, 'unlock_finished_back_thickness', False):
         if applied_boards.on_cabinet(cab, condition):
             # The boards are fixed stock, so it is the backer that gives.
-            return max(cab.finished_back_thickness,
-                       applied_boards.face_thickness(condition)
-                       + applied_boards.MIN_BACKER)
+            face = applied_boards.face_thickness(condition)
+            return face + applied_boards.limit_backer(
+                condition, cab.finished_back_thickness - face)
         return cab.finished_back_thickness
     return standard_finished_back_thickness(cab, condition)
 
@@ -4099,13 +4104,39 @@ def bay_back_condition(layout, bay_index):
     return layout.b_fin_end
 
 
+# Applied backs that close the cabinet by themselves, so its own back can be
+# left out behind them.
+CLOSING_BACKS = ('FINISHED', 'PANELED', 'BEADBOARD', 'SHIPLAP', 'V_GROOVE')
+
+
+def carcass_back_removed(layout):
+    """True when the cabinet is built without its own back: picked on the
+    cabinet, and every bay has an applied back that closes it. Where the
+    cabinet's back does more than close the box (a floating vanity, sides
+    that run on below it, an angled front) it stays."""
+    cab = getattr(layout, '_cab_props', None)
+    if (cab is None or not getattr(cab, 'remove_carcass_back', False)
+            or not getattr(layout, 'bays', None)
+            or layout.corner_type != 'NONE'
+            or getattr(layout, 'is_angled', False)
+            or getattr(layout, 'floating_vanity', False)
+            or side_extend_down(layout) > 0.0
+            or ends_down_drop(layout, 'LEFT') > 0.0
+            or ends_down_drop(layout, 'RIGHT') > 0.0):
+        return False
+    return all(bay_back_condition(layout, i) in CLOSING_BACKS
+               for i in range(layout.bay_count))
+
+
 def carcass_back_segments(layout):
-    """Per-segment back panels.
+    """Per-segment back panels. None on a cabinet without its own back.
 
     Same X span as the bottom segments (from mid division to mid division
     or carcass side). Z origin matches the bay's floor (top of bottom
     panel); vertical extent reaches up to the cabinet ceiling.
     """
+    if carcass_back_removed(layout):
+        return []
     segments = []
     for start, end in _compute_segments(layout, _carcass_back_passthrough):
         first_bay = layout.bays[start]

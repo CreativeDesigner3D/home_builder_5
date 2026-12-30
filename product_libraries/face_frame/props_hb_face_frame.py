@@ -8267,6 +8267,33 @@ def _update_unlock_back_thickness(self, context):
 
 
 
+def _update_applied_backer(self, context):
+    """A backer shared by shiplap faces alone is kept within what shiplap
+    can be built on, so the field reads what is built."""
+    from . import applied_boards
+    value = applied_boards.fit_typed(self.applied_backer_thickness, [
+        cond for cond in (self.left_finished_end_condition,
+                          self.right_finished_end_condition,
+                          self.back_finished_end_condition)
+        if applied_boards.on_cabinet(self, cond)])
+    if abs(value - self.applied_backer_thickness) > 1e-6:
+        self.applied_backer_thickness = value  # recalculates
+        return
+    _update_cabinet_dim(self, context)
+
+
+def _update_finished_back_thickness(self, context):
+    """The same for a shiplap back's own total thickness."""
+    from . import solver_face_frame as solver
+    if (self.unlock_finished_back_thickness
+            and self.back_finished_end_condition == 'SHIPLAP'):
+        value = solver.finished_back_thickness(self, 'SHIPLAP')
+        if abs(value - self.finished_back_thickness) > 1e-6:
+            self.finished_back_thickness = value  # recalculates
+            return
+    _update_cabinet_dim(self, context)
+
+
 def _update_unlock_finished_back_thickness(self, context):
     """Lock toggle for the applied finished / textured back thickness.
     Unlocking seeds the field with the stock the back is built from now,
@@ -10545,6 +10572,13 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
                     "back is added behind the depth",
         default=False, update=_update_cabinet_dim,
     )  # type: ignore
+    remove_carcass_back: BoolProperty(
+        name="Remove Carcass Back",
+        description="Leave out the cabinet's own back behind a finished "
+                    "back. The shelves and bottom then run to the finished "
+                    "back; the overall depth stays the same",
+        default=False, update=_update_cabinet_dim,
+    )  # type: ignore
     back_depth_taken: FloatProperty(
         name="Back Depth Taken", default=0.0, min=0.0,
         unit='LENGTH', precision=4, options={'HIDDEN'},
@@ -10766,9 +10800,9 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         name="Backer Thickness",
         description="The backer behind beadboard or shiplap ends and backs. "
                     "0 uses the standard: 1/2\" for beadboard, 3/4\" for "
-                    "shiplap",
+                    "shiplap. Shiplap takes 1/2\" to 3/4\"",
         default=0.0, min=0.0, soft_max=units.inch(1.5), unit='LENGTH',
-        precision=4, update=_update_cabinet_dim,
+        precision=4, update=_update_applied_backer,
     )  # type: ignore
 
     # Shiplap course width for SHIPLAP finished ends (all shiplap sides
@@ -11586,7 +11620,7 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
                     "panel, used while unlocked",
         default=units.inch(0.75), min=units.inch(0.125),
         soft_max=units.inch(1.5), unit='LENGTH', precision=4,
-        update=_update_cabinet_dim,
+        update=_update_finished_back_thickness,
     )  # type: ignore
     # Mid-division panels are typically thinner than carcass sides /
     # tops / bottoms (1/2" plywood) - exposed as its own prop so it can
@@ -17026,7 +17060,8 @@ class Face_Frame_Loose_Back_Props(PropertyGroup):
     backer_thickness: FloatProperty(
         name="Backer Thickness",
         description="The backer behind beadboard or shiplap. It follows the "
-                    "type until it is changed; 0 goes back to the standard",
+                    "type until it is changed; 0 goes back to the standard. "
+                    "Shiplap takes 1/2\" to 3/4\"",
         unit='LENGTH', precision=4, min=0.0, soft_max=units.inch(1.5),
         get=lambda self: loose_back.backer(self.id_data),
         set=lambda self, value: loose_back.set_backer(self.id_data, value),

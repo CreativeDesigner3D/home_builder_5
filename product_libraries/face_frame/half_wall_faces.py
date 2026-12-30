@@ -81,7 +81,8 @@ def add_prompts(root):
         root.home_builder.add_property(BACKER_KEY, 'DISTANCE', 0.0)
         root.id_properties_ui(BACKER_KEY).update(
             description="The backer behind beadboard or shiplap. 0 is the "
-                        "standard: 1/2\" beadboard, 3/4\" shiplap")
+                        "standard: 1/2\" beadboard, 3/4\" shiplap. "
+                        "Shiplap takes 1/2\" to 3/4\"")
 
 
 def _pick(root, key, items, default):
@@ -239,6 +240,12 @@ def build(root, face, part, x, width, depth, height, skin):
     cond = condition(root, face)
     paneled = cond == 'PANELED'
     if applied_boards.is_built_up(cond):
+        # The prompt reads what is built.
+        typed = applied_boards.fit_typed(_typed_backer(root), [
+            c for c in (condition(root, f) for f in FACES)
+            if applied_boards.is_built_up(c)])
+        if abs(typed - _typed_backer(root)) > 1e-6:
+            root[BACKER_KEY] = typed
         _flat(part)
         _build_boards(root, part, face, cond, x, width, depth, height)
     else:

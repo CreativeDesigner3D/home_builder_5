@@ -89,7 +89,7 @@ def set_backer(root, value):
         if BACKER_KEY in root:
             del root[BACKER_KEY]
     else:
-        root[BACKER_KEY] = max(value, applied_boards.MIN_BACKER)
+        root[BACKER_KEY] = applied_boards.limit_backer(condition(root), value)
 
 
 def fit_thickness(root):

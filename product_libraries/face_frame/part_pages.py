@@ -462,6 +462,16 @@ def _takes_back_depth(cab):
     return overall_depth.offered(cab)
 
 
+def _own_back_optional(cab):
+    from . import overall_depth
+    return overall_depth.own_back_optional(cab)
+
+
+def _has_own_back(cab):
+    return (cab.back_finished_end_condition not in ('WORKING_FF', 'NO_BACK')
+            and not (cab.remove_carcass_back and _own_back_optional(cab)))
+
+
 def _back_stock(cab):
     return cab.back_finished_end_condition in ('FINISHED', 'BEADBOARD',
                                                'SHIPLAP', 'V_GROOVE')
@@ -494,10 +504,10 @@ def back_fields(label):
         ('value', _standard_back_stock, "Finished Back",
          {'when': lambda cab: (_back_stock(cab)
                                and not cab.unlock_finished_back_thickness)}),
+        ('bool', 'remove_carcass_back', "Remove Carcass Back",
+         {'when': _own_back_optional}),
         ('locked', 'back_thickness', "Carcass Back",
-         {'unlock': 'unlock_back_thickness',
-          'when': lambda cab: cab.back_finished_end_condition not in
-          ('WORKING_FF', 'NO_BACK')}),
+         {'unlock': 'unlock_back_thickness', 'when': _has_own_back}),
         ('enum', 'shiplap_board_width', "Shiplap Width",
          {'when': _texture('back', 'SHIPLAP')}),
         ('enum', 'shiplap_direction', "Shiplap Direction",

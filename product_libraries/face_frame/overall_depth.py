@@ -58,6 +58,15 @@ def offered(cab):
     return back_cover(cab) > _EPS and applies(cab.id_data)
 
 
+def own_back_optional(cab):
+    """True when the cabinet's own back can be left out: its applied back
+    closes the box."""
+    from . import solver_face_frame as solver
+    return (cab.back_finished_end_condition in solver.CLOSING_BACKS
+            and not solver.is_floating_vanity(cab)
+            and applies(cab.id_data))
+
+
 def settle(root):
     """Turn the setting on for a cabinet that has just been placed."""
     if NEW_KEY in root:

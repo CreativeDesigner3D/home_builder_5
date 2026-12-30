@@ -2796,8 +2796,12 @@ def draw_finished_ends(layout, cab_props):
 
     # Carcass back (the unfinished liner behind the interior). Locked it
     # is the standard back for the construction; unlock to set another.
-    if cab_props.back_finished_end_condition not in ('WORKING_FF',
-                                                     'NO_BACK'):
+    optional = overall_depth.own_back_optional(cab_props)
+    if optional:
+        col.prop(cab_props, 'remove_carcass_back', text="Remove Carcass Back")
+    if (cab_props.back_finished_end_condition not in ('WORKING_FF',
+                                                      'NO_BACK')
+            and not (optional and cab_props.remove_carcass_back)):
         unlocked = cab_props.unlock_back_thickness
         brow = col.row(align=True)
         field = brow.row(align=True)
