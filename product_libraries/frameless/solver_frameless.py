@@ -2045,8 +2045,9 @@ def _solve_angled_back(root, parts, p, dim_x, dim_y, dim_z):
                       mod_name=ANGLED_BACK_CUT_MOD_NAME)
 
 
-def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1):
+def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1, bottom=True):
     """A corner's two backs, between the bottom (z0) and the top (z1).
+    With no ``bottom`` panel to stand on they run down to z0 itself.
 
     With a captured back (a tongue), both backs stand in by the Corner
     Back Inset. The left wing's back runs from the rear of the case to the
@@ -2058,6 +2059,8 @@ def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1):
     t = p.tongue
     ins = corner_back_inset() if t > 0.0 else 0.0
     height = z1 - z0
+    # How far the right back runs into a groove in the bottom.
+    low = t if bottom else 0.0
     # The left back stops in line with the rear of the right back, not
     # at the rear of the case, so neither back stands proud of the other.
     part = parts.get('LEFT_BACK')
@@ -2067,8 +2070,8 @@ def _set_corner_backs(parts, p, dim_x, dim_y, z0, z1):
     part = parts.get('RIGHT_BACK')
     if part is not None:
         x0 = ins + p.lbk - t
-        set_part(part, (x0, -ins, z0 - t),
-                 length=dim_x - p.rt + t - x0, width=height + t * 2.0,
+        set_part(part, (x0, -ins, z0 - low),
+                 length=dim_x - p.rt + t - x0, width=height + low + t,
                  thickness=p.rbk)
 
 
@@ -2102,12 +2105,17 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
             set_part(part, (loc[0], loc[1], tkh), length=dim_z - tkh,
                      width=width, thickness=t)
 
-    _set_corner_backs(parts, p, dim_x, dim_y, tkh + bt, dim_z - tt)
+    # With the bottom taken out the backs run down to the floor, and the
+    # kicks go with it, like a straight cabinet's.
+    rb = p.rb
+    bottom_t = 0.0 if rb else bt
+    _set_corner_backs(parts, p, dim_x, dim_y, 0.0 if rb else tkh + bt,
+                      dim_z - tt, bottom=not rb)
 
     part = parts.get('BOTTOM')
     if part is not None:
         set_part(part, (0.0, 0.0, tkh), length=dim_x - rt, width=dim_y - lt,
-                 thickness=bt)
+                 thickness=bt, visible=not rb)
 
     # A corner sink leaves the top off: the bowl drops in from above.
     part = parts.get('TOP')
@@ -2121,13 +2129,13 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
         # the way the left door does, so the two kicks close the corner.
         set_part(part, (ld - tks, -dim_y + lt - end_l, 0.0),
                  length=dim_y - rd - lt + tks + end_l + end, width=tkh,
-                 thickness=p.kick_t)
+                 thickness=p.kick_t, visible=not rb)
 
     part = parts.get('RIGHT_TOE_KICK')
     if part is not None:
         set_part(part, (dim_x - rt + end_r, -rd + tks, 0.0),
                  length=dim_x - ld - rt + tks + end_r, width=tkh,
-                 thickness=p.kick_t)
+                 thickness=p.kick_t, visible=not rb)
 
     part = parts.get('LADDER_BASE')
     if part is not None:
@@ -2144,7 +2152,7 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
 
     _solve_corner_shape(root, parts, p, dim_x, dim_y, dim_z)
     _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z)
-    _solve_pie_cut_shelves(root, p, dim_x, dim_y, tkh + bt, dim_z - tt)
+    _solve_pie_cut_shelves(root, p, dim_x, dim_y, tkh + bottom_t, dim_z - tt)
     if root.get('CORNER_TYPE') == 'DIAGONAL':
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
@@ -2152,7 +2160,7 @@ def _solve_corner_base(root, parts, p, dim_x, dim_y, dim_z):
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
         _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
     _solve_pie_cut_bay(root, parts, p, dim_x, dim_y,
-                       tkh + (0.0 if p.rb else bt), dim_z - tt)
+                       tkh + bottom_t, dim_z - tt)
     _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
 
 
@@ -2271,12 +2279,15 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
         set_part(part, (dim_x, 0.0, z_right), length=dim_z - z_right, width=rd,
                  thickness=rt)
 
-    _set_corner_backs(parts, p, dim_x, dim_y, lv + bt, dim_z - tt)
+    # With the bottom taken out the backs run down to the box's lower edge.
+    rb = p.rb
+    z0 = lv + (0.0 if rb else bt)
+    _set_corner_backs(parts, p, dim_x, dim_y, z0, dim_z - tt, bottom=not rb)
 
     part = parts.get('BOTTOM')
     if part is not None:
         set_part(part, (0.0, 0.0, lv), length=dim_x - rt, width=dim_y - lt,
-                 thickness=bt)
+                 thickness=bt, visible=not rb)
 
     part = parts.get('TOP')
     if part is not None:
@@ -2285,13 +2296,13 @@ def _solve_corner_upper(root, parts, p, dim_x, dim_y, dim_z):
 
     _solve_corner_shape(root, parts, p, dim_x, dim_y, dim_z)
     _solve_corner_doors(root, parts, p, dim_x, dim_y, dim_z)
-    _solve_pie_cut_shelves(root, p, dim_x, dim_y, lv + bt, dim_z - tt)
+    _solve_pie_cut_shelves(root, p, dim_x, dim_y, z0, dim_z - tt)
     if root.get('CORNER_TYPE') == 'DIAGONAL':
         _solve_angled_cut(root, [parts[r] for r in ('TOP', 'BOTTOM') if r in parts],
                           _diagonal_frame(root, dim_x, dim_y), dim_y, dim_z)
         _solve_diagonal_door(root, parts, p, dim_x, dim_y, dim_z)
         _solve_diagonal_bay(root, parts, p, dim_x, dim_y, dim_z)
-    _solve_pie_cut_bay(root, parts, p, dim_x, dim_y, lv + bt, dim_z - tt)
+    _solve_pie_cut_bay(root, parts, p, dim_x, dim_y, z0, dim_z - tt)
     _solve_corner_susan(root, p, dim_x, dim_y, dim_z)
     _solve_corner_light_valance(root, parts, dim_x, dim_y)
     _refresh_corner_valance_run(root)
