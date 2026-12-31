@@ -59,6 +59,18 @@ def retire_profile(category, name, replacement):
     _profile_height_cache.clear()
 
 
+# Profiles a pack still loads but no longer offers: they drop out of the
+# pickers, except where one is already picked. {(category, name)}
+_UNLISTED_PROFILES = set()
+
+
+def unlist_profile(category, name):
+    """Stop offering `category/name` in the pickers. A room that already
+    uses it keeps it. Called by the asset pack that owns it."""
+    _UNLISTED_PROFILES.add((category, name))
+    _category_enum_cache.clear()
+
+
 # Asset pack's wording for a profile file name: fn(name) -> label, or
 # None to list profiles by their file names.
 _profile_label = None
@@ -151,11 +163,23 @@ def profile_paths():
 _category_enum_cache = {}
 
 
-def profile_enum_items(category):
+def held_number(owner, prop):
+    """The number a profile dropdown holds on file, 0 when never set. An
+    items callback can't read its own property, so it reads this."""
+    try:
+        store = owner.bl_system_properties_get()
+        value = store.get(prop) if store is not None else None
+    except Exception:
+        value = None
+    return value if isinstance(value, int) else 0
+
+
+def profile_enum_items(category, held=0):
     """Enum items for a pack category: DEFAULT (the package preset's
     profile) plus every profile .blend found across the registered
-    packs. Used by the room's profile-override dropdowns."""
-    cached = _category_enum_cache.get(category)
+    packs. Used by the room's profile-override dropdowns. An unlisted
+    profile is only there when it is the one `held` (its number)."""
+    cached = _category_enum_cache.get((category, held))
     if cached is not None:
         return cached
     names = []
@@ -175,8 +199,13 @@ def profile_enum_items(category):
     items = tuple(
         [('DEFAULT', "Default", "Use the package's standard profile", 'NONE', 0)]
         + [(n, _label_of(n), "", 'NONE', i) for i, n in enumerate(names, 1)
-           if _show_retired or (category, n) not in _RETIRED_PROFILES])
-    _category_enum_cache[category] = items
+           if (_show_retired or (category, n) not in _RETIRED_PROFILES)
+           and (i == held or (category, n) not in _UNLISTED_PROFILES)])
+    if held and not any((category, n) in _UNLISTED_PROFILES
+                        for n in names[held - 1:held]):
+        # Nothing extra to show: one list serves every such pick.
+        items = profile_enum_items(category)
+    _category_enum_cache[(category, held)] = items
     return items
 
 

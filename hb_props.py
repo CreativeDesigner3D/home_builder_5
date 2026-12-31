@@ -280,7 +280,8 @@ def _molding_crown_profile_items(self, context):
 
 def _molding_spacer_profile_items(self, context):
     from .molding import packages
-    return packages.profile_enum_items('Spacer')
+    return packages.profile_enum_items(
+        'Spacer', packages.held_number(self, 'molding_spacer_profile'))
 
 
 def _molding_cap_profile_items(self, context):
@@ -290,7 +291,8 @@ def _molding_cap_profile_items(self, context):
 
 def _molding_base_profile_items(self, context):
     from .molding import packages
-    return packages.profile_enum_items('Base Molding')
+    return packages.profile_enum_items(
+        'Base Molding', packages.held_number(self, 'molding_base_profile'))
 
 
 def _molding_light_rail_profile_items(self, context):

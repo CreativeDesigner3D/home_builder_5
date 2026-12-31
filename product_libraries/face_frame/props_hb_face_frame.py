@@ -929,7 +929,7 @@ EDGE_PROFILE_ITEMS = [
     ('None', 'None', ''),
     ('Bay', 'Bay', ''),
     ('Beveled', 'Beveled', ''),
-    ('Chamfer', 'Chamfer', ''),
+    ('Chamfer', '3/16" x 3/16" Chamfer', ''),
     ('Classic Cut', 'Classic Cut', ''),
     ('Drop Radius', '3/8" Drop Radius', ''),
     ('Eclipse', 'Eclipse', ''),
@@ -17480,7 +17480,9 @@ def _mantle_base_profile_items(self, context):
               "The style's standard base moulding", 'NONE', 0)]
     # The pack list's numbers carry over (DEFAULT is 0 in both), so a
     # retired profile leaves a gap rather than shifting saved picks.
-    for ident, label, desc, icon, num in packages.profile_enum_items('Base Molding'):
+    held = packages.held_number(self, 'base_profile')
+    for ident, label, desc, icon, num in packages.profile_enum_items(
+            'Base Molding', held):
         if ident == 'DEFAULT':
             continue
         items.append(("Base Molding/" + ident, label, desc, icon, num))
