@@ -615,8 +615,23 @@ def _drawers_summary(p):
 
 
 def _notes_summary(p):
-    n = len(getattr(p, 'ss_notes', ()) or ())
+    n = len(p.ss_notes) + sum(len(s.notes) for s in p.ss_note_sections)
     return "none" if n == 0 else "%d note%s" % (n, "" if n == 1 else "s")
+
+
+def _note_section_fields(style, section):
+    """The rows of one added notes section: its header and note lines."""
+    index = next((i for i, s in enumerate(style.ss_note_sections)
+                  if s == section), -1)
+    return (
+        ('text', 'title', "Header", {}),
+        ('items', 'notes', None,
+         {'kind': 'text', 'prop': 'text',
+          'remove': ('hb_face_frame.remove_style_note',
+                     lambda i, item: {'index': i, 'section': index})}),
+        ('actions', (("Add Note", 'hb_face_frame.add_style_note',
+                      'section', index),), None),
+    )
 
 
 def _finish_swatch(style):
@@ -738,6 +753,16 @@ def _cabinet_style_fields():
           'remove': ('hb_face_frame.remove_style_note',
                      lambda i, item: {'index': i})}),
         ('actions', (("Add Note", 'hb_face_frame.add_style_note'),), None),
+        # More boxes, each printed under a header of its own.
+        ('items', 'ss_note_sections', None,
+         {'kind': 'text', 'prop': 'caption',
+          'row': {'readonly': True, 'plain': True},
+          'remove': ('hb_face_frame.remove_style_note_section',
+                     lambda i, item: {'index': i}),
+          'fields': _note_section_fields}),
+        ('gap', None, None),
+        ('actions', (("Add Notes Section",
+                      'hb_face_frame.add_style_note_section'),), None),
     )
 
     return (

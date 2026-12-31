@@ -2460,6 +2460,29 @@ class Face_Frame_Style_Note(PropertyGroup):
     )  # type: ignore
 
 
+def _note_section_caption(self):
+    # The style's own notes are the first section.
+    found = re.search(r'ss_note_sections\[(\d+)\]$', self.path_from_id())
+    return "Notes Section %d" % (int(found.group(1)) + 2 if found else 2)
+
+
+class Face_Frame_Style_Note_Section(PropertyGroup):
+    """One more titled notes section on a cabinet style, printed as its
+    own box after the style's first notes."""
+    caption: StringProperty(
+        name="Notes Section",
+        description="Another titled box of notes on the Style Section page",
+        get=_note_section_caption,
+    )  # type: ignore
+    title: StringProperty(
+        name="Notes Header",
+        description="Title of this notes section on the Style Section page. "
+                    "Leave blank for NOTES",
+        default="",
+    )  # type: ignore
+    notes: CollectionProperty(type=Face_Frame_Style_Note)  # type: ignore
+
+
 # Full-inset doors sit inside the frame, so the box hangs from slides on a
 # construction that must keep its sides clear of the frame edge -- the product
 # spec offers no French dovetail box there. The items list is rebuilt per draw
@@ -2990,6 +3013,9 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
                     "(e.g. HARDWARE). Leave blank for NOTES",
         default="",
     )  # type: ignore
+    # More titled boxes of notes, printed after those.
+    ss_note_sections: CollectionProperty(
+        type=Face_Frame_Style_Note_Section)  # type: ignore
     # Typed DOORS / DRAWERS style lines for the Style Section page. On,
     # they print instead of the styles the section works out from the
     # model, so a user can say exactly what the page needs.
@@ -5214,6 +5240,29 @@ class Face_Frame_Cabinet_Style(PropertyGroup):
             op.style_index = style_index
         col.operator("hb_face_frame.add_style_note",
                      text="Add Note", icon='ADD').style_index = style_index
+        for s, section in enumerate(self.ss_note_sections):
+            col = box.column(align=True)
+            r = col.row(align=True)
+            r.prop(section, "title", text="Header")
+            op = r.operator("hb_face_frame.remove_style_note_section",
+                            text="", icon='X', emboss=False)
+            op.index = s
+            op.style_index = style_index
+            for i, note in enumerate(section.notes):
+                r = col.row(align=True)
+                r.prop(note, "text", text="")
+                op = r.operator("hb_face_frame.remove_style_note",
+                                text="", icon='X', emboss=False)
+                op.index = i
+                op.section = s
+                op.style_index = style_index
+            op = col.operator("hb_face_frame.add_style_note",
+                              text="Add Note", icon='ADD')
+            op.section = s
+            op.style_index = style_index
+        box.operator("hb_face_frame.add_style_note_section",
+                     text="Add Notes Section",
+                     icon='ADD').style_index = style_index
 
 
 class HB_UL_face_frame_cabinet_styles(UIList):
@@ -18390,6 +18439,7 @@ classes = (
     Face_Frame_Section_Front_Style,
     Face_Frame_Cabinet_Extra_Front_Style,
     Face_Frame_Style_Note,
+    Face_Frame_Style_Note_Section,
     Face_Frame_Cabinet_Style,
     HB_UL_face_frame_cabinet_styles,
     Face_Frame_Door_Style,

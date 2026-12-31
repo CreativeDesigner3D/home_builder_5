@@ -70,12 +70,17 @@ def _copy_door_style(src, dst):
 
 
 def _copy_collection(src_coll, dst_coll):
-    """Replace dst_coll's entries with copies of src_coll's (scalar props)."""
+    """Replace dst_coll's entries with copies of src_coll's, lists inside
+    them included."""
     dst_coll.clear()
     for src_item in src_coll:
         dst_item = dst_coll.add()
         for prop in src_item.bl_rna.properties:
             pid = prop.identifier
+            if prop.type == 'COLLECTION':
+                _copy_collection(getattr(src_item, pid),
+                                 getattr(dst_item, pid))
+                continue
             if pid == 'rna_type' or prop.is_readonly:
                 continue
             try:
@@ -2118,6 +2123,16 @@ class hb_face_frame_OT_set_tall_drawer_front_style(Operator):
         return {'FINISHED'}
 
 
+def _style_note_list(style, section):
+    """The note lines of one notes section: the style's own (-1), or those
+    of an added section. None when that section is gone."""
+    if section < 0:
+        return style.ss_notes
+    if section < len(style.ss_note_sections):
+        return style.ss_note_sections[section].notes
+    return None
+
+
 class hb_face_frame_OT_add_style_note(Operator):
     """Add a free-text note row to the active cabinet style. Notes print
     in a NOTES section at the end of the style's Style Section block
@@ -2127,6 +2142,9 @@ class hb_face_frame_OT_add_style_note(Operator):
     bl_description = "Add a note line printed on the Style Section page"
     bl_options = {'REGISTER', 'UNDO'}
 
+    section: bpy.props.IntProperty(
+        name="Section", default=-1,
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
     style_index: bpy.props.IntProperty(
         name="Style Index", default=-1, options={'HIDDEN'})  # type: ignore
 
@@ -2135,7 +2153,10 @@ class hb_face_frame_OT_add_style_note(Operator):
         if style is None:
             self.report({'ERROR'}, "No active cabinet style.")
             return {'CANCELLED'}
-        style.ss_notes.add()
+        notes = _style_note_list(style, self.section)
+        if notes is None:
+            return {'CANCELLED'}
+        notes.add()
         return {'FINISHED'}
 
 
@@ -2146,6 +2167,9 @@ class hb_face_frame_OT_remove_style_note(Operator):
     bl_description = "Remove this note from the Style Section page"
     bl_options = {'REGISTER', 'UNDO'}
 
+    section: bpy.props.IntProperty(
+        name="Section", default=-1,
+        options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
     index: bpy.props.IntProperty(name="Index", default=-1)  # type: ignore
     style_index: bpy.props.IntProperty(
         name="Style Index", default=-1, options={'HIDDEN'})  # type: ignore
@@ -2154,8 +2178,53 @@ class hb_face_frame_OT_remove_style_note(Operator):
         style = _active_cabinet_style(context, self.style_index)
         if style is None:
             return {'CANCELLED'}
-        if 0 <= self.index < len(style.ss_notes):
-            style.ss_notes.remove(self.index)
+        notes = _style_note_list(style, self.section)
+        if notes is not None and 0 <= self.index < len(notes):
+            notes.remove(self.index)
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_add_style_note_section(Operator):
+    """Add another titled notes section to the active cabinet style. It
+    prints as its own box after the style's other notes."""
+    bl_idname = "hb_face_frame.add_style_note_section"
+    bl_label = "Add Notes Section"
+    bl_description = ("Add another box of notes, with a header of its own, "
+                      "to this style on the Style Section page")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    style_index: bpy.props.IntProperty(
+        name="Style Index", default=-1, options={'HIDDEN'})  # type: ignore
+
+    def execute(self, context):
+        style = _active_cabinet_style(context, self.style_index)
+        if style is None:
+            self.report({'ERROR'}, "No active cabinet style.")
+            return {'CANCELLED'}
+        # A line to type in comes with it.
+        style.ss_note_sections.add().notes.add()
+        return {'FINISHED'}
+
+
+class hb_face_frame_OT_remove_style_note_section(Operator):
+    """Remove an added notes section, with its lines, from the active
+    cabinet style."""
+    bl_idname = "hb_face_frame.remove_style_note_section"
+    bl_label = "Remove Notes Section"
+    bl_description = ("Remove this notes section and its lines from the "
+                      "Style Section page")
+    bl_options = {'REGISTER', 'UNDO'}
+
+    index: bpy.props.IntProperty(name="Index", default=-1)  # type: ignore
+    style_index: bpy.props.IntProperty(
+        name="Style Index", default=-1, options={'HIDDEN'})  # type: ignore
+
+    def execute(self, context):
+        style = _active_cabinet_style(context, self.style_index)
+        if style is None:
+            return {'CANCELLED'}
+        if 0 <= self.index < len(style.ss_note_sections):
+            style.ss_note_sections.remove(self.index)
         return {'FINISHED'}
 
 
@@ -2605,6 +2674,8 @@ classes = (
     hb_face_frame_OT_remove_cabinet_extra_front_style,
     hb_face_frame_OT_add_style_note,
     hb_face_frame_OT_remove_style_note,
+    hb_face_frame_OT_add_style_note_section,
+    hb_face_frame_OT_remove_style_note_section,
     hb_face_frame_OT_add_style_page_row,
     hb_face_frame_OT_remove_style_page_row,
     hb_face_frame_OT_add_cabinet_style,
