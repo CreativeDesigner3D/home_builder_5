@@ -5053,6 +5053,37 @@ def bay_opening_center_x(layout, bay_index):
     return (left_inner + right_inner) / 2.0 + layout.ff_inset_left
 
 
+# Fronts that cover an opening, for bay_fronts_center_x.
+_COVERING_FRONT_TYPES = ('DOOR', 'DRAWER_FRONT', 'PULLOUT', 'FALSE_FRONT',
+                         'TILT_OUT')
+
+
+def bay_fronts_center_x(layout, bay_index):
+    """Cabinet-local X of the middle of a bay's door and drawer fronts,
+    taken together and closed: halfway from the left edge of the leftmost
+    one to the right edge of the rightmost. None for a bay with no fronts.
+
+    Differs from bay_opening_center_x when the fronts lap one stile more
+    than the other."""
+    edges = []
+    for rect in bay_openings(layout, bay_index)['leaves']:
+        cage = bpy.data.objects.get(rect.get('obj_name') or '')
+        op_props = getattr(cage, 'face_frame_opening', None)
+        if op_props is None or op_props.front_type not in _COVERING_FRONT_TYPES:
+            continue
+        rect = fitted_opening_rect(rect, op_props)
+        cab_props = layout._cabinet_obj.face_frame_cabinet
+        edges.append(rect['cage_x'] + rect['reveal_left']
+                     - front_overlay(rect, cab_props, op_props, 'left'))
+        edges.append(rect['cage_x'] + rect['cage_dim_x']
+                     - rect['reveal_right']
+                     + front_overlay(rect, cab_props, op_props, 'right'))
+    if not edges:
+        return None
+    return (bay_cage_position(layout, bay_index)[0]
+            + (min(edges) + max(edges)) / 2.0)
+
+
 # ---------------------------------------------------------------------------
 # Opening cage (the face frame opening; child of a bay cage)
 # ---------------------------------------------------------------------------
