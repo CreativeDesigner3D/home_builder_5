@@ -1400,19 +1400,31 @@ def right_stile_to_floor(layout):
 LOOSE_VALANCE_TOE_SPACE = 3.5 * 0.0254
 
 
-def loose_valance_drop(layout):
-    """How far the bottom rail (and end stiles not already on the floor)
-    extend below the kick height for a loose toe kick valance. Zero when
-    the cabinet has no such valance or its kick is already that short."""
-    cab = getattr(layout, '_cab_props', None)
-    if (cab is None
-            or layout.cabinet_type not in ('BASE', 'TALL')
-            or not layout.has_toe_kick
-            or layout.toe_kick_type not in ('NOTCH', 'LOOSE')
-            or not getattr(cab, 'toe_kick_valance', False)
-            or not getattr(cab, 'toe_kick_valance_loose', False)):
+def nailing_toe_space(cab):
+    """Height of the open toe space a cabinet leaves under a bottom rail
+    that comes down behind a molding nailed over it, or 0 when its rail
+    stays at the kick height. ``cab`` is the cabinet's property group."""
+    if (cab.cabinet_type not in ('BASE', 'TALL')
+            or cab.toe_kick_type not in ('NOTCH', 'LOOSE')):
         return 0.0
-    return max(0.0, layout.tkh - LOOSE_VALANCE_TOE_SPACE)
+    if cab.toe_kick_valance and cab.toe_kick_valance_loose:
+        return LOOSE_VALANCE_TOE_SPACE
+    return cab.molding_toe_space
+
+
+def loose_valance_drop(layout, bay_index):
+    """How far the bottom rail at a bay (and an end stile there that is
+    not already on the floor) extends below the bay's kick to back a
+    molding applied over it. Zero when the cabinet has none or the rail
+    is already that low."""
+    cab = getattr(layout, '_cab_props', None)
+    if (cab is None or not layout.has_toe_kick
+            or layout.toe_kick_type not in ('NOTCH', 'LOOSE')):
+        return 0.0
+    space = nailing_toe_space(cab)
+    if space <= 0.0:
+        return 0.0
+    return max(0.0, bay_bottom_z(layout, bay_index) - space)
 
 
 # ---------------------------------------------------------------------------
@@ -2938,7 +2950,7 @@ def bottom_rail_segments(layout):
             z = 0.0
             width = first_bay['kick_height'] + first_bay['bottom_rail_width']
         else:
-            drop = loose_valance_drop(layout)
+            drop = loose_valance_drop(layout, start)
             z = bay_bottom_z(layout, start) - drop
             width = first_bay['bottom_rail_width'] + drop
         if layout.angled_multi:
@@ -2987,7 +2999,7 @@ def left_end_stile_position(layout):
         bottom_z = 0.0
     else:
         bottom_z = (bay_bottom_z(layout, 0) - stile_down_drop(layout, 'LEFT')
-                    - loose_valance_drop(layout))
+                    - loose_valance_drop(layout, 0))
     # An extension grows the stile out past the cabinet's left edge.
     return ff_outer_world_pos(layout, -layout.l_ext, bottom_z)
 
@@ -2999,7 +3011,7 @@ def left_end_stile_dims(layout):
         bottom_z = 0.0
     else:
         bottom_z = (bay_bottom_z(layout, 0) - stile_down_drop(layout, 'LEFT')
-                    - loose_valance_drop(layout))
+                    - loose_valance_drop(layout, 0))
     top_z = bay_top_z(layout, 0) + layout.t_ext
     return (top_z - bottom_z, layout.lsw + layout.l_ext, layout.fft)
 
@@ -3017,7 +3029,7 @@ def right_end_stile_position(layout):
         bottom_z = 0.0
     else:
         bottom_z = (bay_bottom_z(layout, last) - stile_down_drop(layout, 'RIGHT')
-                    - loose_valance_drop(layout))
+                    - loose_valance_drop(layout, last))
     # The stile grows back from its anchor, so the anchor moves out.
     return ff_outer_world_pos(layout, face_frame_length(layout) + layout.r_ext,
                               bottom_z)
@@ -3031,7 +3043,7 @@ def right_end_stile_dims(layout):
         bottom_z = 0.0
     else:
         bottom_z = (bay_bottom_z(layout, last) - stile_down_drop(layout, 'RIGHT')
-                    - loose_valance_drop(layout))
+                    - loose_valance_drop(layout, last))
     top_z = bay_top_z(layout, last) + layout.t_ext
     return (top_z - bottom_z, layout.rsw + layout.r_ext, layout.fft)
 

@@ -12331,6 +12331,14 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         default=False,
         update=_update_cabinet_dim,
     )  # type: ignore
+    molding_toe_space: FloatProperty(
+        name="Toe Space Behind Molding",
+        description="Open toe space left under the bottom rail, which comes "
+                    "down to it to back a molding nailed over the toe kick. "
+                    "0 leaves the rail at the toe kick height",
+        default=0.0, min=0.0, unit='LENGTH', precision=4,
+        update=_update_cabinet_dim,
+    )  # type: ignore
     overstool_accessory: EnumProperty(
         name="Leg Accessory",
         items=[
