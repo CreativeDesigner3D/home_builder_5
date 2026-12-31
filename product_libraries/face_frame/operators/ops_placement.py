@@ -42,6 +42,7 @@ from .. import types_face_frame_corner
 from .. import bay_presets
 from .. import props_hb_face_frame
 from .. import exposure
+from .. import blind_pairs
 from .. import end_shelf_ends
 from .. import upper_over_refrigerator
 from .. import upper_bay_layout
@@ -1680,7 +1681,8 @@ def _detect_peninsula_blind_neighbor(cab_obj, wall, allow_configured=False):
     return None
 
 
-def _detect_blind_corner_neighbor(cab_obj, allow_configured=False):
+def _detect_blind_corner_neighbor(cab_obj, allow_configured=False,
+                                  ends=('LEFT', 'RIGHT')):
     """If cab_obj sits at a wall corner with a face-frame cabinet on the
     adjacent wall, return how they meet:
     ``(neighbor, blind_side, corner_kind, interior_deg,
@@ -1695,6 +1697,9 @@ def _detect_blind_corner_neighbor(cab_obj, allow_configured=False):
     ``blind_side`` is which side of the NEIGHBOR meets the corner
     ('LEFT' / 'RIGHT'); it doubles as the meeting side for the angled
     path.
+
+    ``ends``: the wall corners to look in, by the end of cab_obj that is
+    in them.
 
     Two qualifying geometric cases per connected-wall direction:
       (a) Our cabinet's near-end edge sits at the wall corner end
@@ -1724,6 +1729,8 @@ def _detect_blind_corner_neighbor(cab_obj, allow_configured=False):
     ANGLE_TOL_DEG = 5.0
 
     for direction in ('left', 'right'):
+        if direction.upper() not in ends:
+            continue
         adj_node = wall_geo.get_connected_wall(direction=direction,
                                                include_loop_seam=True)
         if adj_node is None:
@@ -7096,8 +7103,7 @@ def _apply_blind_corner_state(blind_obj, placed_obj, blind_side, *,
 
         # Pair reference so the corner can be re-opened from either
         # cabinet's right-click menu (Blind/Corner Properties...).
-        blind_obj['HB_BLIND_PAIR'] = placed_obj.name
-        placed_obj['HB_BLIND_PAIR'] = blind_obj.name
+        blind_pairs.stamp(blind_obj, blind_side, placed_obj)
         blind_obj.pop(f'HB_BLIND_SOLO_{blind_side}', None)
         _clear_solo_blind(placed_obj,
                           'RIGHT' if blind_side == 'LEFT' else 'LEFT')
@@ -7124,6 +7130,18 @@ def _clear_solo_blind(obj, side):
     obj.pop(f'HB_BLIND_VOID_{side}', None)
 
 
+def _covers_void(obj, side, tag, attr):
+    """Whether the cabinet's bottom / top runs across the void at its
+    ``side`` end. The tag is the cabinet's, so with a void at both ends
+    the end's own Extend says which one it is about."""
+    if not obj.get(tag, False):
+        return False
+    other = blind_pairs.opposite(side)
+    if f'HB_BLIND_VOID_{other}' not in obj:
+        return True
+    return getattr(obj.face_frame_cabinet, attr.format(side.lower())) > 1e-5
+
+
 def _set_void_cover(blind_obj, blind_side, cover_floor, cover_ceiling):
     """Run the blind cabinet's bottom / top across the corner void on its
     blind side (Extend Bottom / Top = the void taken so far), or take it
@@ -7136,13 +7154,17 @@ def _set_void_cover(blind_obj, blind_side, cover_floor, cover_ceiling):
     for (tag, attr), want in zip(_VOID_COVER_TAGS,
                                  (cover_floor, cover_ceiling)):
         if want is None:
-            want = bool(blind_obj.get(tag, False))
+            want = _covers_void(blind_obj, blind_side, tag, attr)
         if want:
             setattr(props, attr.format(key), void)
             blind_obj[tag] = True
         elif tag in blind_obj:
+            other = blind_pairs.opposite(blind_side)
+            stays = (f'HB_BLIND_VOID_{other}' in blind_obj
+                     and _covers_void(blind_obj, other, tag, attr))
             setattr(props, attr.format(key), 0.0)
-            del blind_obj[tag]
+            if not stays:
+                del blind_obj[tag]
 
 
 def _find_placed_for_blind(blind_obj, blind_side):
@@ -7152,54 +7174,106 @@ def _find_placed_for_blind(blind_obj, blind_side):
     for obj in bpy.data.objects:
         if obj is blind_obj or not obj.get('IS_FACE_FRAME_CABINET_CAGE'):
             continue
-        try:
-            match = _detect_blind_corner_neighbor(obj, allow_configured=True)
-        except Exception:
-            continue
-        if (match is not None and match[0] is blind_obj
-                and match[1] == blind_side and match[2] == 'BLIND'):
-            return obj
+        for end in blind_pairs.SIDES:
+            try:
+                match = _detect_blind_corner_neighbor(
+                    obj, allow_configured=True, ends=(end,))
+            except Exception:
+                continue
+            if (match is not None and match[0] is blind_obj
+                    and match[1] == blind_side and match[2] == 'BLIND'):
+                return obj
     return None
 
 
-def _blind_corner_pair_for(root):
-    """Resolve ``(blind_obj, placed_obj, blind_side)`` for the configured
-    square blind corner that ``root`` participates in, or None. Prefers
-    the HB_BLIND_PAIR stamp; corners configured before the stamp existed
-    fall back to re-running the placement-time detection with the
-    configured-guard bypassed."""
-    if root is None:
-        return None
-    # Clicked the blind cabinet (it carries the void-owner marker)?
-    for side, marker in (('LEFT', 'HB_BLIND_VOID_LEFT'),
-                         ('RIGHT', 'HB_BLIND_VOID_RIGHT')):
-        if marker in root:
-            if root.get(f'HB_BLIND_SOLO_{side}'):
-                continue        # made blind on its own, not paired
-            pair = bpy.data.objects.get(root.get('HB_BLIND_PAIR', ''))
-            if pair is None or not pair.get('IS_FACE_FRAME_CABINET_CAGE'):
-                pair = _find_placed_for_blind(root, side)
-            if pair is not None:
-                return (root, pair, side)
-            return None
-    # Clicked the placed cabinet?
-    pair = bpy.data.objects.get(root.get('HB_BLIND_PAIR', ''))
-    if pair is not None:
-        for side, marker in (('LEFT', 'HB_BLIND_VOID_LEFT'),
-                             ('RIGHT', 'HB_BLIND_VOID_RIGHT')):
-            if marker in pair:
-                return (pair, root, side)
-    # Legacy placed cabinet: re-detect its corner neighbor.
+def _corner_at_end(root, end):
+    """``(blind_obj, placed_obj, blind_side)`` of the configured square
+    blind corner at root's ``end``, whichever of the two root is in it, or
+    None."""
+    if f'HB_BLIND_VOID_{end}' in root:
+        if root.get(f'HB_BLIND_SOLO_{end}'):
+            return None         # made blind on its own, not paired
+        placed = (blind_pairs.partner(root, end, search=True)
+                  or _find_placed_for_blind(root, end))
+        return None if placed is None else (root, placed, end)
+    side = blind_pairs.opposite(end)
+    marker = f'HB_BLIND_VOID_{side}'
+
+    def owns(obj):
+        return (obj is not None and marker in obj
+                and not obj.get(f'HB_BLIND_SOLO_{side}'))
+    blind = blind_pairs.partner(root, end, search=True)
+    if owns(blind):
+        return (blind, root, side)
+    # Corners configured before the cabinets were stamped at all.
     try:
-        match = _detect_blind_corner_neighbor(root, allow_configured=True)
+        match = _detect_blind_corner_neighbor(root, allow_configured=True,
+                                              ends=(end,))
     except Exception:
         match = None
     if match is not None:
-        neighbor, blind_side, corner_kind, _deg, _end = match
-        if (corner_kind == 'BLIND'
+        neighbor, blind_side, corner_kind, _deg, placed_end = match
+        if (corner_kind == 'BLIND' and placed_end == end
                 and _blind_side_already_configured(neighbor, blind_side)):
             return (neighbor, root, blind_side)
     return None
+
+
+def _blind_corners_of(root):
+    """{end of root: (blind_obj, placed_obj, blind_side)} for the one or
+    two configured square blind corners root stands in."""
+    if root is None:
+        return {}
+    found = {end: _corner_at_end(root, end) for end in blind_pairs.SIDES}
+    return {end: pair for end, pair in found.items() if pair is not None}
+
+
+def _blind_corner_pair_for(root, end=None):
+    """Resolve ``(blind_obj, placed_obj, blind_side)`` for the configured
+    square blind corner that ``root`` participates in, or None. In two of
+    them: the one at ``end``, else the first root is the blind cabinet
+    of."""
+    corners = _blind_corners_of(root)
+    if end is not None:
+        return corners.get(end)
+    return next((c for c in corners.values() if c[0] is root),
+                next(iter(corners.values()), None))
+
+
+_END_STATE = ('{}_exposure', '{}_finished_end_condition', '{}_scribe',
+              '{}_finish_end_auto')
+
+
+def _void_end_states(cabinets):
+    """How the blind ends on these cabinets' walls are finished now.
+    Exposure only looks along its own wall, so refreshing a cabinet there
+    would finish an end the next wall's cabinet covers."""
+    states = {}
+    for cab in cabinets:
+        for obj in (cab.parent.children if cab.parent else (cab,)):
+            if not obj.get('IS_FACE_FRAME_CABINET_CAGE'):
+                continue
+            for side in blind_pairs.SIDES:
+                if f'HB_BLIND_VOID_{side}' in obj:
+                    props = obj.face_frame_cabinet
+                    states[obj, side] = [
+                        getattr(props, name.format(side.lower()))
+                        for name in _END_STATE]
+    return states
+
+
+def _restore_void_ends(states):
+    with types_face_frame.suspend_recalc():
+        for (obj, side), values in states.items():
+            if f'HB_BLIND_VOID_{side}' not in obj:
+                continue        # no longer the blind end
+            props = obj.face_frame_cabinet
+            names = [name.format(side.lower()) for name in _END_STATE]
+            if [getattr(props, name) for name in names] == values:
+                continue
+            # Auto last: writing the others turns it off.
+            for name, value in zip(names, values):
+                setattr(props, name, value)
 
 
 def _swap_blind_corner_roles(blind_obj, placed_obj, blind_side, *,
@@ -7265,9 +7339,16 @@ def _swap_blind_corner_roles(blind_obj, placed_obj, blind_side, *,
 
     # The cover choice moves with the blind role.
     if cover_floor is None:
-        cover_floor = bool(blind_obj.get('HB_BLIND_COVER_FLOOR', False))
+        cover_floor = _covers_void(blind_obj, blind_side,
+                                   *_VOID_COVER_TAGS[0])
     if cover_ceiling is None:
-        cover_ceiling = bool(blind_obj.get('HB_BLIND_COVER_CEILING', False))
+        cover_ceiling = _covers_void(blind_obj, blind_side,
+                                     *_VOID_COVER_TAGS[1])
+
+    # Either cabinet can be the blind one of another corner too.
+    for obj in (blind_obj, placed_obj):
+        blind_pairs.settle(obj)
+    other_ends = _void_end_states((blind_obj, placed_obj))
 
     with types_face_frame.suspend_recalc():
         # 1. Undo the current corner.
@@ -7289,9 +7370,8 @@ def _swap_blind_corner_roles(blind_obj, placed_obj, blind_side, *,
         # re-armed LAST -- the scribe update callback flips it off.
         setattr(p_props, f'{p_side.lower()}_scribe', 0.0)
         setattr(p_props, f'{p_side.lower()}_finish_end_auto', True)
-        for obj in (blind_obj, placed_obj):
-            if 'HB_BLIND_PAIR' in obj:
-                del obj['HB_BLIND_PAIR']
+        blind_pairs.clear(blind_obj, blind_side)
+        blind_pairs.clear(placed_obj, p_side)
 
         # 2. Move the corner ends: placed grows to the corner, blind
         #    pulls back to the placed cabinet's front.
@@ -7320,6 +7400,7 @@ def _swap_blind_corner_roles(blind_obj, placed_obj, blind_side, *,
             exposure.recalc_with_neighbors(obj)
         except Exception:
             pass
+    _restore_void_ends(other_ends)
 
     # The new blind end is concealed by the perpendicular cabinet, which
     # same-wall exposure detection can't see (it just re-finished it
@@ -7608,8 +7689,8 @@ def _blind_corner_current_settings(blind_obj, placed_obj, side):
         blind_stile_width=max(stile_w - units.inch(0.75), 0.0),
         placed_stile_width=(pp.right_stile_width if side == 'LEFT'
                             else pp.left_stile_width),
-        cover_floor=bool(blind_obj.get('HB_BLIND_COVER_FLOOR', False)),
-        cover_ceiling=bool(blind_obj.get('HB_BLIND_COVER_CEILING', False)),
+        cover_floor=_covers_void(blind_obj, side, *_VOID_COVER_TAGS[0]),
+        cover_ceiling=_covers_void(blind_obj, side, *_VOID_COVER_TAGS[1]),
     )
 
 
@@ -8200,6 +8281,20 @@ class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
                       "blind corner this cabinet is part of")
     bl_options = {'UNDO'}
 
+    corner_end: bpy.props.EnumProperty(
+        name="Corner",
+        description=("This cabinet has a blind corner at both ends: the one "
+                     "these settings are for"),
+        items=[('LEFT', "Left End", "The corner at this cabinet's left end"),
+               ('RIGHT', "Right End",
+                "The corner at this cabinet's right end")],
+        default='LEFT', options={'SKIP_SAVE'},
+    )  # type: ignore
+    cabinet_name: bpy.props.StringProperty(
+        default="", options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+    start_swapped: bpy.props.BoolProperty(
+        default=False, options={'HIDDEN', 'SKIP_SAVE'})  # type: ignore
+
     @classmethod
     def poll(cls, context):
         root = types_face_frame.find_cabinet_root(context.active_object)
@@ -8214,8 +8309,8 @@ class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
 
     def invoke(self, context, event):
         root = types_face_frame.find_cabinet_root(context.active_object)
-        resolved = _blind_corner_pair_for(root)
-        if resolved is None:
+        corners = _blind_corners_of(root)
+        if not corners:
             # No second cabinet in the corner: the same settings for this
             # one alone.
             if _can_blind_alone(root):
@@ -8224,11 +8319,20 @@ class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
             self.report({'WARNING'},
                         "No configured blind corner found for this cabinet")
             return {'CANCELLED'}
-        blind_obj, placed_obj, side = resolved
+        self.cabinet_name = root.name
+        self._both_ends = len(corners) > 1
+        first = _blind_corner_pair_for(root)
+        self.corner_end = next(e for e, c in corners.items() if c == first)
+        self._seed(first)
+        return context.window_manager.invoke_props_dialog(self, width=420)
+
+    def _seed(self, corner):
+        """Fill the fields from the corner as it stands."""
+        blind_obj, placed_obj, side = corner
         self.blind_cabinet_name = blind_obj.name
         self.current_cabinet_name = placed_obj.name
         self.blind_side = side
-        self.swap_roles = False
+        self.swap_roles = self.start_swapped
 
         cur = _blind_corner_current_settings(blind_obj, placed_obj, side)
         self.match_cabinet_depth = cur['match_depth']
@@ -8238,7 +8342,22 @@ class hb_face_frame_OT_edit_blind_corner(_BlindCornerDialogMixin,
         self.placed_stile_width = cur['placed_stile_width']
         self.cover_floor = cur['cover_floor']
         self.cover_ceiling = cur['cover_ceiling']
-        return context.window_manager.invoke_props_dialog(self, width=420)
+        self._seeded = self.corner_end
+
+    def check(self, context):
+        if self.corner_end != getattr(self, '_seeded', self.corner_end):
+            corner = _blind_corner_pair_for(
+                bpy.data.objects.get(self.cabinet_name), self.corner_end)
+            if corner is not None:
+                self._seed(corner)
+        return True
+
+    def draw(self, context):
+        if getattr(self, '_both_ends', False):
+            row = self.layout.row(align=True)
+            row.label(text="Corner:")
+            row.prop(self, 'corner_end', expand=True)
+        super().draw(context)
 
 
 class hb_face_frame_OT_swap_blind_corner(bpy.types.Operator):
@@ -8254,13 +8373,33 @@ class hb_face_frame_OT_swap_blind_corner(bpy.types.Operator):
                       "are kept")
     bl_options = {'UNDO'}
 
+    corner_end: bpy.props.EnumProperty(
+        name="Corner",
+        description="Which end of the active cabinet the corner is at",
+        items=[('AUTO', "Only Corner",
+                "The corner it has; with one at both ends, the first it is "
+                "the blind cabinet of"),
+               ('LEFT', "Left End", "The corner at its left end"),
+               ('RIGHT', "Right End", "The corner at its right end")],
+        default='AUTO', options={'SKIP_SAVE'},
+    )  # type: ignore
+
     @classmethod
     def poll(cls, context):
         return hb_face_frame_OT_edit_blind_corner.poll(context)
 
+    def invoke(self, context, event):
+        root = types_face_frame.find_cabinet_root(context.active_object)
+        if self.corner_end == 'AUTO' and len(_blind_corners_of(root)) > 1:
+            # Two corners: ask which, in the corner's own dialog.
+            return bpy.ops.hb_face_frame.edit_blind_corner(
+                'INVOKE_DEFAULT', start_swapped=True)
+        return self.execute(context)
+
     def execute(self, context):
         root = types_face_frame.find_cabinet_root(context.active_object)
-        resolved = _blind_corner_pair_for(root)
+        resolved = _blind_corner_pair_for(
+            root, None if self.corner_end == 'AUTO' else self.corner_end)
         if resolved is None:
             self.report({'WARNING'},
                         "There is no second cabinet in this corner to swap "

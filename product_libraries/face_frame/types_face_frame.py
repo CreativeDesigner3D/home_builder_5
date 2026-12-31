@@ -12561,14 +12561,14 @@ class FaceFrameCabinet(GeoNodeCage):
         Returns None when no perpendicular blind partner resolves.
         """
         from mathutils import Vector
-        pair_name = self.obj.get('HB_BLIND_PAIR')
-        partner = bpy.data.objects.get(pair_name) if pair_name else None
+        from . import blind_pairs
+        partner = blind_pairs.partner(self.obj, side)
         if partner is None:
             # Corners configured before HB_BLIND_PAIR was stamped (or via
             # side channels that skip the dialog): reuse the right-click
             # editor's recovery, which falls back to geometric detection.
             from .operators import ops_placement
-            resolved = ops_placement._blind_corner_pair_for(self.obj)
+            resolved = ops_placement._blind_corner_pair_for(self.obj, side)
             if resolved is None:
                 return None
             blind_obj, placed_obj, _blind_side = resolved
