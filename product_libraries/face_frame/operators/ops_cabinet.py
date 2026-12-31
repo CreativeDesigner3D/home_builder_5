@@ -4875,14 +4875,16 @@ class hb_face_frame_OT_add_interior_division(bpy.types.Operator):
                         "select a region to subdivide")
             return {'CANCELLED'}
 
-        if _split_active_region(target, axis='V') is None:
-            self.report({'WARNING'},
-                        "Select an opening or interior region first")
-            return {'CANCELLED'}
+        # Held, so the cabinet is rebuilt once and not for each new region.
+        with types_face_frame.suspend_recalc():
+            if _split_active_region(target, axis='V') is None:
+                self.report({'WARNING'},
+                            "Select an opening or interior region first")
+                return {'CANCELLED'}
 
-        root = types_face_frame.find_cabinet_root(target)
-        if root is not None:
-            types_face_frame.recalculate_face_frame_cabinet(root)
+            root = types_face_frame.find_cabinet_root(target)
+            if root is not None:
+                types_face_frame.recalculate_face_frame_cabinet(root)
         return {'FINISHED'}
 
 
@@ -4925,14 +4927,16 @@ class hb_face_frame_OT_add_interior_fixed_shelf(bpy.types.Operator):
                         "select a region to subdivide")
             return {'CANCELLED'}
 
-        if _split_active_region(target, axis='H') is None:
-            self.report({'WARNING'},
-                        "Select an opening or interior region first")
-            return {'CANCELLED'}
+        # Held, so the cabinet is rebuilt once and not for each new region.
+        with types_face_frame.suspend_recalc():
+            if _split_active_region(target, axis='H') is None:
+                self.report({'WARNING'},
+                            "Select an opening or interior region first")
+                return {'CANCELLED'}
 
-        root = types_face_frame.find_cabinet_root(target)
-        if root is not None:
-            types_face_frame.recalculate_face_frame_cabinet(root)
+            root = types_face_frame.find_cabinet_root(target)
+            if root is not None:
+                types_face_frame.recalculate_face_frame_cabinet(root)
         return {'FINISHED'}
 
 
@@ -5167,8 +5171,8 @@ class hb_face_frame_OT_add_interior_pigeonholes(bpy.types.Operator):
             (axis, count), (cross_axis, cross_count) = first
             for lane in self._row_of(target, axis, count):
                 self._row_of(lane, cross_axis, cross_count)
-        if root is not None:
-            types_face_frame.recalculate_face_frame_cabinet(root)
+            if root is not None:
+                types_face_frame.recalculate_face_frame_cabinet(root)
         return {'FINISHED'}
 
     @staticmethod
@@ -5308,53 +5312,56 @@ class hb_face_frame_OT_remove_interior_split(bpy.types.Operator):
         root = types_face_frame.find_cabinet_root(target)
         guard_id = id(root) if root is not None else None
 
-        if is_root_split:
-            # Fold back to flat opening: merged items go on the
-            # opening's flat collection, entire subtree torn down.
-            opening = grandparent
-            dest = opening.face_frame_opening.interior_items
-            dest.clear()  # flat collection should already be empty
-            for c in list(parent_split.children):
-                _collect_subtree_items_into(c, dest)
-            hb_utils.delete_obj_and_children(parent_split)
-        else:
-            # Replace split with a merged leaf in the grandparent's
-            # slot. The new leaf inherits the split's size + unlock
-            # state so sibling redistribution stays balanced.
-            split_index = parent_split.get('hb_interior_child_index', 0)
-            split_props = parent_split.face_frame_interior_split
-            split_size = split_props.size
-            split_unlock = split_props.unlock_size
+        # Held, so the cabinet is rebuilt once and not for every setting
+        # copied from the items of the two sides.
+        with types_face_frame.suspend_recalc():
+            if is_root_split:
+                # Fold back to flat opening: merged items go on the
+                # opening's flat collection, entire subtree torn down.
+                opening = grandparent
+                dest = opening.face_frame_opening.interior_items
+                dest.clear()  # flat collection should already be empty
+                for c in list(parent_split.children):
+                    _collect_subtree_items_into(c, dest)
+                hb_utils.delete_obj_and_children(parent_split)
+            else:
+                # Replace split with a merged leaf in the grandparent's
+                # slot. The new leaf inherits the split's size + unlock
+                # state so sibling redistribution stays balanced.
+                split_index = parent_split.get('hb_interior_child_index', 0)
+                split_props = parent_split.face_frame_interior_split
+                split_size = split_props.size
+                split_unlock = split_props.unlock_size
 
-            new_leaf = types_face_frame.FaceFrameInteriorRegion()
-            new_leaf.create('Region')
-            new_leaf.obj.parent = grandparent
-            new_leaf.obj['hb_interior_child_index'] = split_index
+                new_leaf = types_face_frame.FaceFrameInteriorRegion()
+                new_leaf.create('Region')
+                new_leaf.obj.parent = grandparent
+                new_leaf.obj['hb_interior_child_index'] = split_index
 
-            # Seed size + unlock as a system write so the user-edit
-            # auto-lock callback skips them.
-            if guard_id is not None:
-                types_face_frame._DISTRIBUTING_WIDTHS.add(guard_id)
-            try:
-                rp = new_leaf.obj.face_frame_interior_region
-                rp.size = split_size
-                rp.unlock_size = split_unlock
-                if parent_split.get(types_face_frame.TAG_EXACT_SPACE):
-                    new_leaf.obj[types_face_frame.TAG_EXACT_SPACE] = True
-            finally:
+                # Seed size + unlock as a system write so the user-edit
+                # auto-lock callback skips them.
                 if guard_id is not None:
-                    types_face_frame._DISTRIBUTING_WIDTHS.discard(guard_id)
+                    types_face_frame._DISTRIBUTING_WIDTHS.add(guard_id)
+                try:
+                    rp = new_leaf.obj.face_frame_interior_region
+                    rp.size = split_size
+                    rp.unlock_size = split_unlock
+                    if parent_split.get(types_face_frame.TAG_EXACT_SPACE):
+                        new_leaf.obj[types_face_frame.TAG_EXACT_SPACE] = True
+                finally:
+                    if guard_id is not None:
+                        types_face_frame._DISTRIBUTING_WIDTHS.discard(guard_id)
 
-            # Gather subtree items into the new leaf, then tear down
-            # the old subtree (children get hauled in by the recursive
-            # delete helper).
-            dest = new_leaf.obj.face_frame_interior_region.interior_items
-            for c in list(parent_split.children):
-                _collect_subtree_items_into(c, dest)
-            hb_utils.delete_obj_and_children(parent_split)
+                # Gather subtree items into the new leaf, then tear down
+                # the old subtree (children get hauled in by the recursive
+                # delete helper).
+                dest = new_leaf.obj.face_frame_interior_region.interior_items
+                for c in list(parent_split.children):
+                    _collect_subtree_items_into(c, dest)
+                hb_utils.delete_obj_and_children(parent_split)
 
-        if root is not None:
-            types_face_frame.recalculate_face_frame_cabinet(root)
+            if root is not None:
+                types_face_frame.recalculate_face_frame_cabinet(root)
         return {'FINISHED'}
 
 

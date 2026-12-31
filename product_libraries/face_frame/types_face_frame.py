@@ -15701,7 +15701,8 @@ class FaceFrameCabinet(GeoNodeCage):
         node defensively pinned at (0,0,0), bay-local equals
         split-node-local for these parts.
         """
-        for descendant in list(bay_obj.children_recursive):
+        stale = []
+        for descendant in bay_obj.children_recursive:
             # BAY_SPLITTER_ROLES catches mid rails / mid stiles. The
             # IS_BAY_SPLITTER_RAIL marker also catches a bay splitter that
             # was retagged BOTTOM_RAIL (remove_bottom open-bottom bays) so
@@ -15710,7 +15711,8 @@ class FaceFrameCabinet(GeoNodeCage):
             # of this sweep's reach.
             if (descendant.get('hb_part_role') in BAY_SPLITTER_ROLES
                     or descendant.get('IS_BAY_SPLITTER_RAIL')):
-                bpy.data.objects.remove(descendant, do_unlink=True)
+                stale.append(descendant)
+        _remove_objects(stale)
 
         for rect in splitter_rects:
             split_obj = bpy.data.objects.get(rect['split_node_name'])
@@ -15726,9 +15728,8 @@ class FaceFrameCabinet(GeoNodeCage):
         bay, then rebuild from `backing_rects`. Same pattern as
         _reconcile_bay_splitters; backings are parented to their split
         node so cleanup cascades naturally."""
-        for descendant in list(bay_obj.children_recursive):
-            if descendant.get('hb_part_role') in BAY_BACKING_ROLES:
-                bpy.data.objects.remove(descendant, do_unlink=True)
+        _remove_objects(o for o in bay_obj.children_recursive
+                        if o.get('hb_part_role') in BAY_BACKING_ROLES)
 
         for rect in backing_rects:
             split_obj = bpy.data.objects.get(rect['split_node_name'])
@@ -15971,17 +15972,16 @@ class FaceFrameCabinet(GeoNodeCage):
         # Wipe existing pivots, parts, and any legacy direct-child fronts.
         # Use children_recursive so pull instances parented under the door
         # part (grandchildren of the pivot) also get cleaned.
+        stale = []
         for child in list(opening_obj.children):
             role = child.get('hb_part_role')
             if role == PART_ROLE_FRONT_PIVOT:
-                # Reverse so deeper descendants unparent before ancestors.
-                for sub in reversed(list(child.children_recursive)):
-                    if sub.name in bpy.data.objects:
-                        bpy.data.objects.remove(sub, do_unlink=True)
-                bpy.data.objects.remove(child, do_unlink=True)
+                stale.extend(child.children_recursive)
+                stale.append(child)
             elif role in FRONT_PART_ROLES or role in (door_hinges.ROLE,
                                                        drawer_slides.ROLE):
-                bpy.data.objects.remove(child, do_unlink=True)
+                stale.append(child)
+        _remove_objects(stale)
 
         if front_type == 'NONE':
             restore_manual_drawer_parts(kept_drawer_parts, [])
@@ -25218,6 +25218,15 @@ WRAP_CLASS_REGISTRY.update({
 })
 
 
+def _remove_objects(objs):
+    """Delete these objects in one pass. Blender goes through the whole
+    file for every delete, so taking a rebuild's old parts out together
+    costs about the same as taking out one."""
+    doomed = {o.as_pointer(): o for o in objs}
+    if doomed:
+        bpy.data.batch_remove(list(doomed.values()))
+
+
 def _remove_root_with_children(root_obj):
     """Delete a cabinet/panel root and every descendant. Iterates the
     descendant list in reverse so deeper objects unparent before their
@@ -25384,12 +25393,7 @@ def _send_parts_home(root):
     and missing from its own. Move any part sitting in the master
     collection of a scene the cabinet is not in to the cabinet's own
     collections -- this run's new parts and any left there before."""
-    parts = set()
-    stack = list(root.children)
-    while stack:
-        obj = stack.pop()
-        parts.add(obj.as_pointer())
-        stack.extend(obj.children)
+    parts = {o.as_pointer() for o in root.children_recursive}
     if not parts:
         return
     home = None
