@@ -62,8 +62,14 @@ def _find(context):
     rail, anything inside with a right-click menu of its own -- or
     'interior': an interior region, an interior part, or an opening
     whose Interior page is open (part_obj is the region or part)."""
-    from . import ui_face_frame, interior_page
+    from . import ui_face_frame, interior_page, panel_picture
     from ...operators import generic_page
+    # An opening picked in a panel's picture, while the stile or rail that
+    # stands in for it stays picked.
+    opening = panel_picture.focused(context)
+    if opening is not None:
+        return ('opening', types_face_frame.find_cabinet_root(opening),
+                _owning_bay(opening), opening, None)
     # The Interior page on a hidden region or split, while the visible
     # object it keeps as the pick stays picked.
     found = interior_page.focused(context)
@@ -328,6 +334,11 @@ def _false_front(op):
 
 def _inset_panel(op):
     return op.front_type == 'INSET_PANEL'
+
+
+def _plain_inset(op):
+    """An inset panel with no boards on it, which takes a door style."""
+    return _inset_panel(op) and op.inset_panel_type == 'PANEL'
 
 
 def _opening_root_size(op):
@@ -1329,6 +1340,7 @@ def front_fields():
     on the page of the door or drawer front in it."""
     return (
         ('enum', 'front_type', "Front"),
+        ('enum', 'inset_panel_style', "Panel Style", {'when': _plain_inset}),
         ('enum', 'drawer_slot_face', "Drawer Face", {'when': _slot_face_ok}),
         ('enum', 'hinge_side', "Hinge Side", {'when': _hinged}),
         ('enum', 'door_mechanism', "Mechanism", {'when': _is_door}),
@@ -1750,6 +1762,8 @@ def blocks(context, item):
     out.extend(style_blocks(context, cab))
     if not several:
         out.extend(_scope_blocks(context, root, level))
+        from . import panel_picture
+        out.extend(panel_picture.blocks(root, opening_obj, part_obj))
     out.append(('gap', None))
 
     if kind == 'cabinet':
@@ -1852,8 +1866,9 @@ def crumbs(context, item):
 # ---- Lifecycle --------------------------------------------------------------
 
 def register():
-    from . import interior_page
+    from . import interior_page, panel_picture
     interior_page.register()
+    panel_picture.register()
     from ...operators import selected_tab
     selected_tab.register_source(SOURCE_KEY, find, blocks, crumbs)
     from ...operators import options_panel
@@ -1862,7 +1877,8 @@ def register():
 
 
 def unregister():
-    from . import interior_page
+    from . import interior_page, panel_picture
+    panel_picture.unregister()
     interior_page.unregister()
     try:
         from ...operators import options_panel, selected_tab

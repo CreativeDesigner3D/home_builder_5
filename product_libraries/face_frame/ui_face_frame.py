@@ -1925,6 +1925,8 @@ def draw_opening_properties(layout, opening_obj):
         # Inset panel texture (plain / beadboard / shiplap).
         if op.front_type == 'INSET_PANEL':
             fcol.prop(op, 'inset_panel_type', text="Panel Type")
+            if op.inset_panel_type == 'PANEL':
+                fcol.prop(op, 'inset_panel_style', text="Panel Style")
             root = types_face_frame.find_cabinet_root(opening_obj)
             if op.inset_panel_type == 'BEADBOARD' and root is not None:
                 cab = root.face_frame_cabinet

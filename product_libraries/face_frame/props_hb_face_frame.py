@@ -9086,6 +9086,38 @@ def _on_right_scribe_user_set(self, context):
     self.right_finish_end_auto = False
     _update_cabinet_dim(self, context)
 
+_inset_style_items_cache = []
+
+
+def _inset_panel_style_items(self, context):
+    """Same as Doors, then the project's door styles."""
+    global _inset_style_items_cache
+    items = [('SAME', "Same as Doors",
+              "The panel follows the cabinet style's door", 0)]
+    items += [(ds.name, ds.name, "", i + 1)
+              for i, ds in enumerate(get_style_props().door_styles)]
+    _inset_style_items_cache = items    # Blender keeps no copy of the text
+    return items
+
+
+def _get_inset_panel_style(self):
+    name = self.id_data.get('hb_front_door_style')
+    if not name:
+        return 0
+    return next((i + 1 for i, ds in enumerate(get_style_props().door_styles)
+                 if ds.name == name), 0)
+
+
+def _set_inset_panel_style(self, value):
+    """Kept where Assign Door Style keeps it, on the opening, which
+    outlives the panel in it."""
+    pool = get_style_props().door_styles
+    if 0 < value <= len(pool):
+        self.id_data['hb_front_door_style'] = pool[value - 1].name
+    elif 'hb_front_door_style' in self.id_data:
+        del self.id_data['hb_front_door_style']
+
+
 def _update_front_type(self, context):
     """Front-type write hook: when a user picks DOOR, ensure the opening
     carries an ADJUSTABLE_SHELF interior item. If the user later removes
@@ -14000,6 +14032,17 @@ class Face_Frame_Opening_Props(PropertyGroup):
              "Vertical v-groove cuts carved across the face"),
         ],
         default='PANEL',
+        update=_update_cabinet_dim,
+    )  # type: ignore
+
+    # INSET_PANEL fronts: a door style of its own for this panel, so an
+    # end can have a recessed panel beside raised panel doors. Reads and
+    # writes the opening's assigned door style.
+    inset_panel_style: EnumProperty(
+        name="Panel Style",
+        description="The door style this panel takes its look from",
+        items=_inset_panel_style_items,
+        get=_get_inset_panel_style, set=_set_inset_panel_style,
         update=_update_cabinet_dim,
     )  # type: ignore
 
