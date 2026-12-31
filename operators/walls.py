@@ -164,6 +164,33 @@ def capture_tees(scene, level=None):
 TEE_MOVED = 1e-5
 
 
+def fit_openings_to_wall(wall_obj):
+    """Make the doors and windows in a wall as deep as the wall. Returns how
+    many changed. Call after the wall's Thickness is set."""
+    from ..product_libraries.common import door_window_geo
+    wall = hb_types.GeoNodeWall(wall_obj)
+    if not wall.has_modifier():
+        return 0
+    thickness = wall.get_input('Thickness')
+    count = 0
+    for child in wall_obj.children:
+        if not (child.get('IS_ENTRY_DOOR_BP') or child.get('IS_WINDOW_BP')):
+            continue
+        cage = hb_types.GeoNodeCage(child)
+        if not cage.has_modifier():
+            continue
+        if abs(cage.get_input('Dim Y') - thickness) < 1e-6:
+            continue
+        cage.set_input('Dim Y', thickness)
+        # The swing follows the cage by driver; a built door or window has
+        # its jambs and casing made to the depth
+        if door_window_geo.stored_opts(child) is not None:
+            door_window_geo.build_geometry(child)
+        child.update_tag()
+        count += 1
+    return count
+
+
 def restore_tees(records, scene):
     """Slide each captured T end back onto its host's face along the
     wall's own line, keeping the wall's other end where it is. An end at
@@ -3581,7 +3608,11 @@ class home_builder_walls_OT_wall_prompts(bpy.types.Operator):
         self.wall.set_input('Height', self.wall_height)
         if self.wall.has_input('End Height'):
             self.wall.set_input('End Height', self.wall_end_height)
+        resized = abs(self.wall.get_input('Thickness')
+                      - self.wall_thickness) > 1e-6
         self.wall.set_input('Thickness', self.wall_thickness)
+        if resized:
+            fit_openings_to_wall(self.wall.obj)
         # A thicker wall moves its far face; walls teeing into it follow
         restore_tees(tees, scene)
         calculate_wall_miter_angles(self.wall.obj)
@@ -6005,6 +6036,7 @@ class home_builder_walls_OT_update_wall_thickness(bpy.types.Operator):
                 wall.set_input('Thickness', DIVIDER_THICKNESS)
             elif wall_type == 'Fake':
                 wall.set_input('Thickness', units.inch(0.75))
+            fit_openings_to_wall(obj)
             # See update_wall_height: direct modifier writes need an
             # explicit depsgraph tag to show up without a view move.
             obj.update_tag()
