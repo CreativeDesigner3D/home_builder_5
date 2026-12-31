@@ -11098,6 +11098,14 @@ class Face_Frame_Cabinet_Props(PropertyGroup):
         items=panel_beside_base.MODE_ITEMS,
         default='FULL',
         update=_update_panel_beside_base)  # type: ignore
+    panel_beside_base_rail: FloatProperty(
+        name="Rail at Base",
+        description="Width of the rail at the top of the base cabinet "
+                    "beside this end, measured up from its bottom edge. "
+                    "0 sizes it automatically",
+        default=0.0, min=0.0, soft_max=units.inch(12.0),
+        unit='LENGTH', precision=4,
+        update=_update_panel_split_auto)  # type: ignore
     # Explicit row override. 0 keeps the automatic rows (mirroring the
     # source cabinet's stacked-door rails). N > 0 builds N stacked rows
     # with mid rails between, row heights from panel_row_heights

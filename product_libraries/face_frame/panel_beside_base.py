@@ -10,10 +10,16 @@ applied panel (Face_Frame_Cabinet_Props.panel_beside_base):
   the base cabinet and the opening under it holds a flat unfinished panel.
 - OPEN: the same frame with nothing in the lower opening.
 
-The heights come from the base cabinet and from the doors beside the end:
-the rail's top edge lines up with the top of the bottom rail of the door
-that stands over the base cabinet. With no base cabinet there the end is
-built full, whatever is picked.
+A new end starts at OPEN (start_new): the base cabinet covers what would
+fill the opening. With no base cabinet there the end is built full,
+whatever is picked.
+
+The rail at the base cabinet starts 1" below its top and shows 4" over it,
+which leaves room for a countertop, or runs on up to a door rail that ends
+within an inch of that. Its width can be typed. Ends from before that rule
+(no RAIL_KEY) keep the rail they were drawn with: 1/2" below, up to the top
+of the bottom rail of the door over the base cabinet. A finished side's
+rail is still the door's.
 """
 
 from ... import units
@@ -39,7 +45,15 @@ LOWER_OPENING_TAG = 'HB_BESIDE_BASE_OPENING'
 # cabinet can tell whether this end has to follow.
 BUILT_KEY = 'HB_BESIDE_BASE_BUILT'
 
+# On a panel whose rail follows the rule for new ends.
+RAIL_KEY = 'HB_BESIDE_BASE_RAIL'
+# On a cabinet, side -> pick, for the panel it has yet to build.
+CARRY_KEY = 'HB_BESIDE_BASE_CARRY'
+
 RAIL_BELOW_TOP = units.inch(0.5)
+NEW_RAIL_BELOW_TOP = units.inch(1.0)
+NEW_RAIL_ABOVE_TOP = units.inch(4.0)
+NEW_RAIL_ABOVE_MAX = units.inch(5.0)
 BOTTOM_RAIL_TO_FLOOR = units.inch(3.0)
 # The base cabinet has to stop at least this far short of the end's top.
 MIN_PANEL_ABOVE = units.inch(12.0)
@@ -102,8 +116,9 @@ def panel_on(cab_obj, side):
 
 
 def heights(cab_obj, side):
-    """{'mode', 'base_top', 'to_floor'} for one end, or None when it is
-    built full. Reads no doors, so it holds at any point of a recalc."""
+    """{'mode', 'base_top', 'to_floor', 'below', 'new_rail', 'width'} for
+    one end, or None when it is built full. Reads no doors, so it holds at
+    any point of a recalc."""
     cab = cab_obj.face_frame_cabinet
     if (not cab.panel_frame_auto
             or getattr(cab, f'{side.lower()}_finished_end_condition')
@@ -118,8 +133,13 @@ def heights(cab_obj, side):
     base = base_beside(cab_obj, side)
     if base is None:
         return None
+    new_rail = mode != 'FINISHED_SIDE' and bool(panel_obj.get(RAIL_KEY))
     return {'mode': mode, 'base_top': _top_in(base, cab_obj),
-            'to_floor': _stile_to_floor(base, side)}
+            'to_floor': _stile_to_floor(base, side),
+            'new_rail': new_rail,
+            'below': NEW_RAIL_BELOW_TOP if new_rail else RAIL_BELOW_TOP,
+            'width': (panel_obj.face_frame_cabinet.panel_beside_base_rail
+                      if mode != 'FINISHED_SIDE' else 0.0)}
 
 
 def plan(cab_obj, side):
@@ -127,11 +147,19 @@ def plan(cab_obj, side):
     ends. Only once the cabinet's own doors have been sized."""
     info = heights(cab_obj, side)
     if info is not None:
-        info['rail_top'] = _rail_top(cab_obj, side, info['base_top'])
+        info['rail_top'] = _rail_top(cab_obj, side, info)
     return info
 
 
-def _rail_top(cab_obj, side, base_top):
+def _rail_top(cab_obj, side, info):
+    base_top = info['base_top']
+    if info['width'] > 0.0:
+        return min(base_top - info['below'] + info['width'],
+                   cab_obj.face_frame_cabinet.height - RAIL_SEARCH)
+    if info['new_rail']:
+        low, high = NEW_RAIL_ABOVE_TOP - _EPS, NEW_RAIL_ABOVE_MAX + _EPS
+    else:
+        low, high = RAIL_BELOW_TOP, RAIL_SEARCH
     from . import applied_panel_sizing as sizing
     from . import types_face_frame as types_ff
     door_rail = sizing._door_rail_width(cab_obj)
@@ -147,9 +175,11 @@ def _rail_top(cab_obj, side, base_top):
         tops += [bay.location.z + r['z_bottom'] + r['splitter_width']
                  for r in sizing._detect_door_mid_rails(cab_obj, bay, bay)]
     near = [z for z in tops
-            if base_top + RAIL_BELOW_TOP < z <= base_top + RAIL_SEARCH]
+            if base_top + low < z <= base_top + high]
     if near:
         return min(near)
+    if info['new_rail']:
+        return base_top + NEW_RAIL_ABOVE_TOP
     return base_top + (door_rail or cab_obj.face_frame_cabinet.top_rail_width)
 
 
@@ -161,7 +191,7 @@ def fit_rails(info, rails, bay_z):
             if r['z_bottom'] > 0.0
             and bay_z + r['z_bottom'] > info['rail_top'] + _EPS]
     if info['mode'] != 'FINISHED_SIDE':
-        bottom = info['base_top'] - RAIL_BELOW_TOP
+        bottom = info['base_top'] - info['below']
         kept.append({'z_bottom': max(0.0, bottom - bay_z),
                      'splitter_width': info['rail_top'] - bottom,
                      'beside_base': info['mode']})
@@ -225,6 +255,8 @@ def picked(props):
     back to following it, then the cabinet rebuilds."""
     from . import types_face_frame as types_ff
     panel_obj = props.id_data
+    if panel_obj.get(types_ff.TAG_APPLIED_PANEL_SIDE):
+        panel_obj[RAIL_KEY] = True
     with types_ff.suspend_recalc():
         if props.panel_beside_base != 'FULL':
             props.unlock_bottom_rail = False
@@ -233,9 +265,40 @@ def picked(props):
                     child.face_frame_bay.unlock_bottom_rail = False
 
 
+def start_new(cab_obj, panel_obj, side):
+    """A paneled end just made: what it starts with, or what the cabinet
+    it came from had there."""
+    carried = cab_obj.get(CARRY_KEY)
+    held = carried.get(side) if carried is not None else None
+    mode, width, new_rail = 'OPEN', 0.0, True
+    if held is not None:
+        mode, width, new_rail = held['mode'], held['rail'], held['rule']
+        del cab_obj[CARRY_KEY]
+    props = panel_obj.face_frame_cabinet
+    props.panel_beside_base = mode
+    props.panel_beside_base_rail = width
+    if new_rail:
+        panel_obj[RAIL_KEY] = True
+    elif RAIL_KEY in panel_obj:
+        del panel_obj[RAIL_KEY]
+
+
+def carry(cab_obj, side, new_root):
+    """Hand one end's pick to a cabinet that takes over that end and will
+    build its own panel there."""
+    panel_obj = panel_on(cab_obj, side)
+    if panel_obj is None:
+        return
+    props = panel_obj.face_frame_cabinet
+    new_root[CARRY_KEY] = {side: {
+        'mode': props.panel_beside_base,
+        'rail': props.panel_beside_base_rail,
+        'rule': bool(panel_obj.get(RAIL_KEY))}}
+
+
 def shown(props):
     """True where the pick has something to say: a paneled end with a base
-    cabinet beside it, or one that already has a pick."""
+    cabinet beside it."""
     from . import types_face_frame as types_ff
     panel_obj = props.id_data
     side = panel_obj.get(types_ff.TAG_APPLIED_PANEL_SIDE)
@@ -247,10 +310,14 @@ def shown(props):
     if getattr(host.face_frame_cabinet,
                f'{side.lower()}_finished_end_condition') != 'PANELED':
         return False
-    return (props.panel_beside_base != 'FULL'
-            or base_beside(host, side) is not None)
+    return base_beside(host, side) is not None
 
 
 def sets_rows(props):
     """True when the pick decides the panel's rows itself."""
     return props.panel_beside_base in ('FILL_IN', 'OPEN') and shown(props)
+
+
+def rail_shown(props):
+    """True when there is a rail at the base cabinet to size."""
+    return sets_rows(props)

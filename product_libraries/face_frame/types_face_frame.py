@@ -11554,6 +11554,8 @@ class FaceFrameCabinet(GeoNodeCage):
                 panel_obj = panel.obj
                 panel_obj.parent = self.obj
                 panel_obj[TAG_APPLIED_PANEL_SIDE] = side
+                if segment is None:
+                    panel_beside_base.start_new(self.obj, panel_obj, side)
             panel_obj[TAG_APPLIED_PANEL_KEY] = key
 
             # Stamp the parent cabinet's style onto the panel root so the
@@ -26153,6 +26155,7 @@ def merge_cabinets(anchor, absorbed, side):
         _hold_seated_tops(anchor, side.lower(), -b_w, covering=True)
 
         end_shelf_ends.hand_over(absorbed, side, anchor)
+        panel_beside_base.carry(absorbed, side, anchor)
 
         # Bays and mid parts have been reparented; what's left under
         # absorbed is its carcass + end stiles + rails + pulls.
@@ -26336,6 +26339,7 @@ def break_cabinet_at_gap(cabinet, gap_index, shrink_side='AUTO',
                 pass
 
         # Side props
+        panel_beside_base.carry(cabinet, 'RIGHT', new_root)
         _apply_side_props(new_props, 'RIGHT', captured_right)
         _apply_side_props(new_props, 'LEFT',
                           _default_side_props('LEFT', boundary_default, cab_props.depth))

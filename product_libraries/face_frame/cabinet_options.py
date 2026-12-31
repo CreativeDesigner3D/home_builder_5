@@ -317,6 +317,8 @@ def _panel_blocks(context, root, cab):
         ('bool', 'panel_x_frame', "X Frame"),
         ('enum', 'panel_beside_base', "Beside Base Cabinet",
          {'when': panel_beside_base.shown}),
+        ('distance', 'panel_beside_base_rail', "Rail at Base (0 = Auto)",
+         {'when': panel_beside_base.rail_shown}),
     ), cab)]
     if cab.panel_split_auto:
         rows = cab.panel_row_heights

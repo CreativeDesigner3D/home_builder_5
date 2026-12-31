@@ -980,6 +980,9 @@ def draw_panel_layout(layout, root):
     layout.prop(cab_props, 'panel_x_frame')
     if panel_beside_base.shown(cab_props):
         layout.prop(cab_props, 'panel_beside_base')
+    if panel_beside_base.rail_shown(cab_props):
+        layout.prop(cab_props, 'panel_beside_base_rail',
+                    text="Rail at Base (0 = Auto)")
 
 
 def _panel_opening_grid(root):
