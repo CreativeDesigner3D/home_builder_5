@@ -13125,7 +13125,7 @@ class Face_Frame_Bay_Props(PropertyGroup):
         description="This bay's front in the band across the top",
         items=[
             ('FALSE_FRONT', "False Front",
-             "Fixed front that comes off on Kiku catches for the plumbing"),
+             "Fixed front that comes off on KEKU catches for the plumbing"),
             ('DRAWER', "Drawer", "Working drawer with a pull and a box"),
         ],
         default='FALSE_FRONT', update=_update_cabinet_dim,

@@ -10431,7 +10431,7 @@ class FaceFrameCabinet(GeoNodeCage):
     def _reconcile_ada_bay_fronts(self, layout, band, shape, keyed=None):
         """One front per sink bay in the band across the top, a band
         stile between each pair, and a drawer box behind a bay set to a
-        working drawer. A false front is fixed and comes off on Kiku
+        working drawer. A false front is fixed and comes off on KEKU
         catches (published as HB_KIKU_CATCH); a drawer gets a pull and a
         box that clears the band's underside and the stretchers. Built
         only with more than one bay; a single bay keeps the one band."""
